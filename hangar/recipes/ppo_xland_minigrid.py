@@ -75,7 +75,7 @@ recipe(
         "xland_minigrid/minigrid": {
             "num_steps": 20_000_000,
         },
-        "xland_minigrid/xland": {
+        "xland_minigrid/xland_minigrid": {
             "num_steps": 1_000_000_000,
         },
     },
