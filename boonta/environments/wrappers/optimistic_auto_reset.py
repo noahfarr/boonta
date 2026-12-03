@@ -20,14 +20,6 @@ class OptimisticAutoReset(AutoReset):
         num_resets = self.num_envs // self.ratio
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
 
-        def reset():
-            return jax.vmap(self._env.init)(jax.random.split(reset_key, num_resets))
-
-        def skip():
-            return jax.tree.map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), jax.eval_shape(reset))
-
-        fresh, initial = jax.lax.cond(done.any(), reset, skip)
-
         chosen = jax.random.choice(
             choice_key,
             self.num_envs,
@@ -39,6 +31,17 @@ class OptimisticAutoReset(AutoReset):
                 1.0 / self.num_envs,
             ),
         )
+        replaced = jax.tree.map(lambda leaf: jnp.take(leaf, chosen, axis=0), state)
+
+        def reset():
+            keys = jax.random.split(reset_key, num_resets)
+            return jax.vmap(self._env.reset)(keys, replaced)
+
+        def skip():
+            return jax.tree.map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), jax.eval_shape(reset))
+
+        fresh, initial = jax.lax.cond(done.any(), reset, skip)
+
         slots = jnp.arange(self.num_envs) // self.ratio
         slots = slots.at[chosen].set(jnp.arange(num_resets))
 

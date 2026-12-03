@@ -1,9 +1,11 @@
+import dataclasses
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import jax
@@ -104,19 +106,56 @@ def localize(path):
     return pull_checkpoint(*parts) if parts else path
 
 
+def split_fields(path):
+    existing_path, fields = Path(path), []
+    while not existing_path.exists() and existing_path != existing_path.parent:
+        fields.insert(0, existing_path.name)
+        existing_path = existing_path.parent
+    if not existing_path.exists():
+        return Path(path), []
+    return existing_path, fields
+
+
 def resolve_checkpoint(path):
     if path is None:
         return None
     path = localize(path)
-    held = Path(path)
-    if (held / "checkpoints").is_dir():
-        held = held / "checkpoints" / "latest"
-    if not held.is_dir():
-        return str(held)
-    steps = [item for item in held.iterdir() if item.name.isdigit()]
-    if not steps:
-        return str(held)
-    return str(max(steps, key=lambda item: int(item.name)))
+    directory, fields = split_fields(path)
+    if (directory / "checkpoints").is_dir():
+        directory = directory / "checkpoints" / "latest"
+    if directory.is_dir():
+        steps = [item for item in directory.iterdir() if item.name.isdigit()]
+        if steps:
+            directory = max(steps, key=lambda item: int(item.name))
+    return str(directory.joinpath(*fields))
+
+
+def names_of(node):
+    if isinstance(node, Mapping):
+        return sorted(map(str, node))
+    if dataclasses.is_dataclass(node):
+        return [field.name for field in dataclasses.fields(node)]
+    return []
+
+
+def pick(node, fields):
+    for field in fields:
+        if isinstance(node, Mapping) and field in node:
+            node = node[field]
+        elif not isinstance(node, Mapping) and field in names_of(node):
+            node = getattr(node, field)
+        else:
+            raise KeyError(f"no field {field!r} in the checkpoint; it holds {names_of(node)}")
+    return node
+
+
+def graft(node, fields, value):
+    if not fields:
+        return value
+    field, *rest = fields
+    if isinstance(node, Mapping):
+        return {**node, field: graft(node[field], rest, value)}
+    return node.replace(**{field: graft(getattr(node, field), rest, value)})
 
 
 def restore_item(directory, node):
@@ -128,7 +167,16 @@ def restore_item(directory, node):
 def load_checkpoint(path, target=None):
     if path is None:
         return target
-    path = Path(localize(path))
+    path, fields = split_fields(localize(path))
+    if fields:
+        if not (path / "_METADATA").exists():
+            saved = sorted(item.name for item in path.iterdir() if (item / "_METADATA").exists())
+            raise FileNotFoundError(
+                f"{path / fields[0]} is not a saved checkpoint item; {path} holds {saved}"
+            )
+        template = getattr(target, path.name)
+        restored = restore_item(os.path.abspath(str(path)), template)
+        return target.replace(**{path.name: graft(template, fields, pick(restored, fields))})
     if not path.is_dir():
         data = path.read_bytes()
         if target is None:

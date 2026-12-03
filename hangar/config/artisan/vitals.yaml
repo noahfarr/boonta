@@ -1,0 +1,8 @@
+# @package artisans.vitals
+_target_: boonta.artisans.Vitals
+name: vitals
+num_envs: 64
+num_steps: 32
+threshold: 0.01
+delta: 0.01
+temperature: 1.0

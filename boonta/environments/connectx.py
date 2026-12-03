@@ -117,8 +117,10 @@ class ConnectX(Environment):
         )
 
 
-def uniform(obs: dict[str, Array], key: Key, seat: Array) -> Array:
-    return jax.random.categorical(key, jnp.where(obs["mask"][seat], 0.0, -jnp.inf))
+def uniform(key: Key, state: ConnectXState, seat: Array) -> Array:
+    _, columns = state.board.shape
+    movable = jnp.where(seat == state.mover, state.board[0] == 0, jnp.arange(columns) == 0)
+    return jax.random.categorical(key, jnp.where(movable, 0.0, -jnp.inf))
 
 
 class Negamax:
@@ -141,8 +143,7 @@ class Negamax:
             return jax.lax.map(child, columns)
         return jax.vmap(child)(columns)
 
-    def __call__(self, obs: dict[str, Array], key: Key, seat: Array) -> Array:
-        state = self.game.restore(obs["board"][seat], seat)
+    def __call__(self, key: Key, state: ConnectXState, seat: Array) -> Array:
         values = self.search(state, self.depth)
         return jax.random.categorical(
             key, jnp.where(values == values.max(), 0.0, -jnp.inf)

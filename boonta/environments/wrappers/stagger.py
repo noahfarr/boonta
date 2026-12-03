@@ -32,7 +32,7 @@ class Stagger(Wrapper):
         env_state, timestep = self._env.step(step_key, state.env_state, action)
 
         fire = (state.budget == 0) & ~timestep.done.astype(bool)
-        initial_env_state, initial_timestep = self._env.init(reset_key)
+        initial_env_state, initial_timestep = self._env.reset(reset_key, state.env_state)
 
         def select(initial_leaf, leaf):
             return jnp.where(broadcast(fire, leaf), initial_leaf, leaf)

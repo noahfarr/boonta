@@ -13,7 +13,7 @@ class SameStepAutoReset(AutoReset):
         def restart(key, state, action):
             step_key, reset_key = jax.random.split(key)
             env_state, timestep = self._env.step(step_key, state, action)
-            initial_env_state, initial_timestep = self._env.init(reset_key)
+            initial_env_state, initial_timestep = self._env.reset(reset_key, state)
             done = timestep.done.all()
 
             def select(initial_leaf, leaf):

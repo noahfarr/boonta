@@ -28,7 +28,7 @@ class NextStepAutoReset(AutoReset):
         def restart(key, env_state, needs_reset, action):
             key_step, key_reset = jax.random.split(key)
             env_state_step, timestep_step = self._env.step(key_step, env_state, action)
-            env_state_reset, timestep_reset = self._env.init(key_reset)
+            env_state_reset, timestep_reset = self._env.reset(key_reset, env_state)
 
             def select(reset_leaf, step_leaf):
                 return jax.lax.select(needs_reset, reset_leaf, step_leaf)

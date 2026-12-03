@@ -9,6 +9,7 @@ from .group import Group, GroupState
 from .log_info import LogInfo
 from .mask_observation import MaskObservation
 from .mcp import MCP, MCPState
+from .mixture import Mixture, MixtureState
 from .next_step_auto_reset import NextStepAutoReset, NextStepAutoResetState
 from .normalize_observation import (NormalizeObservation,
                                     NormalizeObservationState)
@@ -55,6 +56,8 @@ __all__ = [
     "LogInfo",
     "MCPState",
     "MaskObservation",
+    "Mixture",
+    "MixtureState",
     "NextStepAutoReset",
     "NextStepAutoResetState",
     "NormalizeObservation",

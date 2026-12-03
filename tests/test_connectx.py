@@ -138,16 +138,15 @@ def test_a_learner_plays_a_rival_across_a_batch_of_games():
     assert bool(jnp.isfinite(timestep.reward).all())
 
 
-def view(board, mover):
-    environment = ConnectX()
-    return environment.observe(ConnectXState(board=jnp.asarray(board, jnp.int8), mover=jnp.int32(mover)))
+def position(board, mover):
+    return ConnectXState(board=jnp.asarray(board, jnp.int8), mover=jnp.int32(mover))
 
 
 def test_negamax_takes_a_win_in_one():
     board = np.zeros((6, 7), np.int8)
     board[5, :3] = 1
     board[4, :3] = 2
-    moves = {int(Negamax(depth=1)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
+    moves = {int(Negamax(depth=1)(jax.random.key(seed), position(board, 0), 0)) for seed in range(16)}
     assert moves == {3}
 
 
@@ -156,8 +155,8 @@ def test_negamax_blocks_a_win_in_one_only_when_it_looks_two_plies_ahead():
     board[5, :3] = 2
     board[5, 6] = 1
     board[4, 6] = 1
-    shallow = {int(Negamax(depth=1)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
-    deep = {int(Negamax(depth=2)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
+    shallow = {int(Negamax(depth=1)(jax.random.key(seed), position(board, 0), 0)) for seed in range(16)}
+    deep = {int(Negamax(depth=2)(jax.random.key(seed), position(board, 0), 0)) for seed in range(16)}
     assert deep == {3} and len(shallow) > 1
 
 
@@ -166,7 +165,12 @@ def scripted(bot):
         count, *_ = timestep.obs["board"].shape
         keys = jax.random.split(key, (count, 2))
         seats = jnp.broadcast_to(jnp.arange(2), (count, 2))
-        actions = jax.vmap(jax.vmap(bot, in_axes=(None, 0, 0)))(timestep.obs, keys, seats)
+        game = ConnectX()
+
+        def act(board, key, seat):
+            return bot(key, game.restore(board[seat], seat), seat)
+
+        actions = jax.vmap(jax.vmap(act, in_axes=(None, 0, 0)))(timestep.obs["board"], keys, seats)
         return algorithm_state, carry, actions, {}
 
     return SimpleNamespace(step=step, init=lambda key, timestep: (None, None))

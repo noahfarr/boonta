@@ -4,6 +4,7 @@ from .checkpointer import Checkpointer
 from .gauntlet import Gauntlet
 from .render import Render
 from .transcript import Transcript
+from .vitals import Vitals
 
 __all__ = [
     "Artifact",
@@ -17,6 +18,7 @@ __all__ = [
     "Transcript",
     "TrueSkill",
     "Video",
+    "Vitals",
 ]
 
 

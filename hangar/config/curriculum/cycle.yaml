@@ -1,0 +1,3 @@
+_target_: boonta.curricula.cycle.make
+_partial_: true
+steps_per_variant: 50_000_000

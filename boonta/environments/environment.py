@@ -20,6 +20,9 @@ class Environment(ABC, Generic[State]):
     @abstractmethod
     def step(self, key: Key, state: State, action: Array) -> tuple[State, Timestep]: ...
 
+    def reset(self, key: Key, state: State) -> tuple[State, Timestep]:
+        return self.init(key)
+
     def update(self, state: State, key: Key, **kwargs) -> State:
         return state
 
