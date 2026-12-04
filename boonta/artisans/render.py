@@ -36,6 +36,7 @@ class Render:
         self.temperature = temperature
         self.chunk = chunk
         self.max_bytes = max_bytes
+        self.programs = {}
 
     def start(self, algorithm, environment, algorithm_state, key):
         init_key, key = jax.random.split(key)
@@ -59,8 +60,14 @@ class Render:
         return jax.lax.scan(advance, loop, length=self.chunk)
 
     def craft(self, key, algorithm, environment, state, logs) -> Video:
-        lap = jax.jit(partial(self.lap, algorithm, environment))
-        loop = jax.jit(partial(self.start, algorithm, environment))(state.algorithm_state, key)
+        components = (id(algorithm), id(environment))
+        if components not in self.programs:
+            self.programs[components] = (
+                jax.jit(partial(self.start, algorithm, environment)),
+                jax.jit(partial(self.lap, algorithm, environment)),
+            )
+        start, lap = self.programs[components]
+        loop = start(state.algorithm_state, key)
 
         def draw(current, previous, blend):
             extra = {} if previous is None else {"previous": previous, "blend": blend}

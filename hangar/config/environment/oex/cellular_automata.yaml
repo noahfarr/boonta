@@ -4,6 +4,4 @@ env_id: ???
 num_envs: 2048
 kwargs:
   board_size: 16
-  generations: 60
   placements_per_generation: 1
-  settle_steps: 8

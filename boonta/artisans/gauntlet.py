@@ -12,6 +12,14 @@ from .artifact import Metrics
 Bot = Callable[[Key, PyTree, Array], Array]
 
 
+def win_rate(total: Array, steps: int) -> Array:
+    return (total + 1.0) / 2.0
+
+
+def reward_per_step(total: Array, steps: int) -> Array:
+    return total / steps
+
+
 class Gauntlet:
 
     def __init__(
@@ -20,11 +28,13 @@ class Gauntlet:
         num_games: int = 512,
         opening: int = 4,
         name: str = "gauntlet",
+        scoring: Callable[[Array, int], Array] = win_rate,
     ):
         self.opponents = dict(opponents)
         self.num_games = num_games
         self.opening = opening
         self.name = name
+        self.scoring = scoring
         self.matches = {}
 
     def match(self, algorithm, environment, opponent: Bot):
@@ -34,8 +44,13 @@ class Gauntlet:
         if isinstance(game, AutoReset):
             game = game._env
         games = Vectorize(game, self.num_games)
-        seats = jnp.arange(self.num_games) % 2
-        learner = jnp.arange(2) == seats[:, None]
+        teams = jnp.asarray(getattr(game, "teams", tuple(range(game.num_agents))))
+        agents = jnp.arange(game.num_agents)
+        seats = jnp.arange(self.num_games) % (int(teams.max()) + 1)
+        learner = teams == seats[:, None]
+
+        def bots(keys: Key, environment_state: PyTree) -> Array:
+            return jax.vmap(opponent, in_axes=(0, None, 0))(keys, environment_state, agents)
 
         def play(algorithm_state: PyTree, key: Key) -> tuple[Array, Array]:
             init_key, key = jax.random.split(key)
@@ -43,32 +58,34 @@ class Gauntlet:
             _, carry = algorithm.init(init_key, timestep)
 
             def turn(loop, ply):
-                environment_state, timestep, carry, score, over, key = loop
+                environment_state, timestep, carry, total, over, key = loop
                 key, learner_key, bot_key, opening_key, step_key = jax.random.split(key, 5)
                 _, carry, learned, _ = algorithm.step(
                     algorithm_state, carry, learner_key, timestep, temperature=0.0
                 )
-                bot_keys = jax.random.split(bot_key, self.num_games)
-                rival = jax.vmap(opponent)(bot_keys, environment_state, 1 - seats)
-                chosen = jnp.where(learner, learned, rival[:, None])
+                bot_keys = jax.random.split(bot_key, (self.num_games, game.num_agents))
+                rival = jax.vmap(bots)(bot_keys, environment_state)
+                chosen = jnp.where(learner, learned, rival)
                 opened = jax.random.categorical(
                     opening_key, jnp.where(games.action_mask(environment_state), 0.0, -jnp.inf)
                 )
                 action = jnp.where(ply < self.opening, opened, chosen)
                 environment_state, timestep = games.step(step_key, environment_state, action)
-                reward = jnp.sum(jnp.where(learner, timestep.reward, 0.0), axis=-1)
-                score = jnp.where(over, score, (reward + 1.0) / 2.0)
+                reward = jnp.sum(jnp.where(learner, timestep.reward, 0.0), axis=-1) / jnp.sum(
+                    learner, axis=-1
+                )
+                total = total + jnp.where(over, 0.0, reward)
                 over = over | timestep.terminated.all(axis=-1)
-                return (environment_state, timestep, carry, score, over, key), None
+                return (environment_state, timestep, carry, total, over, key), None
 
-            score = jnp.full((self.num_games,), 0.5)
+            total = jnp.zeros((self.num_games,))
             over = jnp.zeros((self.num_games,), bool)
-            (_, _, _, score, over, _), _ = jax.lax.scan(
+            (_, _, _, total, over, _), _ = jax.lax.scan(
                 turn,
-                (environment_state, timestep, carry, score, over, key),
+                (environment_state, timestep, carry, total, over, key),
                 jnp.arange(game.time_limit()),
             )
-            return score, over
+            return self.scoring(total, game.time_limit()), over
 
         return jax.jit(play)
 

@@ -365,9 +365,10 @@ def test_every_learner_reads_the_step_count_of_the_whole_run():
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 2)
 
-    assert int(state.algorithm_state.step) == 2 * podracer.batch_size
+    laps = 2 * podracer.batch_size // podracer.lap_size
+    assert int(state.algorithm_state.step) == laps
     for inner in state.algorithm_state.algorithm_states:
-        assert int(inner.step) == 2 * podracer.batch_size
+        assert int(inner.step) == laps
     podracer.close(state)
 
 

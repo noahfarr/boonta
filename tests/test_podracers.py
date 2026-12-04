@@ -82,11 +82,11 @@ def test_train_runs_exactly_num_updates(build):
 
 
 @pytest.mark.parametrize("build", EVERY)
-def test_step_counts_the_samples_every_update_trains_on(build):
+def test_step_counts_laps_that_add_up_to_the_samples_every_update_trains_on(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 3)
-    assert int(state.algorithm_state.step) == 3 * podracer.batch_size
+    assert int(state.algorithm_state.step) * podracer.lap_size == 3 * podracer.batch_size
 
 
 @pytest.mark.parametrize("build", EVERY)
@@ -95,7 +95,7 @@ def test_lap_fires_after_every_environment_step(build):
     actors = ACTORS if build is on_sebulba else 1
     offline = build is on_quadinaros
     laps = 0 if offline else 2 * actors * NUM_STEPS
-    steps = 2 * podracer.batch_size
+    steps = 2 * podracer.batch_size // podracer.lap_size
 
     state = podracer.init(jax.random.key(0))
     assert int(state.algorithm_state.step) == actors * 1000
@@ -105,7 +105,7 @@ def test_lap_fires_after_every_environment_step(build):
 
     trained = int(state.algorithm_state.step)
     state, _ = podracer.evaluate(state, jax.random.key(2), 5)
-    assert int(state.algorithm_state.step) == trained + 1000 + 5 * (NUM_ENVS + 1000)
+    assert int(state.algorithm_state.step) == trained + 1000 + 5 * (1 + 1000)
 
 
 @pytest.mark.parametrize("build", ONLINE)
@@ -410,7 +410,7 @@ def test_evaluation_summary_matches_full_logs_without_storing_each_step():
             values = jnp.arange(NUM_ENVS, dtype=jnp.float32)
             lox.log({
                 "statistics/value": jnp.where(
-                    values < (state.algorithm_state.step // NUM_ENVS) % NUM_ENVS,
+                    values < state.algorithm_state.step % NUM_ENVS,
                     values + state.algorithm_state.step,
                     jnp.nan,
                 ),

@@ -1,0 +1,14 @@
+namespace: oex
+suite: hide_and_seek
+env_id: hide_and_seek/quadrant
+num_envs: 1024
+kwargs:
+  board_size: 13
+  view_radius: 5
+  turns: 100
+  preparation: 40
+  num_hiders: 2
+  num_seekers: 2
+  num_boxes: 2
+  num_ramps: 1
+  door_dropout: 0.5

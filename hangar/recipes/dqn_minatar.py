@@ -18,7 +18,7 @@ def make(cfg):
     epsilon_schedule = optax.linear_schedule(
         cfg.exploration.start,
         cfg.exploration.end,
-        int(cfg.num_steps * cfg.exploration.fraction),
+        max(int(cfg.num_steps * cfg.exploration.fraction) // cfg.environment.num_envs, 1),
     )
 
     network = Network(

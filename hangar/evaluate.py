@@ -17,10 +17,9 @@ from hangar import resolvers  # noqa: F401
 )
 def main(cfg):
     from boonta.loggers import MultiLogger
-    from boonta.utils import load_checkpoint, resolve_checkpoint
+    from boonta.utils import checkpoint_step, load_checkpoint, resolve_checkpoint
     from hangar import recipes
 
-    assert cfg.checkpoint is not None
     podracer = recipes.make(cfg)
     algorithm, environment = podracer.algorithm, podracer.environment
     logger = MultiLogger(
@@ -40,7 +39,9 @@ def main(cfg):
     init_key, evaluate_key, craft_key = jax.random.split(jax.random.key(cfg.seed), 3)
     path = resolve_checkpoint(cfg.checkpoint)
     state = load_checkpoint(path, podracer.init(init_key))
-    step = int(jax.device_get(state.algorithm_state.step))
+    step = checkpoint_step(path)
+    if step is None:
+        step = int(jax.device_get(state.algorithm_state.step)) * podracer.lap_size
 
     summarize = hasattr(podracer, "evaluate_summary")
     evaluate = podracer.evaluate_summary if summarize else podracer.evaluate

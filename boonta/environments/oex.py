@@ -21,6 +21,7 @@ class OexEnvironment(Environment):
     def __init__(self, env):
         self._env = env
         self.num_agents = env.num_agents
+        self.teams = tuple(getattr(env, "teams", range(env.num_agents)))
         self._obs_space = _to_boonta_space(env.observation_space())
         self._act_space = _to_boonta_space(env.action_space())
 

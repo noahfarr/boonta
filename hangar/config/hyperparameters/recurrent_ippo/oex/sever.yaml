@@ -1,0 +1,45 @@
+# @package _global_
+
+cell:
+  _target_: boonta.networks.MinGRUCell
+  features: 128
+
+torso:
+  _target_: boonta.networks.SSM
+
+num_steps: 1_000_000_000
+score: gauntlet/mean
+
+environment:
+  num_envs: 2048
+
+podracer:
+  config:
+    num_steps: 64
+
+algorithm:
+  num_minibatches: 8
+  update_epochs: 1
+  gamma: 0.995
+  entropy_coefficient: 0.005
+
+artisans:
+  gauntlet:
+    _target_: boonta.artisans.Gauntlet
+    opening: 0
+    opponents:
+      passive:
+        _target_: oex.environments.sever.passive
+        _partial_: true
+      random:
+        _target_: oex.environments.sever.random
+        _partial_: true
+      spreader:
+        _target_: oex.environments.sever.spreader
+        _partial_: true
+      stacker:
+        _target_: oex.environments.sever.stacker
+        _partial_: true
+      severer:
+        _target_: oex.environments.sever.severer
+        _partial_: true

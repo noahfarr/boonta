@@ -11,13 +11,14 @@ class Cycle(Pit):
 
     def __init__(self, environment: Environment, steps_per_variant: int):
         self.environment = environment
-        self.steps_per_variant = int(steps_per_variant)
+        lap_size = environment.num_envs * environment.num_agents
+        self.laps_per_variant = max(int(steps_per_variant) // lap_size, 1)
         self.num_variants = len(environment.inits)
         state, _ = jax.eval_shape(environment.init, jax.random.key(0))
         self.owned = type(state)
 
     def __call__(self, key: Key, state: PyTree) -> PyTree:
-        variant = (state.algorithm_state.step // self.steps_per_variant) % self.num_variants
+        variant = (state.algorithm_state.step // self.laps_per_variant) % self.num_variants
         lox.log({"curriculum/variant": variant})
         weights = jax.nn.one_hot(variant, self.num_variants)
 

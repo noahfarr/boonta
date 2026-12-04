@@ -18,7 +18,7 @@ def main(cfg):
         jax.distributed.initialize(num_processes=cfg.num_processes)
 
     from boonta.loggers import MultiLogger
-    from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
+    from boonta.utils import SystemMonitor, checkpoint_step, load_checkpoint, resolve_checkpoint
     from hangar import recipes
     from hangar.brief import brief, debrief
 
@@ -54,14 +54,18 @@ def main(cfg):
     key = jax.random.key(cfg.seed)
     init_key, train_key, craft_key = jax.random.split(key, 3)
 
-    state = load_checkpoint(resolve_checkpoint(cfg.checkpoint), podracer.init(init_key))
+    path = resolve_checkpoint(cfg.checkpoint)
+    state = load_checkpoint(path, podracer.init(init_key))
+    completed = checkpoint_step(path)
+    if completed is None:
+        completed = int(jax.device_get(state.algorithm_state.step)) * podracer.lap_size
+    else:
+        laps = jnp.asarray(completed // podracer.lap_size, state.algorithm_state.step.dtype)
+        state = state.replace(algorithm_state=state.algorithm_state.replace(step=laps))
 
-    epoch, remainder = divmod(
-        int(jax.device_get(state.algorithm_state.step)),
-        num_updates * podracer.batch_size,
-    )
+    epoch, remainder = divmod(completed, num_updates * podracer.batch_size)
     assert remainder == 0, (
-        f"the checkpoint stopped at step {int(state.algorithm_state.step)}, which is not "
+        f"the checkpoint stopped at step {completed}, which is not "
         f"an epoch boundary of this run ({num_updates * podracer.batch_size} steps per epoch)"
     )
 
@@ -109,7 +113,7 @@ def main(cfg):
             returns = data.get(cfg.score)
             if returns is not None and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
-        step = int(jax.device_get(state.algorithm_state.step))
+        step = int(jax.device_get(state.algorithm_state.step)) * podracer.lap_size
     finally:
         podracer.close(state)
         logger.finish()

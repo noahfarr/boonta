@@ -27,6 +27,9 @@ artisans:
   gauntlet:
     _target_: boonta.artisans.Gauntlet
     opening: 0
+    scoring:
+      _target_: boonta.artisans.gauntlet.reward_per_step
+      _partial_: true
     opponents:
       passive:
         _target_: oex.environments.cellular_automata.passive

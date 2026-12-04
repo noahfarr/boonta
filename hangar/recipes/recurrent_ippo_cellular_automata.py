@@ -144,12 +144,15 @@ def make(cfg):
         * cfg.podracer.config.num_steps
         * num_agents,
     )
+    weight_decay = cfg.optimizer.get("weight_decay")
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate),
+            optax.adamw(learning_rate, weight_decay=weight_decay)
+            if weight_decay
+            else optax.adam(learning_rate),
         ),
     )
 

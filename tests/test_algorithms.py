@@ -58,7 +58,7 @@ def test_learns_with_several_agents_and_counts_each_of_their_steps(build, enviro
 
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), num_updates)
-    assert int(state.algorithm_state.step) == num_updates * podracer.batch_size
+    assert int(state.algorithm_state.step) * podracer.lap_size == num_updates * podracer.batch_size
     assert podracer.batch_size % environment.num_agents == 0
     _, logs = podracer.evaluate(state, jax.random.key(2), 24)
 

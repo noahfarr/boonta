@@ -61,10 +61,7 @@ class Anakin:
             carry=state.carry,
         )
 
-        algorithm_state = algorithm_state.replace(
-            step=algorithm_state.step
-            + self.environment.num_envs * self.environment.num_agents
-        )
+        algorithm_state = algorithm_state.replace(step=algorithm_state.step + 1)
         state = self.lap(
             lap_key,
             state.replace(
@@ -101,6 +98,10 @@ class Anakin:
             * self.config.num_steps
             * self.environment.num_agents
         )
+
+    @property
+    def lap_size(self) -> int:
+        return self.environment.num_envs * self.environment.num_agents
 
     def train(self, state: AnakinState, key: Key, num_updates: int) -> PyTree:
         def step(state: AnakinState, key):

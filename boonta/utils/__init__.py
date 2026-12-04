@@ -38,7 +38,7 @@ from .quantization import (
     quantized_dot_general,
     quantizing,
 )
-from .checkpoint import load_checkpoint, resolve_checkpoint
+from .checkpoint import checkpoint_step, load_checkpoint, resolve_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import mesh, sharded, vary
 from .timestep import Timestep
@@ -59,6 +59,7 @@ __all__ = [
     "conditional_update",
     "dequantize",
     "get_attention_implementation",
+    "checkpoint_step",
     "load_checkpoint",
     "resolve_checkpoint",
     "SystemMonitor",

@@ -18,11 +18,10 @@ class Stagger(Wrapper):
         self.spread = spread
 
     def init(self, key: Key) -> tuple[StaggerState, Timestep]:
-        env_key, spread_key = jax.random.split(key)
+        env_key, _ = jax.random.split(key)
         env_state, timestep = self._env.init(env_key)
-        budget = jax.random.randint(
-            spread_key, jnp.shape(timestep.truncated), 0, self.spread
-        )
+        num_envs, *_ = jnp.shape(timestep.truncated)
+        budget = self.spread - 1 - jnp.arange(num_envs) * self.spread // num_envs
         return StaggerState(env_state, budget), timestep
 
     def step(
@@ -31,15 +30,25 @@ class Stagger(Wrapper):
         step_key, reset_key = jax.random.split(key)
         env_state, timestep = self._env.step(step_key, state.env_state, action)
 
-        fire = (state.budget == 0) & ~timestep.done.astype(bool)
-        initial_env_state, initial_timestep = self._env.reset(reset_key, state.env_state)
+        done = timestep.done.astype(bool).reshape(*state.budget.shape, -1).all(axis=-1)
+        fire = (state.budget == 0) & ~done
+
+        def reset():
+            return self._env.reset(reset_key, state.env_state)
+
+        def skip():
+            return jax.tree.map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), jax.eval_shape(reset))
+
+        initial_env_state, initial_timestep = jax.lax.cond(fire.any(), reset, skip)
 
         def select(initial_leaf, leaf):
             return jnp.where(broadcast(fire, leaf), initial_leaf, leaf)
 
         env_state = jax.tree.map(select, initial_env_state, env_state)
         obs = jax.tree.map(select, initial_timestep.obs, timestep.obs)
-        truncated = timestep.truncated | fire.astype(timestep.truncated.dtype)
+        truncated = timestep.truncated | broadcast(fire, timestep.truncated).astype(
+            timestep.truncated.dtype
+        )
         budget = jnp.where(state.budget < 0, state.budget, state.budget - 1)
 
         return StaggerState(env_state, budget), timestep.replace(

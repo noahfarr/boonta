@@ -101,10 +101,7 @@ class Sebulba:
             carry=state.carry,
         )
 
-        algorithm_state = algorithm_state.replace(
-            step=algorithm_state.step
-            + self.environment.num_envs * self.environment.num_agents
-        )
+        algorithm_state = algorithm_state.replace(step=algorithm_state.step + 1)
         state = self.lap(
             lap_key,
             state.replace(
@@ -200,6 +197,10 @@ class Sebulba:
             * self.config.num_steps
             * self.environment.num_agents
         )
+
+    @property
+    def lap_size(self) -> int:
+        return self.environment.num_envs * self.environment.num_agents
 
     def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
         replicated = NamedSharding(self.config.learner, P())

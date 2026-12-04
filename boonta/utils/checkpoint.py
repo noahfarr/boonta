@@ -130,6 +130,15 @@ def resolve_checkpoint(path):
     return str(directory.joinpath(*fields))
 
 
+def checkpoint_step(path):
+    if path is None:
+        return None
+    for node in (Path(path), *Path(path).parents):
+        if node.name.isdigit() and node.parent.parent.name == "checkpoints":
+            return int(node.name)
+    return None
+
+
 def names_of(node):
     if isinstance(node, Mapping):
         return sorted(map(str, node))

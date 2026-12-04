@@ -517,5 +517,5 @@ def test_maze_separate_networks_train_restore_and_evaluate(tmp_path):
         np.testing.assert_array_equal, state.algorithm_state, restored.algorithm_state
     )
     evaluated, _ = podracer.evaluate(restored, jax.random.key(3), 4, 1.0)
-    assert int(evaluated.algorithm_state.step) == int(restored.algorithm_state.step) + 32
+    assert int(evaluated.algorithm_state.step) == int(restored.algorithm_state.step) + 4
     podracer.close(evaluated)
