@@ -1,0 +1,8 @@
+namespace: oex
+suite: petri
+env_id: petri/open
+num_envs: 256
+kwargs:
+  size: 128
+  num_agents: 8
+  view: 31

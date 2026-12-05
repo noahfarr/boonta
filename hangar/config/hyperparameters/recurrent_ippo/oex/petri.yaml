@@ -1,0 +1,29 @@
+# @package _global_
+
+cell:
+  _target_: boonta.networks.MinGRUCell
+  features: 128
+
+torso:
+  _target_: boonta.networks.SSM
+
+num_steps: 1_000_000_000
+score: info/cells
+
+environment:
+  num_envs: 256
+  auto_reset:
+    _target_: boonta.environments.wrappers.OptimisticAutoReset
+    num_envs: ${environment.num_envs}
+    ratio: 64
+
+podracer:
+  config:
+    num_steps: 64
+
+algorithm:
+  num_minibatches: 8
+  update_epochs: 1
+  gamma: 0.997
+  entropy_coefficient: 0.01
+  normalize_advantage: true
