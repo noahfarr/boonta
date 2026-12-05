@@ -1,7 +1,0 @@
-namespace: oex
-suite: sever
-env_id: ???
-num_envs: 2048
-kwargs:
-  board_size: 10
-  turns: 60

@@ -1,7 +1,0 @@
-namespace: oex
-suite: cellular_automata
-env_id: ???
-num_envs: 2048
-kwargs:
-  board_size: 16
-  placements_per_generation: 1
