@@ -1,14 +1,11 @@
 namespace: oex
 suite: hide_and_seek
-env_id: hide_and_seek/quadrant
+env_id: hide_and_seek/hills
 num_envs: 1024
 kwargs:
-  board_size: 13
+  board_size: 18
   view_radius: 5
-  turns: 100
+  round_length: 100
   preparation: 40
-  num_hiders: 2
-  num_seekers: 2
-  num_boxes: 2
-  num_ramps: 1
-  door_dropout: 0.5
+  team_size: 2
+  relief: 3

@@ -1,6 +1,7 @@
 from .algorithm import Algorithm
 from .auxiliary_losses import DR3, Anchor
 from .bc import BC
+from .c3po import C3PO
 from .dqn import DQN
 from .grpo import GRPO
 from .iql import IQL
@@ -18,6 +19,7 @@ from .sac import SAC
 
 __all__ = [
     "BC",
+    "C3PO",
     "DQN",
     "DR3",
     "GRPO",

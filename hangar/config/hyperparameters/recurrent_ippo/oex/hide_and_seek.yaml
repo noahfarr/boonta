@@ -31,6 +31,10 @@ artisans:
   gauntlet:
     _target_: boonta.artisans.Gauntlet
     opening: 0
+    scoring:
+      _target_: boonta.artisans.gauntlet.win_rate_per_round
+      _partial_: true
+      rounds: 4
     opponents:
       random:
         _target_: oex.environments.hide_and_seek.random

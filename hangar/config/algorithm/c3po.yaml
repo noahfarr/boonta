@@ -1,0 +1,23 @@
+# @package _global_
+
+algorithm:
+  _target_: boonta.algorithms.c3po.C3POConfig
+  num_minibatches: 16
+  update_epochs: 2
+  kl_target: 0.01
+  entropy_target: 0.5
+  value_coefficient: 0.5
+  gamma: 0.99
+  gae_lambda: 0.95
+  normalize_advantage: True
+
+podracer:
+  config:
+    num_steps: 16
+
+environment:
+  num_envs: 4096
+
+optimizer:
+  lr: 2.5e-4
+  max_grad_norm: 0.5

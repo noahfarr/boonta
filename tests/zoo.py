@@ -4,9 +4,11 @@ import flashbax as fbx
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 
 from boonta.algorithms.bc import BC, BCConfig
+from boonta.algorithms.c3po import C3PO, C3POConfig
 from boonta.algorithms.dqn import DQN, DQNConfig
 from boonta.algorithms.grpo import GRPO, GRPOConfig
 from boonta.algorithms.iql import IQL, IQLConfig
@@ -211,6 +213,37 @@ def ppo(
             clip_coefficient=0.2,
             clip_value_loss=True,
             entropy_coefficient=0.01,
+            value_coefficient=0.5,
+            gamma=0.99,
+            gae_lambda=0.95,
+        ),
+        network=Network(
+            feature_extractor=encoder(),
+            head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
+        ),
+        optimizer=optimizer or adam(),
+        auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(algorithm, wrapper(environment, num_envs), num_envs, num_steps)
+
+
+def c3po(
+    environment,
+    num_envs=32,
+    num_steps=16,
+    podracer=online,
+    optimizer=None,
+    auxiliary_losses=(),
+    wrapper=wrap,
+):
+    space = environment.action_space()
+    continuous = jnp.issubdtype(space.dtype, jnp.floating)
+    algorithm = C3PO(
+        cfg=C3POConfig(
+            num_minibatches=4,
+            update_epochs=4,
+            kl_target=0.02,
+            entropy_target=-float(np.prod(space.shape[-1:])) if continuous else 0.0,
             value_coefficient=0.5,
             gamma=0.99,
             gae_lambda=0.95,

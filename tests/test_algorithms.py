@@ -21,6 +21,9 @@ LEARNERS = [
     pytest.param(zoo.ppo, corridor, 100, id="ppo-corridor"),
     pytest.param(zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"),
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
+    pytest.param(zoo.c3po, corridor, 100, id="c3po-corridor"),
+    pytest.param(zoo.c3po, lambda: ChunkAction(corridor(), 2), 100, id="c3po-corridor-in-chunks"),
+    pytest.param(zoo.c3po, reach, 100, id="c3po-reach"),
     pytest.param(zoo.mmd, corridor, 100, id="mmd-corridor"),
     pytest.param(zoo.grpo, corridor, 100, id="grpo-corridor"),
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),
@@ -45,6 +48,7 @@ def team(environment):
 
 TEAMS = [
     pytest.param(zoo.ppo, team(match), 100, id="ppo-match"),
+    pytest.param(zoo.c3po, team(match), 100, id="c3po-match"),
     pytest.param(zoo.mmd, team(match), 100, id="mmd-match"),
     pytest.param(zoo.recurrent_ppo, team(recall), 100, id="recurrent_ppo-recall"),
     pytest.param(zoo.recurrent_pupo, team(recall), 100, id="recurrent_pupo-recall"),
@@ -266,6 +270,7 @@ def targets(build, environment, key, boundary, perturbed):
 
 BOUNDED = [
     pytest.param(zoo.ppo, corridor, "advantages", id="ppo"),
+    pytest.param(zoo.c3po, corridor, "advantages", id="c3po"),
     pytest.param(zoo.mmd, corridor, "advantages", id="mmd"),
     pytest.param(zoo.grpo, corridor, "advantages", id="grpo"),
     pytest.param(zoo.reppo, reach, "target_values", id="reppo"),
@@ -331,6 +336,7 @@ PODRACERS = [
 
 REPLAYERS = [
     pytest.param(zoo.ppo, corridor, log_prob_gap, id="ppo"),
+    pytest.param(zoo.c3po, corridor, log_prob_gap, id="c3po"),
     pytest.param(zoo.mmd, corridor, log_prob_gap, id="mmd"),
     pytest.param(zoo.grpo, corridor, log_prob_gap, id="grpo"),
     pytest.param(zoo.pqn, corridor, q_value_gap, id="pqn"),
@@ -386,6 +392,7 @@ def populated(algorithm, *args):
 
 STATEFUL = [
     pytest.param(zoo.ppo, corridor, id="ppo"),
+    pytest.param(zoo.c3po, corridor, id="c3po"),
     pytest.param(zoo.mmd, corridor, id="mmd"),
     pytest.param(zoo.grpo, corridor, id="grpo"),
     pytest.param(zoo.pqn, corridor, id="pqn"),

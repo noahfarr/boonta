@@ -20,6 +20,10 @@ def reward_per_step(total: Array, steps: int) -> Array:
     return total / steps
 
 
+def win_rate_per_round(total: Array, steps: int, rounds: int) -> Array:
+    return (total / rounds + 1.0) / 2.0
+
+
 class Gauntlet:
 
     def __init__(
