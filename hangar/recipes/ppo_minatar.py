@@ -26,7 +26,14 @@ def observation_extractor():
     )
 
 
-def make(cfg):
+def curiosity_network(head):
+    return Network(
+        feature_extractor=FeatureExtractor(observation_extractor=observation_extractor()),
+        head=head,
+    )
+
+
+def make(cfg, *, rnd_features: int = 64):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     dtype = cfg.network.dtype
@@ -64,7 +71,16 @@ def make(cfg):
     )
 
     if cfg.intrinsic_reward:
-        algorithm = instantiate(cfg.intrinsic_reward)(algorithm, encoder=observation_extractor)
+        algorithm = instantiate(cfg.intrinsic_reward)(
+            algorithm=algorithm,
+            random_network=curiosity_network(nn.Dense(rnd_features)),
+            predictor_network=curiosity_network(
+                nn.Sequential(
+                    [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(rnd_features)]
+                )
+            ),
+            critic_network=curiosity_network(nn.Dense(1)),
+        )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)

@@ -1,9 +1,7 @@
 # @package intrinsic_reward
 
-_target_: hangar.recipes.intrinsic_rewards.rnd
+_target_: boonta.algorithms.wrappers.RND
 _partial_: true
-features: 64
-hidden: [128, 128]
 optimizer:
   _target_: optax.adam
   learning_rate: 1e-4
