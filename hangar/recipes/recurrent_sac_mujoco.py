@@ -89,8 +89,8 @@ recipe(
             "environment": {
                 "num_envs": 128,
             },
-            "replay": {
-                "capacity": 1_048_576,
+            "buffer": {
+                "max_size": 1_048_576,
             },
         },
     },

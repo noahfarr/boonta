@@ -24,14 +24,14 @@ def every_step(experience: Experience) -> Array:
 
 
 def validate(
-    max_length: int,
+    max_size: int,
     min_length: int,
     sample_sequence_length: int,
     add_batch_size: int,
 ) -> None:
-    time = max_length // add_batch_size
+    time = max_size // add_batch_size
     assert time >= 2, (
-        f"max_length // add_batch_size is {max_length} // {add_batch_size} = {time}; "
+        f"max_size // add_batch_size is {max_size} // {add_batch_size} = {time}; "
         f"each row needs at least 2 steps"
     )
     assert min_length // add_batch_size <= time, (
@@ -83,7 +83,7 @@ def expand(add, add_sequences: bool, add_batches: bool):
 
 
 def make_episode_buffer(
-    max_length: int,
+    max_size: int,
     min_length: int,
     sample_batch_size: int,
     sample_sequence_length: int,
@@ -93,10 +93,10 @@ def make_episode_buffer(
 ) -> TrajectoryBuffer:
     add_batches = add_batch_size is not None
     rows = add_batch_size or 1
-    validate(max_length, min_length, sample_sequence_length, rows)
+    validate(max_size, min_length, sample_sequence_length, rows)
 
     buffer = make_trajectory_buffer(
-        max_length_time_axis=max_length // rows,
+        max_length_time_axis=max_size // rows,
         min_length_time_axis=max(min_length // rows, sample_sequence_length),
         add_batch_size=rows,
         sample_batch_size=sample_batch_size,

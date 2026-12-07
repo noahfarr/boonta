@@ -20,7 +20,7 @@ from hangar import recipes
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
-SMALL = ["environment.num_envs=32", "++replay.capacity=1024"]
+SMALL = ["environment.num_envs=32", "++buffer.max_size=1024"]
 
 
 def installed(*modules):

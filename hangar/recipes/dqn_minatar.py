@@ -72,8 +72,8 @@ recipe(
             "environment": {
                 "num_envs": 128,
             },
-            "replay": {
-                "capacity": 262_144,
+            "buffer": {
+                "max_size": 262_144,
             },
             "exploration": {
                 "start": 1.0,
