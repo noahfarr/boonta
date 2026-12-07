@@ -2,7 +2,5 @@
 
 stack:
   _target_: boonta.networks.repeat
-  block:
-    _target_: boonta.networks.torso
-    cell: ${cell}
+  block: ${torso}
   num_layers: 1

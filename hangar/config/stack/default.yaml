@@ -1,5 +1,3 @@
 # @package _global_
 
-stack:
-  _target_: boonta.networks.torso
-  cell: ${cell}
+stack: ${torso}

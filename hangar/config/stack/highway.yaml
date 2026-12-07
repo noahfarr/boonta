@@ -4,8 +4,6 @@ stack:
   _target_: boonta.networks.Tower
   block:
     _target_: boonta.networks.Highway
-    blocks:
-      _target_: boonta.networks.torso
-      cell: ${cell}
+    blocks: ${torso}
     dtype: ${dtype}
   num_layers: 1

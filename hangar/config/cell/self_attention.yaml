@@ -8,3 +8,5 @@ cell:
   attention_mask:
     _target_: boonta.networks.causal_attention_mask
     _partial_: true
+
+torso: ${cell}

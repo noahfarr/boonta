@@ -2,9 +2,7 @@
 
 stack:
   _target_: boonta.networks.llama
-  block:
-    _target_: boonta.networks.torso
-    cell: ${cell}
+  block: ${torso}
   num_layers: 2
   dtype: ${dtype}
   features: ${cell.features}
