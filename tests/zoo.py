@@ -174,13 +174,13 @@ def group(environment, num_envs, num_steps, group_size, gamma=0.99):
 
 
 def online(algorithm, environment, num_envs, num_steps, devices=1):
-    config = anakin.AnakinConfig(num_steps=num_steps, mesh=mesh(devices))
+    config = anakin.AnakinConfig(rollout_length=num_steps, mesh=mesh(devices))
     return anakin.make(config, algorithm, environment)
 
 
 def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     config = sebulba.SebulbaConfig(
-        num_steps=num_steps,
+        rollout_length=num_steps,
         learner=mesh(actors),
         actor=mesh(actors, start=actors),
     )

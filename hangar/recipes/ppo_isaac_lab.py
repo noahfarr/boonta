@@ -71,7 +71,7 @@ recipe(
         "": {
             "podracer": {
                 "config": {
-                    "num_steps": 16,
+                    "rollout_length": 16,
                 },
             },
             "environment": {
@@ -92,7 +92,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 24,
+                    "rollout_length": 24,
                 },
             },
             "num_steps": 150_000_000,
@@ -103,7 +103,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 32,
+                    "rollout_length": 32,
                 },
             },
             "recipe": {
@@ -114,7 +114,7 @@ recipe(
         "isaaclab/classic/cartpole": {
             "podracer": {
                 "config": {
-                    "num_steps": 16,
+                    "rollout_length": 16,
                 },
             },
             "num_steps": 10_000_000,
@@ -125,7 +125,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 32,
+                    "rollout_length": 32,
                 },
             },
             "recipe": {
@@ -145,7 +145,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 96,
+                    "rollout_length": 96,
                 },
             },
             "recipe": {
@@ -176,7 +176,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 16,
+                    "rollout_length": 16,
                 },
             },
             "recipe": {

@@ -289,7 +289,7 @@ class Count:
 
 def race(step, environment):
     algorithm = SimpleNamespace(step=step, init=lambda key, timestep: (Count(jnp.array(0)), None))
-    podracer = anakin.Anakin(anakin.AnakinConfig(num_steps=1, mesh=mesh(1)), algorithm, environment)
+    podracer = anakin.Anakin(anakin.AnakinConfig(rollout_length=1, mesh=mesh(1)), algorithm, environment)
     return podracer, podracer.init(jax.random.key(1))
 
 

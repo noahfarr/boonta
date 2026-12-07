@@ -43,7 +43,7 @@ def make(cfg, *, learning_rate: float = 0.01, hidden_sizes: tuple[int, ...] = (6
     env = instantiate(cfg.environment.auto_reset, env)
     if not isinstance(env, SameStepAutoReset):
         raise ValueError("EGGROLL requires same-step auto-reset")
-    env = Group(env, num_steps=cfg.podracer.config.num_steps)
+    env = Group(env, num_steps=cfg.podracer.config.rollout_length)
     env = RecordEpisodeStatistics(env, gamma=1.0)
     return {"algorithm": algorithm, "environment": env}
 
@@ -57,7 +57,7 @@ recipe(
             "score": "eggroll/fitness_mean",
             "podracer": {
                 "config": {
-                    "num_steps": 500,
+                    "rollout_length": 500,
                 },
             },
             "environment": {
@@ -67,7 +67,7 @@ recipe(
         "gymnax/minatar/breakout": {
             "podracer": {
                 "config": {
-                    "num_steps": 64,
+                    "rollout_length": 64,
                 },
             },
         },

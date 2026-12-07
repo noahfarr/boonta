@@ -216,7 +216,7 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             "environment=gymnax/minatar/breakout",
             "logger=file",
             "environment.num_envs=8",
-            "podracer.config.num_steps=4",
+            "podracer.config.rollout_length=4",
             "algorithm.num_minibatches=1",
             "num_epochs=2",
             "num_steps=128",

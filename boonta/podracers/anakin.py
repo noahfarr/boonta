@@ -16,7 +16,7 @@ from .podracer import Lap, Pit
 
 @struct.dataclass(frozen=True)
 class AnakinConfig:
-    num_steps: int
+    rollout_length: int
     mesh: Mesh = struct.field(pytree_node=False)
 
 
@@ -91,7 +91,7 @@ class Anakin:
     def batch_size(self) -> int:
         return (
             self.environment.num_envs
-            * self.config.num_steps
+            * self.config.rollout_length
             * self.environment.num_agents
         )
 
@@ -99,7 +99,7 @@ class Anakin:
         def step(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
-            rollout_keys = jax.random.split(rollout_key, self.config.num_steps)
+            rollout_keys = jax.random.split(rollout_key, self.config.rollout_length)
             initial_carry = state.carry
             state, transitions = jax.lax.scan(
                 partial(self.rollout, temperature=1.0), state, rollout_keys
@@ -120,9 +120,9 @@ class Anakin:
         state, _ = jax.lax.scan(step, state, keys)
         return state
 
-    def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+    def evaluate(self, state: AnakinState, key: Key, length: int) -> PyTree:
         reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-        rollout_keys = jax.random.split(rollout_key, num_steps)
+        rollout_keys = jax.random.split(rollout_key, length)
         environment_state, timestep = self.environment.init(reset_key)
         _, carry = self.algorithm.init(reset_key, timestep)
         state = self.pit(

@@ -29,7 +29,7 @@ def main(cfg):
     assert num_updates >= 1, (
         f"num_steps ({cfg.num_steps}) over {cfg.num_epochs} "
         f"epochs is less than one update ({podracer.batch_size} steps) per epoch. "
-        f"Increase num_steps or decrease num_envs, podracer.config.num_steps or num_epochs."
+        f"Increase num_steps or decrease num_envs, podracer.config.rollout_length or num_epochs."
     )
 
     config = OmegaConf.to_container(cfg, resolve=True)

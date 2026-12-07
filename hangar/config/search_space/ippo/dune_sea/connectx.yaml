@@ -11,7 +11,7 @@ environment.num_envs:
   max: 65536
   center: 16384
   scale: 8.33
-podracer.config.num_steps:
+podracer.config.rollout_length:
   distribution: uniform_pow2
   min: 2
   max: 32

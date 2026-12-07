@@ -20,14 +20,14 @@ NUM_ENVS, NUM_STEPS, ACTORS = 8, 3, 2
 
 
 def on_anakin(algorithm=None, environment=None, **hooks):
-    config = anakin.AnakinConfig(num_steps=NUM_STEPS, mesh=mesh(2))
+    config = anakin.AnakinConfig(rollout_length=NUM_STEPS, mesh=mesh(2))
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     return anakin.make(config, algorithm or Probe(), environment, **hooks)
 
 
 def on_sebulba(algorithm=None, environment=None, **hooks):
     config = sebulba.SebulbaConfig(
-        num_steps=NUM_STEPS,
+        rollout_length=NUM_STEPS,
         learner=mesh(ACTORS),
         actor=mesh(ACTORS, start=ACTORS),
     )

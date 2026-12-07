@@ -21,7 +21,7 @@ from .podracer import Lap, Pit
 
 @struct.dataclass(frozen=True)
 class SebulbaConfig:
-    num_steps: int
+    rollout_length: int
     learner: Mesh = struct.field(pytree_node=False)
     actor: Mesh = struct.field(pytree_node=False)
 
@@ -113,7 +113,7 @@ class Sebulba:
     def unroll(self, state: RolloutState, key: Key):
         call_key, rollout_key = jax.random.split(key)
         state = self.pit(call_key, state)
-        keys = jax.random.split(rollout_key, self.config.num_steps)
+        keys = jax.random.split(rollout_key, self.config.rollout_length)
         initial_carry = state.carry
         state, transitions = jax.lax.scan(
             partial(self.rollout, temperature=1.0), state, keys
@@ -197,7 +197,7 @@ class Sebulba:
         return (
             self.config.actor.size
             * self.environment.num_envs
-            * self.config.num_steps
+            * self.config.rollout_length
             * self.environment.num_agents
         )
 
@@ -300,14 +300,14 @@ class Sebulba:
             concatenate(logs),
         )
 
-    def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
+    def evaluate(self, state: SebulbaState, key: Key, length: int) -> PyTree:
         device, *_ = self.config.actor.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(state.algorithm_state, state.pit_state)
         rollout_state, key = jax.device_put((rollout_state, key), device)
-        return self.assess(rollout_state, key, num_steps)
+        return self.assess(rollout_state, key, length)
 
-    def assess(self, state: RolloutState, key: Key, num_steps: int) -> PyTree:
+    def assess(self, state: RolloutState, key: Key, length: int) -> PyTree:
         env_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
         environment_state, timestep = self.environment.init(env_key)
         _, carry = self.algorithm.init(env_key, timestep)
@@ -322,7 +322,7 @@ class Sebulba:
                 ),
             ),
         )
-        rollout_keys = jax.random.split(rollout_key, num_steps)
+        rollout_keys = jax.random.split(rollout_key, length)
         state, _ = jax.lax.scan(
             partial(self.rollout, temperature=0.0), state, rollout_keys
         )

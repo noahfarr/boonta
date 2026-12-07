@@ -222,8 +222,8 @@ def configure(algorithm, environment, *overrides):
 
 
 def shrink(cfg):
-    if "num_steps" in cfg.podracer.config:
-        cfg.podracer.config.num_steps = 4
+    if "rollout_length" in cfg.podracer.config:
+        cfg.podracer.config.rollout_length = 4
     return cfg
 
 

@@ -110,7 +110,7 @@ def benchmark(overrides, num_updates, seed):
     algorithm, environment = podracer.algorithm, podracer.environment
 
     num_envs = podracer.environment.num_envs
-    num_steps = podracer.config.num_steps
+    num_steps = podracer.config.rollout_length
     num_agents = getattr(environment, "num_agents", 1)
     batch_size = num_envs * num_steps * num_agents
     space = environment.action_space()

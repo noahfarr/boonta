@@ -60,7 +60,7 @@ def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight
         ),
     )
 
-    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.rollout_length) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     algorithm = RecurrentPPO(
@@ -98,7 +98,7 @@ recipe(
         "": {
             "podracer": {
                 "config": {
-                    "num_steps": 128,
+                    "rollout_length": 128,
                 },
             },
             "environment": {
@@ -112,7 +112,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 64,
+                    "rollout_length": 64,
                     "mesh": {
                         "count": 1,
                     },

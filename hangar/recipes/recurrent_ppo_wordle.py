@@ -179,7 +179,7 @@ recipe(
         "": {
             "podracer": {
                 "config": {
-                    "num_steps": 128,
+                    "rollout_length": 128,
                 },
             },
             "environment": {
@@ -197,7 +197,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 192,
+                    "rollout_length": 192,
                     "mesh": {
                         "count": 1,
                     },

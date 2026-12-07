@@ -18,7 +18,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
     env = instantiate(cfg.environment.auto_reset, env)
     env = Group(
         env,
-        num_steps=cfg.podracer.config.num_steps,
+        num_steps=cfg.podracer.config.rollout_length,
         group_size=cfg.algorithm.group_size,
     )
 
@@ -60,7 +60,7 @@ recipe(
         "": {
             "podracer": {
                 "config": {
-                    "num_steps": 256,
+                    "rollout_length": 256,
                 },
             },
             "environment": {

@@ -6,7 +6,7 @@ A podracer is the training loop. It owns the devices and the sharding, calls the
 | --- | --- |
 | `init(key)` | builds the environment and algorithm states |
 | `train(state, key, num_updates)` | runs exactly `num_updates` updates |
-| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps |
+| `evaluate(state, key, length)` | restarts the environment and plays `length` greedy steps |
 | `close(state)` | frees the environment |
 | `batch_size` | the steps one update consumes |
 
@@ -26,7 +26,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 
 `batch_size` is the number of steps one update trains on.
 
-- `anakin`: `num_envs × num_steps × num_agents`.
+- `anakin`: `num_envs × rollout_length × num_agents`.
 - `sebulba`: the same, times the number of actor devices.
 - `quadinaros`: the product of `batch_shape`.
 
@@ -54,7 +54,7 @@ Each hook must fire in all those places. `evaluate` restarts the environment at 
 
 ## anakin
 
-`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `num_steps` environment steps and then calls `algorithm.update`. Parameters are replicated and the environments are split across the mesh.
+`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `rollout_length` environment steps and then calls `algorithm.update`. Parameters are replicated and the environments are split across the mesh.
 
 ## sebulba
 

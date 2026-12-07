@@ -53,7 +53,7 @@ recipe(
         "": {
             "podracer": {
                 "config": {
-                    "num_steps": 16,
+                    "rollout_length": 16,
                 },
             },
             "environment": {
@@ -73,7 +73,7 @@ recipe(
             },
             "podracer": {
                 "config": {
-                    "num_steps": 64,
+                    "rollout_length": 64,
                 },
             },
             "environment": {
