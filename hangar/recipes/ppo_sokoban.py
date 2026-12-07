@@ -15,7 +15,7 @@ def flatten(obs):
     return obs.reshape(*obs.shape[:-3], -1).astype(jnp.float32)
 
 
-def make(cfg, *, learning_rate: float = 3e-4, max_gradient_norm: float = 0.5):
+def make(cfg, *, learning_rate: float = 3e-4, max_grad_norm: float = 0.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
 
@@ -35,7 +35,7 @@ def make(cfg, *, learning_rate: float = 3e-4, max_gradient_norm: float = 0.5):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )

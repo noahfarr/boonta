@@ -47,7 +47,7 @@ class Senses(nn.Module):
         return jnp.concatenate(senses, axis=-1)
 
 
-def make(cfg, *, learning_rate: float = 5e-3, max_gradient_norm: float = 0.5, weight_decay: float = 0.01):
+def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.01):
     env = environments.make(**cfg.environment)
     time_limit = env.time_limit()
     env = TimeLimit(env, time_limit)
@@ -73,7 +73,7 @@ def make(cfg, *, learning_rate: float = 5e-3, max_gradient_norm: float = 0.5, we
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.contrib.muon(
                 schedule,
                 weight_decay=weight_decay,

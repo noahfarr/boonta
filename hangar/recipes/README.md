@@ -41,17 +41,17 @@ def make(cfg):
 `make` takes the composed config first. Keyword arguments after it are the recipe's knobs:
 
 ```python
-def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5, sticky_action_probability: float = 0.0):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sticky_action_probability: float = 0.0):
 ```
 
 hydra-zen turns the signature into the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
 
 ## Optimizers
 
-The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_gradient_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
+The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
 
 ```python
-def make(cfg, *, learning_rate: float = 0.005, max_gradient_norm: float = 1.5):
+def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
     ...
     gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
@@ -105,7 +105,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
        cfg=instantiate(cfg.algorithm),
        network=network,
        optimizer=optax.chain(
-           optax.clip_by_global_norm(max_gradient_norm),
+           optax.clip_by_global_norm(max_grad_norm),
            optax.adam(learning_rate),
        ),
    )

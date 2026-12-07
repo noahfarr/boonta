@@ -66,7 +66,7 @@ def decayed_parameters(params):
     )
 
 
-def make(cfg, *, learning_rate: float = 6e-4, max_gradient_norm: float = 1.0, weight_decay: float = 0.1, vocab_size: int = 50_257):
+def make(cfg, *, learning_rate: float = 6e-4, max_grad_norm: float = 1.0, weight_decay: float = 0.1, vocab_size: int = 50_257):
     dataset = datasets.make(**cfg.dataset)
     batch_positions = cfg.algorithm.batch_size * dataset.length
     schedule = optax.warmup_cosine_decay_schedule(
@@ -79,7 +79,7 @@ def make(cfg, *, learning_rate: float = 6e-4, max_gradient_norm: float = 1.0, we
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adamw(
                 schedule,
                 b1=0.9,

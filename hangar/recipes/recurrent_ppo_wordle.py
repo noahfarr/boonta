@@ -52,7 +52,7 @@ class TokenFeatureExtractor(nn.Module):
         return Chunk(self.embed(tokens), valid)
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5, param_dtype: str = "bfloat16", repo_id: str = "Qwen/Qwen3-0.6B"):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, param_dtype: str = "bfloat16", repo_id: str = "Qwen/Qwen3-0.6B"):
     env = environments.make(**cfg.environment)
     num_guesses = env.time_limit()
 
@@ -161,7 +161,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5,
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )

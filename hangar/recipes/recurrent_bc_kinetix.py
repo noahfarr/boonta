@@ -193,7 +193,7 @@ def cardinality(static) -> tuple:
     return tuple([3] * static.num_motor_bindings + [2] * static.num_thruster_bindings)
 
 
-def make(cfg, *, learning_rate: float = 0.0003, max_gradient_norm: float = 0.5, prior: bool = False, actor_depth: int = 5, actor_width: int = 128, features: int = 128, num_heads: int = 8, num_layers: int = 2):
+def make(cfg, *, learning_rate: float = 0.0003, max_grad_norm: float = 0.5, prior: bool = False, actor_depth: int = 5, actor_width: int = 128, features: int = 128, num_heads: int = 8, num_layers: int = 2):
     static = statics(cfg)
 
     dataset = datasets.make(**cfg.dataset)
@@ -240,7 +240,7 @@ def make(cfg, *, learning_rate: float = 0.0003, max_gradient_norm: float = 0.5, 
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )

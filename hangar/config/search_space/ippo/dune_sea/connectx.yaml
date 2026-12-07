@@ -47,7 +47,7 @@ recipe.learning_rate:
   max: 3e-3
   center: 1.46e-3
   scale: 3.61
-recipe.max_gradient_norm:
+recipe.max_grad_norm:
   distribution: log_normal
   min: 0.05
   max: 5.0

@@ -12,7 +12,7 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5, sticky_action_probability: float = 0.0):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sticky_action_probability: float = 0.0):
 
     env = environments.make(**cfg.environment)
     env = StickyAction(env, probability=sticky_action_probability)
@@ -46,7 +46,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5,
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )

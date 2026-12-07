@@ -43,7 +43,7 @@ class Memory(nn.Module):
         return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
 
 
-def make(cfg, *, learning_rate: float = 1e-3, max_gradient_norm: float = 0.5, weight_decay: float = 0.0, reward_scale: float = 1000.0):
+def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.0, reward_scale: float = 1000.0):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -67,7 +67,7 @@ def make(cfg, *, learning_rate: float = 1e-3, max_gradient_norm: float = 0.5, we
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.contrib.muon(
                 schedule,
                 weight_decay=weight_decay,

@@ -32,7 +32,7 @@ class Board(nn.Module):
         return nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden)
 
 
-def make(cfg, *, learning_rate: float = 0.005, max_gradient_norm: float = 1.5):
+def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -59,7 +59,7 @@ def make(cfg, *, learning_rate: float = 0.005, max_gradient_norm: float = 1.5):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_gradient_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.multi_transform(
                 {
                     "muon": optax.contrib.muon(
