@@ -1,6 +1,4 @@
 _target_: hangar.optimizers.chain
-# Skip updates with non-finite gradients, giving up after this many in a row.
-apply_if_finite: null
 transform: optax.adam
 b1: 0.9
 b2: 0.999

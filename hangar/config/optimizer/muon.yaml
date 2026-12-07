@@ -1,6 +1,4 @@
 _target_: hangar.optimizers.chain
-# Skip updates with non-finite gradients, giving up after this many in a row.
-apply_if_finite: null
 transform: optax.contrib.muon
 beta: 0.95
 weight_decay: 0.0

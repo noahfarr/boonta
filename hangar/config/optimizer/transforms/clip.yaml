@@ -1,4 +1,0 @@
-# Clips every gradient element to [-max_delta, max_delta].
-clip:
-  _target_: optax.clip
-  max_delta: ???

@@ -1,3 +1,0 @@
-# Replaces NaN gradients with zeros.
-zero_nans:
-  _target_: optax.zero_nans

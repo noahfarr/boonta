@@ -136,7 +136,7 @@ so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe n
 
 ## Optimizers
 
-`config/optimizer/` holds the optimizers (`adam`, `adamw`, `muon`), `optimizer/schedule/` the learning rates (`constant`, `cosine`, `linear`, `warmup_cosine`), and `optimizer/transforms/` the gradient transformations chained before the optimizer, in the order listed: `clip_by_global_norm` (to `max_grad_norm`), `clip` (each element to `optimizer.transforms.clip.max_delta`), `zero_nans` and `add_noise`. `optimizer.apply_if_finite=<n>` wraps the whole chain in `optax.apply_if_finite`, which skips non-finite updates and raises after `n` in a row. Each targets optax directly, and `instantiate(cfg.optimizer)` gives `optax.chain(*transforms, optimizer)`:
+`config/optimizer/` holds the optimizers (`adam`, `adamw`, `muon`), `optimizer/schedule/` the learning rates (`constant`, `cosine`, `linear`, `warmup_cosine`), and `optimizer/transforms/` the gradient transformations chained before the optimizer (`clip_by_global_norm`). Each targets optax directly, and `instantiate(cfg.optimizer)` gives `optax.chain(*transforms, optimizer)`:
 
 ```bash
 boonta train optimizer=adamw optimizer/schedule=cosine optimizer/transforms=[clip_by_global_norm] lr=1e-3 max_grad_norm=1.0
