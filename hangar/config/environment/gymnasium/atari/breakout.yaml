@@ -1,5 +1,4 @@
 namespace: gymnasium
-suite: atari
 env_id: ALE/Breakout-v5
 kwargs:
   num_envs: ${environment.num_envs}

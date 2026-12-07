@@ -134,7 +134,7 @@ def fineweb_dataset(directory):
     return [
         f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
         "dataset.kwargs.length=16", "algorithm.batch_size=4", "recipe.vocab_size=32",
-        "cell.features=16", "num_layers=1", "cell.num_heads=2", "cell.context_length=16",
+        "cell.features=16", "cell.num_layers=1", "cell.num_heads=2", "cell.context_length=16",
         "dtype=float32",
     ]
 

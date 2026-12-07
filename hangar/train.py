@@ -108,7 +108,7 @@ def main(cfg):
             data |= monitor.metrics(step=int(steps.max()))
             logger.log(data, steps=steps)
 
-            returns = data.get(cfg.score)
+            returns = data.get(cfg.metric)
             if returns is not None and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
         step = int(jax.device_get(state.algorithm_state.step))

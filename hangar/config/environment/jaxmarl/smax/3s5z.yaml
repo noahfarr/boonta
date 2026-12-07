@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: jaxmarl
-suite: smax
 env_id: HeuristicEnemySMAX
 kwargs:
   scenario: 3s5z

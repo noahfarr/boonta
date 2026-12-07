@@ -3,5 +3,4 @@ defaults:
   - _self_
 
 namespace: jaxued
-suite: classic_control
 env_id: Pendulum

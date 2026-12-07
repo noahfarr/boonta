@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: kinetix
-suite: kinetix
 env_id:
   - s/h0_weak_thrust
   - s/h1_thrust_over_ball

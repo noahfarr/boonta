@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: mujoco_playground
-suite: dm_control_suite
 env_id: CartpoleBalanceSparse
 kwargs:
   config_overrides:

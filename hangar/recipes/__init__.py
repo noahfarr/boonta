@@ -75,7 +75,7 @@ def recipe(
     other than `default` to hyperparameters of its own, applied on top, and the
     curriculum is offered only where they cover the environment. `groups` picks
     config groups for these runs only, such as `{"dataset": "fineweb"}` or
-    `{"intrinsic_reward": None}`. `podracer` is the podracer these runs use unless
+    `{"intrinsic_reward": "none"}`. `podracer` is the podracer these runs use unless
     the command line picks another, such as `"quadinaros"` for offline recipes.
     """
     prefixes = [environment] if isinstance(environment, str) else environment

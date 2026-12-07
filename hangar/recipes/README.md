@@ -13,7 +13,7 @@ recipe(
     make,
     "ppo",
     "gymnax/minatar",
-    groups={"intrinsic_reward": None},
+    groups={"intrinsic_reward": "none"},
     search_space="ppo/gymnax/minatar",
     hyperparameters={
         "gymnax/minatar": {"num_steps": 20_000_000},
@@ -149,7 +149,7 @@ curricula={
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
-`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
+`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": "none"}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
 Run the recipe with
 

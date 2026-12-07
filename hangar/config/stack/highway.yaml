@@ -1,11 +1,11 @@
 # @package _global_
 
-num_layers: 1
-
 stack:
   _target_: boonta.networks.Tower
   block:
     _target_: boonta.networks.Highway
-    blocks: ${torso}
+    blocks:
+      _target_: boonta.networks.torso
+      cell: ${cell}
     dtype: ${dtype}
-  num_layers: ${num_layers}
+  num_layers: 1

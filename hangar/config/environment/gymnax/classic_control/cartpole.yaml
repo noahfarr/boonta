@@ -3,5 +3,4 @@ defaults:
   - _self_
 
 namespace: gymnax
-suite: classic_control
 env_id: CartPole-v1

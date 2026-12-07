@@ -3,5 +3,4 @@ defaults:
   - _self_
 
 namespace: craftax
-suite: craftax
 env_id: Craftax-Symbolic-v1

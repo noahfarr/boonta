@@ -3,7 +3,3 @@
 cell:
   _target_: boonta.networks.MinGRUCell
   features: 128
-
-torso:
-  _target_: boonta.networks.SSM
-  cell: ${cell}

@@ -3,7 +3,3 @@
 cell:
   _target_: flax.linen.GRUCell
   features: 128
-
-torso:
-  _target_: boonta.networks.RNN
-  cell: ${cell}

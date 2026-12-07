@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: dune_sea
-suite: connectx
 env_id: connectx
 kwargs:
   rows: 6

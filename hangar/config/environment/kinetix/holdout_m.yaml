@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: kinetix
-suite: kinetix
 env_id:
   - m/h0_unicycle
   - m/h1_car_left

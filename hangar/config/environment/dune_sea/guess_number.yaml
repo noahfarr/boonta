@@ -4,7 +4,6 @@ defaults:
   - _self_
 
 namespace: dune_sea
-suite: guess_number
 env_id: guess_number
 kwargs:
   low: 1

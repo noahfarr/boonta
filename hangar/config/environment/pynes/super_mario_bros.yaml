@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: pynes
-suite: super_mario_bros
 env_id: super_mario_bros
 kwargs:
   num_envs: ${environment.num_envs}

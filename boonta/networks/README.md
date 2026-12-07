@@ -49,13 +49,13 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 
 | Group | Is | Choices |
 | --- | --- | --- |
-| `cell` | one recurrent step, and the torso that runs it over a sequence | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
+| `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat` |
 
-Each cell file sets its torso. `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan. `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan. `self_attention` and `gpt2` are their own torso. For example:
+The stack runs the cell through [`torso(cell)`](blocks/torso.py), which picks the block for it: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan, `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are blocks already. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
-uv run boonta train algorithm=recurrent_ppo cell=min_gru stack=highway num_layers=2
+uv run boonta train algorithm=recurrent_ppo cell=min_gru stack=highway stack.num_layers=2
 ```
 
 Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
@@ -94,7 +94,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
+- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/`; `torso` picks the block from the cell's base class.
 - **A torso or stack** subclasses `Block`. Export it in [`__init__.py`](__init__.py).
 
 Then test it.

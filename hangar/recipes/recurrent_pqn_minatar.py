@@ -12,16 +12,16 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0):
+def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0, exploration_start: float = 1.0, exploration_end: float = 0.01, exploration_fraction: float = 0.2):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     hidden_dim = cfg.cell.features
     env = instantiate(cfg.environment.auto_reset, env)
 
     epsilon_schedule = optax.linear_schedule(
-        cfg.exploration.start,
-        cfg.exploration.end,
-        int(cfg.num_steps * cfg.exploration.fraction),
+        exploration_start,
+        exploration_end,
+        int(cfg.num_steps * exploration_fraction),
     )
 
     torso = instantiate(cfg.stack)
@@ -77,11 +77,6 @@ recipe(
             },
             "environment": {
                 "num_envs": 128,
-            },
-            "exploration": {
-                "start": 1.0,
-                "end": 0.01,
-                "fraction": 0.2,
             },
         },
         "gymnax/minatar": {

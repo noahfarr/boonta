@@ -9,7 +9,7 @@ from .blocks import (FFN, GLU, RNN, SSM, RTUCarry, RTUCell, AdaptiveRMSNorm, Blo
                      Stateless, Tower, causal_attention_mask,
                      joint_attention_mask,
                      reset_carry, rotary_positional_embedding,
-                     sinusoidal_time_embedding)
+                     sinusoidal_time_embedding, torso)
 from . import distributions
 from .feature_extractor import FeatureExtractor
 from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
@@ -20,6 +20,7 @@ from .stacks import llama, repeat
 from .unembed import Unembed
 
 __all__ = [
+    "torso",
     "FFN",
     "GLU",
     "PI0",

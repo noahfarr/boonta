@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: kinetix
-suite: kinetix
 env_id: null
 holdout_levels: true
 kwargs:

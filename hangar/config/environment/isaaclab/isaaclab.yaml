@@ -2,7 +2,6 @@
 
 environment:
   namespace: isaaclab
-  suite: isaaclab
   env_id: ???
   kwargs:
     num_envs: ${environment.num_envs}

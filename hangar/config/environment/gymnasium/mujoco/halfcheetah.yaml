@@ -1,5 +1,4 @@
 namespace: gymnasium
-suite: mujoco
 env_id: HalfCheetah-v5
 task: halfcheetah
 auto_reset: null

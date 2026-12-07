@@ -54,7 +54,7 @@ recipe(
     ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
     hyperparameters={
         "": {
-            "score": "eggroll/fitness_mean",
+            "metric": "eggroll/fitness_mean",
             "podracer": {
                 "config": {
                     "rollout_length": 500,

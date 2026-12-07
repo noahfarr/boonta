@@ -5,5 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: multirotor
   env_id: Isaac-Quadcopter-Direct-v0

@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: peanut_gb
-suite: pokemon_red
 env_id: pokemon_red
 kwargs:
   num_envs: ${environment.num_envs}

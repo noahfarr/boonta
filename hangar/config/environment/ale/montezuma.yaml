@@ -1,5 +1,4 @@
 namespace: ale
-suite: ale
 env_id: montezuma_revenge
 kwargs:
   num_envs: ${environment.num_envs}

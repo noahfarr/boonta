@@ -3,5 +3,4 @@ defaults:
   - _self_
 
 namespace: gymnax
-suite: minatar
 env_id: Breakout-MinAtar

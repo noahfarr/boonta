@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: dune_sea
-suite: chain_of_forks
 env_id: chain_of_forks
 kwargs:
   depth: 24

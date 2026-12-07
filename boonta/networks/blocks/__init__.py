@@ -21,10 +21,12 @@ from .rtu import RTUCarry, RTUCell
 from .self_attention import (SelfAttention, SelfAttentionCarry,
                              causal_attention_mask, joint_attention_mask)
 from .ssm import SSM, SSMCellBase
+from .torso import torso
 from .stack import Stack
 from .stateless import Stateless
 
 __all__ = [
+    "torso",
     "FFN",
     "GLU",
     "RNN",

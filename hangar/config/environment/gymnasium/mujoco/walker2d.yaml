@@ -1,5 +1,4 @@
 namespace: gymnasium
-suite: mujoco
 env_id: Walker2d-v5
 task: walker2d
 auto_reset: null

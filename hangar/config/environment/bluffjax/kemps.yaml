@@ -3,5 +3,4 @@ defaults:
   - _self_
 
 namespace: bluffjax
-suite: bluffjax
 env_id: kemps

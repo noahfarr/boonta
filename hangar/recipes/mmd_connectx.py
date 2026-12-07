@@ -99,7 +99,7 @@ recipe(
                 "gae_lambda": 0.95,
                 "entropy_coefficient": 0.01,
             },
-            "score": "gauntlet/mean",
+            "metric": "gauntlet/mean",
             "artisans": {
                 "gauntlet": {
                     "_target_": "boonta.artisans.Gauntlet",

@@ -1,0 +1,4 @@
+# @package _global_
+
+# No intrinsic reward: the recipe trains on the environment's reward alone.
+intrinsic_reward: null

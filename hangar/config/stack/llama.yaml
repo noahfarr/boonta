@@ -1,11 +1,11 @@
 # @package _global_
 
-num_layers: 2
-
 stack:
   _target_: boonta.networks.llama
-  block: ${torso}
-  num_layers: ${num_layers}
+  block:
+    _target_: boonta.networks.torso
+    cell: ${cell}
+  num_layers: 2
   dtype: ${dtype}
   features: ${cell.features}
   expansion_factor: 4

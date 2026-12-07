@@ -3,7 +3,6 @@ defaults:
   - _self_
 
 namespace: brax
-suite: mujoco
 env_id: swimmer
 kwargs:
   backend: generalized

@@ -5,7 +5,7 @@ checkpoint: null
 
 num_epochs: 10
 
-score: training/episode_return
+metric: training/episode_return
 
 loggers: {}
 artisans: {}

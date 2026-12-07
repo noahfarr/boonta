@@ -3,5 +3,3 @@
 
 # The compute dtype of every network, such as bfloat16; null computes in float32.
 dtype: null
-
-intrinsic_reward: null

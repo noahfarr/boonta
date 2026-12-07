@@ -90,7 +90,7 @@ recipe(
     "ppo",
     "gymnax/minatar",
     groups={
-        "intrinsic_reward": None,
+        "intrinsic_reward": "none",
     },
     search_space="ppo/gymnax/minatar",
     hyperparameters={

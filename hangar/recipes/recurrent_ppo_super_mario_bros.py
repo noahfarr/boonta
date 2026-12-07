@@ -118,7 +118,6 @@ recipe(
                     },
                 },
             },
-            "num_layers": 1,
             "cell": {
                 "features": 256,
                 "dtype": "bfloat16",

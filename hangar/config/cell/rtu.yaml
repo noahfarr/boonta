@@ -3,7 +3,3 @@
 cell:
   _target_: boonta.networks.RTUCell
   features: 128
-
-torso:
-  _target_: boonta.networks.RNN
-  cell: ${cell}
