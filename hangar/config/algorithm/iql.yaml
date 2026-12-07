@@ -20,5 +20,8 @@ environment:
 optimizer:
   actor_lr: 3e-4
   anneal: true
+  alpha: 0.0
+  warmup_updates: 0
+  final_lr: 0.0
   critic_lr: 3e-4
   value_lr: 3e-4

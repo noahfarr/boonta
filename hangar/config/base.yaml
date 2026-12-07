@@ -1,0 +1,7 @@
+# Settings that several recipes or groups read, declared once so that none of
+# them has to guess at a missing key. Recipes and the command line override them.
+
+network:
+  dtype: null
+
+intrinsic_reward: null

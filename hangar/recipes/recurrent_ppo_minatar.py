@@ -19,7 +19,7 @@ from . import schedules
 def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: bool = False):
     assert encoder in ("conv", "linear"), f"encoder is conv or linear, not {encoder}"
     linear = encoder == "linear"
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
 
     env = environments.make(**cfg.environment)
     if sticky_action_prob:
@@ -59,7 +59,9 @@ def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: b
     )
 
     learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = RecurrentPPO(

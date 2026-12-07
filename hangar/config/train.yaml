@@ -11,6 +11,7 @@ loggers: {}
 artisans: {}
 
 defaults:
+  - base
   - _self_
   - podracer: anakin
   - algorithm: ppo

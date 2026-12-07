@@ -385,15 +385,14 @@ def test_an_annealed_learning_rate_decays_over_every_gradient_step():
     cfg = OmegaConf.create(
         {
             "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": True, "alpha": 0.25},
-            "algorithm": {"update_epochs": 2, "num_minibatches": 3},
+            "optimizer": {"lr": 1.0, "anneal": True, "alpha": 0.25, "warmup_updates": 0, "final_lr": 0.0},
         }
     )
-    schedule = learning_rate(cfg, batch_size=10)
+    schedule = learning_rate(cfg, batch_size=10, passes=6)
     np.testing.assert_allclose([schedule(0), schedule(60)], [1.0, 0.25])
 
     cfg.optimizer.anneal = False
-    assert learning_rate(cfg, batch_size=10) == 1.0
+    assert learning_rate(cfg, batch_size=10, passes=6) == 1.0
 
 
 def test_a_linear_learning_rate_decays_to_zero_over_every_gradient_step():
@@ -404,11 +403,10 @@ def test_a_linear_learning_rate_decays_to_zero_over_every_gradient_step():
     cfg = OmegaConf.create(
         {
             "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": "linear"},
-            "algorithm": {"update_epochs": 2, "num_minibatches": 3},
+            "optimizer": {"lr": 1.0, "anneal": "linear", "alpha": 0.0, "warmup_updates": 0, "final_lr": 0.0},
         }
     )
-    schedule = learning_rate(cfg, batch_size=10)
+    schedule = learning_rate(cfg, batch_size=10, passes=6)
     np.testing.assert_allclose([schedule(0), schedule(30), schedule(60)], [1.0, 0.5, 0.0])
 
 

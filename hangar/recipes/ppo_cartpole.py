@@ -15,7 +15,7 @@ from . import schedules
 def make(cfg):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = instantiate(cfg.environment.auto_reset, env)
 
     network = Network(
@@ -30,7 +30,9 @@ def make(cfg):
     )
 
     learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = PPO(
@@ -38,7 +40,7 @@ def make(cfg):
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate, eps=cfg.optimizer.get("eps", 1e-8)),
+            optax.adam(learning_rate, eps=cfg.optimizer.eps),
         ),
     )
 

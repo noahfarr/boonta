@@ -194,9 +194,9 @@ def cardinality(static) -> tuple:
     return tuple([3] * static.num_motor_bindings + [2] * static.num_thruster_bindings)
 
 
-def make(cfg):
+def make(cfg, *, prior: bool = False):
     static = statics(cfg)
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
 
     dataset = datasets.make(**cfg.dataset)
 
@@ -224,7 +224,7 @@ def make(cfg):
             num_layers=cfg.network.num_layers,
             num_heads=cfg.network.num_heads,
             values=cardinality(static),
-            prior=cfg.network.get("prior", False),
+            prior=prior,
             dtype=dtype,
         ),
         torso=Threaded(instantiate(cfg.stack)),

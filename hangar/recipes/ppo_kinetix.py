@@ -14,7 +14,7 @@ from . import recipe
 def make(cfg):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = instantiate(cfg.environment.auto_reset, env)
 
     network = Network(

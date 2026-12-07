@@ -16,7 +16,7 @@ from . import schedules
 
 
 def make(cfg):
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     action_dim, *_ = env.action_space().shape
     env = instantiate(cfg.environment.auto_reset, env)
@@ -40,9 +40,11 @@ def make(cfg):
             optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
             optax.adam(
                 schedules.learning_rate(
-                    cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+                    cfg,
+                    batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+                    passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
                 ),
-                eps=cfg.optimizer.get("eps", 1e-8),
+                eps=cfg.optimizer.eps,
             ),
         ),
     )

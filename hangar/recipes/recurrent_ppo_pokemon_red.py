@@ -49,7 +49,7 @@ class Senses(nn.Module):
 
 
 def make(cfg):
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     time_limit = env.time_limit()
     env = TimeLimit(env, time_limit)
@@ -69,7 +69,9 @@ def make(cfg):
     )
 
     learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = RecurrentPPO(

@@ -5,7 +5,6 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.algorithms.ppo import PPO
-from boonta.algorithms.wrappers import RND
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -34,10 +33,10 @@ def curiosity_network(head):
     )
 
 
-def make(cfg):
+def make(cfg, *, rnd_features: int = 64):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = instantiate(cfg.environment.auto_reset, env)
 
     network = Network(
@@ -57,7 +56,9 @@ def make(cfg):
     )
 
     learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = PPO(
@@ -65,30 +66,20 @@ def make(cfg):
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate, eps=cfg.optimizer.get("eps", 1e-8)),
+            optax.adam(learning_rate, eps=cfg.optimizer.eps),
         ),
     )
 
-    if cfg.get("intrinsic_reward"):
-        rnd = cfg.intrinsic_reward
-        algorithm = RND(
+    if cfg.intrinsic_reward:
+        algorithm = instantiate(cfg.intrinsic_reward)(
             algorithm=algorithm,
-            random_network=curiosity_network(nn.Dense(rnd.features)),
+            random_network=curiosity_network(nn.Dense(rnd_features)),
             predictor_network=curiosity_network(
                 nn.Sequential(
-                    [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(rnd.features)]
+                    [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(rnd_features)]
                 )
             ),
             critic_network=curiosity_network(nn.Dense(1)),
-            optimizer=optax.adam(rnd.lr),
-            intrinsic_coefficient=rnd.intrinsic_coefficient,
-            intrinsic_gamma=rnd.intrinsic_gamma,
-            intrinsic_lambda=rnd.intrinsic_lambda,
-            statistics_decay=rnd.statistics_decay,
-            update_proportion=rnd.update_proportion,
-            update_epochs=rnd.update_epochs,
-            num_minibatches=rnd.num_minibatches,
-            observation_clip=rnd.observation_clip,
         )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

@@ -11,4 +11,4 @@ cell:
   num_layers: ${num_layers}
   num_heads: 12
   context_length: 1024
-  dtype: ${oc.select:network.dtype,null}
+  dtype: ${network.dtype}

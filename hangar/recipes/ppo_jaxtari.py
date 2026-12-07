@@ -19,7 +19,7 @@ def make(cfg):
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
 
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     conv = partial(nn.Conv, padding="VALID", dtype=dtype)
 
     network = Network(

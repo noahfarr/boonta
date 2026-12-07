@@ -45,12 +45,12 @@ class Memory(nn.Module):
 
 
 def make(cfg, *, reward_scale: float = 1000.0):
-    dtype = (cfg.get("network") or {}).get("dtype")
+    dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
 
-    senses = NatureCNN if cfg.environment.kwargs.get("pixels", True) else Memory
+    senses = NatureCNN if cfg.environment.kwargs.pixels else Memory
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=senses(features=cfg.cell.features, dtype=dtype)
@@ -63,7 +63,9 @@ def make(cfg, *, reward_scale: float = 1000.0):
     )
 
     learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = RecurrentPPO(

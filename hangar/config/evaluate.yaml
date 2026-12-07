@@ -9,6 +9,7 @@ environment:
   num_envs: 64
 
 defaults:
+  - base
   - podracer: anakin
   - algorithm: ppo
   - environment/auto_reset: same_step
