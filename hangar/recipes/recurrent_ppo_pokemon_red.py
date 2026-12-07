@@ -12,6 +12,7 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
                                           Stagger, TimeLimit)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
+from . import recipe
 from . import schedules
 
 
@@ -93,3 +94,53 @@ def make(cfg):
     env = pokemon_red.LogFlags(env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "peanut_gb/pokemon_red",
+    tuning={
+        "peanut_gb/pokemon_red": {
+            "num_steps": 1_000_000_000,
+            "num_epochs": 635,
+            "environment": {
+                "num_envs": 1024,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "cell": {
+                "features": 256,
+                "dtype": "bfloat16",
+            },
+            "network": {
+                "dtype": "bfloat16",
+            },
+            "algorithm": {
+                "num_minibatches": 16,
+                "update_epochs": 1,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.00025,
+                "value_coefficient": 0.5,
+                "gamma": 0.999,
+                "gae_lambda": 0.95,
+                "normalize_advantage": False,
+            },
+            "optimizer": {
+                "lr": 5e-3,
+                "anneal": True,
+                "alpha": 0.0,
+                "beta": 0.95,
+                "weight_decay": 0.01,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+)

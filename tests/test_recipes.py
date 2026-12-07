@@ -1,6 +1,8 @@
 import ast
-import os
+import importlib
 import importlib.util
+import os
+import pkgutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +11,7 @@ import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
+from hydra.errors import ConfigCompositionException, MissingConfigException
 from hydra.utils import instantiate
 
 from boonta.algorithms.wrappers import RND
@@ -225,12 +228,22 @@ def shrink(cfg):
 
 
 def test_every_recipe_has_a_smoke_case():
-    covered = set()
-    for algorithm, environment, *_ in CASES:
-        namespace = configure(algorithm, environment).environment.namespace
-        suite = configure(algorithm, environment).environment.get("suite", namespace)
-        covered.add(recipes.register.get((algorithm, namespace, suite)))
-    assert covered >= set(recipes.register.values())
+    covered = {configure(algorithm, environment).recipe._target_ for algorithm, environment, *_ in CASES}
+    served = {
+        f"{module.name}.make"
+        for module in pkgutil.iter_modules(recipes.__path__, f"{recipes.__name__}.")
+        if hasattr(importlib.import_module(module.name), "make")
+    }
+    assert covered >= served
+
+
+def test_a_combination_no_recipe_serves_fails_to_compose():
+    with pytest.raises(MissingConfigException, match="recipe/dqn/brax/mujoco/ant/default"):
+        configure("dqn", "brax/mujoco/ant")
+    with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
+        configure("dqn", MINATAR, "intrinsic_reward=rnd")
+    with pytest.raises(ConfigCompositionException, match="recipe.encoder"):
+        configure("ppo", MINATAR, "recipe.encoder=linear")
 
 
 APPLICATION = {"hangar", "hydra", "hydra_plugins", "omegaconf"}
@@ -251,25 +264,26 @@ def test_no_library_module_imports_the_application(path):
     assert crossings == []
 
 
-def test_hyperparameters_cascade_to_everything_below_them():
+def test_tuning_covers_everything_below_its_path():
     assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
     assert configure("ppo", "isaaclab/classic/ant").optimizer.lr == 5e-4
 
 
-def test_a_curriculum_takes_its_settings_from_the_hyperparameters_of_its_environment():
+def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     default = configure("ppo", "kinetix/kinetix")
     plr = configure("ppo", "kinetix/holdout_m", "curriculum=plr")
-    assert default.hydra.runtime.choices.hyperparameters == "ppo/kinetix"
-    assert plr.hydra.runtime.choices.hyperparameters == "ppo/kinetix/plr"
+    assert default.hydra.runtime.choices.recipe == "ppo/kinetix/kinetix/default"
+    assert plr.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/plr"
     assert plr.environment.num_envs == default.environment.num_envs
     assert plr.curriculum.generate_level._target_ == "boonta.environments.kinetix.level_sampler"
-    assert configure("ppo", MINATAR, "curriculum=plr").hydra.runtime.choices.hyperparameters == "ppo/gymnax/minatar"
+    with pytest.raises(MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"):
+        configure("ppo", MINATAR, "curriculum=plr")
     maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=plr")
-    assert maze.hydra.runtime.choices.hyperparameters == "recurrent_ppo/jaxued/maze/plr"
+    assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/plr"
     assert maze.environment.num_envs == configure("recurrent_ppo", "jaxued/maze").environment.num_envs
     cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=plr")
-    assert cartpole.hydra.runtime.choices.hyperparameters == "recurrent_ppo/jaxued/cartpole/plr"
+    assert cartpole.curriculum.replay_probability == 0.8
 
 
 @pytest.mark.parametrize("overrides, seed", [((), 0), (("hydra.job.num=3",), 3)])

@@ -7,6 +7,8 @@ from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -43,3 +45,35 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "dune_sea/chain_of_forks",
+    tuning={
+        "dune_sea/chain_of_forks": {
+            "num_steps": 20_000_000,
+            "algorithm": {
+                "gamma": 0.995,
+                "gae_lambda": 0.95,
+                "num_minibatches": 8,
+                "update_epochs": 4,
+                "entropy_coefficient": 0.01,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 8,
+                },
+            },
+            "environment": {
+                "num_envs": 1024,
+            },
+            "optimizer": {
+                "lr": 3e-4,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+)

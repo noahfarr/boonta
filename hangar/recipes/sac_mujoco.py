@@ -8,6 +8,8 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -65,3 +67,10 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "sac",
+    "brax/mujoco",
+)

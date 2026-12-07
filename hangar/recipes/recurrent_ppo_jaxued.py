@@ -11,6 +11,7 @@ from boonta.algorithms.recurrent_ppo import RecurrentPPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
+from . import recipe
 from . import schedules
 
 
@@ -68,3 +69,62 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "jaxued/maze",
+    tuning={
+        "jaxued/maze": {
+            "num_steps": 245_760_000,
+            "environment": {
+                "num_envs": 32,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 256,
+                },
+            },
+            "cell": {
+                "_target_": "flax.linen.OptimizedLSTMCell",
+                "features": 256,
+            },
+            "algorithm": {
+                "num_minibatches": 1,
+                "update_epochs": 5,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 1e-3,
+                "value_coefficient": 0.5,
+                "gamma": 0.995,
+                "gae_lambda": 0.98,
+                "normalize_advantage": True,
+            },
+            "optimizer": {
+                "lr": 1e-4,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+    curricula={
+        "plr": {
+            "jaxued/maze": {
+                "curriculum": {
+                    "replay_probability": 0.8,
+                    "temperature": 0.3,
+                    "generate_level": {
+                        "_target_": "boonta.environments.jaxued.maze_generator",
+                        "height": "${environment.kwargs.height}",
+                        "width": "${environment.kwargs.width}",
+                        "n_walls": "${environment.kwargs.n_walls}",
+                    },
+                    "score": {
+                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
+                        "_partial_": True,
+                    },
+                },
+            },
+        },
+    },
+)

@@ -9,6 +9,8 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
                              Gaussian, Network)
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -46,3 +48,31 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "gymnasium/cartpole",
+    tuning={
+        "gymnasium": {
+            "num_steps": 500_000,
+            "algorithm": {
+                "num_minibatches": 4,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 16,
+            },
+            "optimizer": {
+                "lr": 3e-3,
+            },
+        },
+    },
+)

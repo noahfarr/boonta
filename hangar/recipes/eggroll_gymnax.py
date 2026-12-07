@@ -11,6 +11,8 @@ from boonta.environments.wrappers import Group, RecordEpisodeStatistics, Transfo
 from boonta.networks import Categorical, SquashedGaussian
 from boonta.networks.low_rank_perturbations import LowRankPerturbedMLP
 
+from . import recipe
+
 
 def make(cfg):
     choices = HydraConfig.get().runtime.choices
@@ -41,3 +43,19 @@ def make(cfg):
     env = Group(env, num_steps=cfg.podracer.config.num_steps)
     env = RecordEpisodeStatistics(env, gamma=1.0)
     return {"algorithm": algorithm, "environment": env}
+
+
+recipe(
+    make,
+    "eggroll",
+    ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
+    tuning={
+        "gymnax/minatar/breakout": {
+            "podracer": {
+                "config": {
+                    "num_steps": 64,
+                },
+            },
+        },
+    },
+)

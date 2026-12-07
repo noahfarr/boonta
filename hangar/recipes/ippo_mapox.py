@@ -14,6 +14,8 @@ from boonta.environments.wrappers import (Group,
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
+
 MASKED_LOGIT = -1e9
 
 
@@ -82,3 +84,34 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordMultiAgentEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ippo",
+    "mapox",
+    tuning={
+        "mapox": {
+            "num_steps": 20_000_000,
+            "environment": {
+                "num_envs": 2048,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 2,
+                "gamma": 0.99,
+                "gae_lambda": 0.95,
+                "entropy_coefficient": 0.01,
+            },
+            "optimizer": {
+                "lr": 3e-4,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+)

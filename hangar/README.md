@@ -1,6 +1,6 @@
 # hangar
 
-`hangar` turns a Hydra config into a training run. `train.py` asks `recipes.make` for a podracer built from the chosen algorithm and environment, trains it, and logs the results. `evaluate.py` builds the same podracer, loads a checkpoint into it and evaluates it.
+`hangar` turns a Hydra config into a training run. `train.py` asks `recipes.make` for a podracer built by the recipe that serves the chosen algorithm and environment, trains it, and logs the results. `evaluate.py` builds the same podracer, loads a checkpoint into it and evaluates it.
 
 ## Run
 
@@ -34,18 +34,18 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `artisan` | `checkpoint`, `render` (plays the first environment greedily each epoch and draws it as a GIF; needs an environment with `render`), `transcript` | none |
 | `torso`, `stack`, `cell` | recurrent network parts | set by the recurrent algorithms |
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
-| `curriculum` | `default` | `default` |
+| `curriculum` | `default`, and `plr` where a recipe tunes it for the environment | `default` |
+| `intrinsic_reward` | `rnd`, on recipes that take it (PPO on MinAtar) | none |
 | `dataset` | offline datasets (`minari/mujoco/expert`, `kinetix/offline_m`, `kinetix/offline_s`); a Minari dataset with `dataset.kwargs.pool_size` above 0 streams random whole episodes in pools of that many transitions | none |
 | `scoring` | `best`, `final`, `mean`: how a run's returns become its score for a sweeper | `best` |
-| `search_space` | the sweepers' search spaces, `<algorithm>/<environment>` | picked like `hyperparameters` |
+| `search_space` | the sweepers' search spaces, `<algorithm>/<environment>` | picked by the recipe |
+| `recipe` | `<algorithm>/<environment>/<curriculum>`, stored by the recipes in Python | picked from `algorithm`, `environment` and `curriculum` |
 
 Loggers and artisans combine as lists, for example `logger=[file,wandb] artisan=[checkpoint]`. Saving checkpoints to disk takes both the `checkpoint` artisan and the `orbax` logger.
 
-`hyperparameters/<algorithm>/<environment>.yaml` is applied automatically, after the algorithm, environment and curriculum. When there is no file for the exact environment, the `cascade` resolver walks up the environment path until it finds one, and falls back to `hyperparameters/<algorithm>.yaml`. So `hyperparameters/ppo/gymnax/minatar.yaml` covers every MinAtar game. At each step it first tries `<environment>/<curriculum>.yaml`, which holds what a curriculum needs on that environment, such as the level sampler `hyperparameters/ppo/kinetix/plr.yaml` gives PLR.
-
 ## Recipes
 
-`recipes.make(cfg)` picks the recipe registered for `(algorithm, environment namespace, suite)` in `recipes/__init__.py`. The algorithm name is the group choice (`algorithm=...`), not a field of the config. A recipe returns the algorithm, the environment and any extra podracer arguments, and `make` hands them to the podracer. [`recipes/README.md`](recipes/README.md) shows how to write one.
+`train.yaml` picks the recipe with `recipe: ${algorithm}/${environment}/${curriculum}`. Each recipe module stores one such config, from Python, for every environment and curriculum it serves, holding its tuned settings and its knobs. A combination no recipe serves fails while Hydra composes, for example `Could not find 'recipe/dqn/brax/mujoco/ant/default'`, and so does a group the recipe does not take, such as `intrinsic_reward=rnd` with DQN. Knobs of the recipe itself are set under `recipe`, such as `recipe.encoder=linear` for recurrent PPO on MinAtar, and Hydra checks their names and types. `recipes.make(cfg)` calls the recipe and hands what it returns to the podracer. [`recipes/README.md`](recipes/README.md) shows how to write one.
 
 ## Sweeps
 
@@ -56,7 +56,7 @@ uv run boonta train -m hydra/sweeper=carbs algorithm=ippo environment=dune_sea/c
 uv run boonta train -m algorithm=ippo environment=dune_sea/connectx seed=0,1,2
 ```
 
-The search space is `config/search_space/<algorithm>/<environment>.yaml`, looked up like the hyperparameters above, so `search_space/ippo/dune_sea/connectx.yaml` holds the ConnectX space. Each file starts with `# @package search_space` and holds only the parameters. Each parameter is a config key with a `distribution` (`uniform`, `int_uniform`, `uniform_pow2`, `log_normal`, `logit_normal`), a `min` and a `max`, and optionally a `center`, a `scale` and a `rounding_factor`. An algorithm-wide space goes in `search_space/<algorithm>.yaml`, and an environment's space builds on it by listing `/search_space/<algorithm>` before `_self_` in its defaults. Every run carries its space as plain data in the top-level `search_space` key, which only the CARBS sweeper reads: its `params` default to `${oc.select:search_space,null}`. Keys set under `hydra.sweeper.params` in a config are merged on top, and `++hydra.sweeper.params={...}` replaces the space.
+The search space is `config/search_space/<algorithm>/<environment>.yaml`, which the recipe names with `search_space=`, so the ConnectX recipe picks `search_space/ippo/dune_sea/connectx.yaml`. Each file starts with `# @package search_space` and holds only the parameters. Each parameter is a config key with a `distribution` (`uniform`, `int_uniform`, `uniform_pow2`, `log_normal`, `logit_normal`), a `min` and a `max`, and optionally a `center`, a `scale` and a `rounding_factor`. An algorithm-wide space goes in `search_space/<algorithm>.yaml`, and an environment's space builds on it by listing `/search_space/<algorithm>` before `_self_` in its defaults. Every run carries its space as plain data in the top-level `search_space` key, which only the CARBS sweeper reads: its `params` default to `${oc.select:search_space,null}`. Keys set under `hydra.sweeper.params` in a config are merged on top, and `++hydra.sweeper.params={...}` replaces the space.
 
 The sweeper is the `hydra_carbs_sweeper` plugin in `hydra_plugins/` at the repository root. It needs `carbs`, which, with the `submitit` launcher, comes from the `sweep` dependency group; the `slurmpilot` launcher comes from the `slurm` extra (`uv sync --extra hangar --extra slurm`). Its settings live under `hydra.sweeper`: `n_trials` (default 100), `n_jobs` (trials in flight at once, 1), `num_random_samples` (4), `resample_frequency` (5), `max_failure_rate` (1.0), `max_suggestion_cost`, `seed` (0), and `warm_start_from`, an earlier sweep directory or CARBS checkpoint to start from. It runs trials in worker threads. The default `dashboard` logger works there, but with `n_jobs` above 1 several dashboards draw over one terminal, so pick `logger=file` then.
 

@@ -10,6 +10,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
 from . import schedules
 
 
@@ -93,3 +94,19 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "gymnax/minatar",
+    groups={
+        "intrinsic_reward": None,
+    },
+    search_space="ppo/gymnax/minatar",
+    tuning={
+        "gymnax/minatar": {
+            "num_steps": 20_000_000,
+        },
+    },
+)

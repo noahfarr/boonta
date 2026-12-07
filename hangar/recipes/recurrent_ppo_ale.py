@@ -12,6 +12,7 @@ from boonta.environments.wrappers import (RecordEpisodeStatistics,
 from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
 
+from . import recipe
 from . import schedules
 
 FEATURES = 256
@@ -79,3 +80,46 @@ def make(cfg):
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     env = RecordRestartStatistics(env)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "ale",
+    tuning={
+        "ale/montezuma": {
+            "num_steps": 50_000_000,
+            "num_epochs": 50,
+            "environment": {
+                "num_envs": 128,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 64,
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "network": {
+                "dtype": "bfloat16",
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 2,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.01,
+                "value_coefficient": 2.0,
+                "gamma": 0.999,
+                "gae_lambda": 0.95,
+            },
+            "optimizer": {
+                "lr": 0.005,
+                "anneal": True,
+                "alpha": 0.0,
+                "max_grad_norm": 1.5,
+            },
+        },
+    },
+)

@@ -10,6 +10,8 @@ from boonta.environments.wrappers import (NormalizeObservation,
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -76,3 +78,23 @@ def make(cfg):
     env = NormalizeObservation(env)
     env = NormalizeReward(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "reppo",
+    "brax/mujoco",
+    tuning={
+        "brax": {
+            "num_steps": 50_000_000,
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+    },
+)

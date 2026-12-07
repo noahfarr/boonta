@@ -1388,6 +1388,7 @@ gymnax = [
 ]
 hangar = [
     { name = "hydra-core" },
+    { name = "hydra-zen" },
     { name = "nvidia-ml-py" },
     { name = "omegaconf" },
     { name = "pillow", version = "11.3.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra != 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
@@ -1506,6 +1507,7 @@ requires-dist = [
     { name = "huggingface-hub", marker = "extra == 'huggingface'", specifier = ">=1.24.0" },
     { name = "hydra-core", marker = "extra == 'hangar'", specifier = ">=1.3.4" },
     { name = "hydra-slurmpilot-launcher", marker = "python_full_version >= '3.12' and extra == 'slurm'", git = "ssh://git@github.com/noahfarr/hydra-slurmpilot-launcher.git" },
+    { name = "hydra-zen", marker = "extra == 'hangar'", specifier = ">=0.17.2" },
     { name = "isaaclab", extras = ["isaacsim"], marker = "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'isaaclab'", specifier = "==2.3.2.post1" },
     { name = "isaaclab-arena", marker = "python_full_version == '3.12.*' and extra == 'isaaclab-arena'", git = "https://github.com/isaac-sim/IsaacLab-Arena" },
     { name = "jax", extras = ["cpu"], marker = "sys_platform == 'darwin'", specifier = ">=0.10.2" },
@@ -5907,6 +5909,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/4f/93/8f19eba16318fe79f17ae5a86ed4efc9641c33151f67a0f172fbd15ddd41/hydra-submitit-launcher-1.2.0.tar.gz", hash = "sha256:e14c8eb46d020fac60ba25f82bcc368dc55851d2683dc95c88631ffcf15e4a34", size = 4875, upload-time = "2022-05-17T22:19:47.548Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/9b/0ea17f1780004c52f83566b5ca78a0844c93f5abdbbf625e40962af1ffcc/hydra_submitit_launcher-1.2.0-py3-none-any.whl", hash = "sha256:51ce468fbc91211c3a46677eefde94bbb9f721c9545af0be6dd0a95658515613", size = 5207, upload-time = "2022-05-17T22:19:45.664Z" },
+]
+
+[[package]]
+name = "hydra-zen"
+version = "0.17.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hydra-core" },
+    { name = "omegaconf" },
+    { name = "typing-extensions", version = "4.12.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra != 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (python_full_version < '3.12' and extra != 'extra-6-boonta-isaaclab') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or sys_platform != 'linux'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/26/1842b1e6aa7933cf8cbe18886ef797901da3edd89bf68fddbc2d432fadcf/hydra_zen-0.17.2.tar.gz", hash = "sha256:dbf93af235c999e7c9b9059120935ec74dd6587afabf883bb89d168530f65266", size = 1677869, upload-time = "2026-10-21T17:59:36.335Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/c3/6a9c678bd2bbaab8a25f339e6cdbdeeb1179ab61dc79e3dddf22eb1088c5/hydra_zen-0.17.2-py3-none-any.whl", hash = "sha256:cea75bfd436ab88c16ee980dae7fcac73b1ffa5311a0c1f190a56e86b27781be", size = 114903, upload-time = "2026-10-21T17:59:34.418Z" },
 ]
 
 [[package]]

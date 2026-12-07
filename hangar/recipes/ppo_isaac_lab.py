@@ -9,6 +9,8 @@ from boonta.environments.wrappers import (ClipAction, NormalizeObservation,
 from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -59,3 +61,128 @@ def make(cfg):
     env = ClipAction(env)
     env = NormalizeObservation(env)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "isaaclab",
+    tuning={
+        "isaaclab": {
+            "algorithm": {
+                "num_minibatches": 4,
+                "update_epochs": 5,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.005,
+                "value_coefficient": 1.0,
+                "gamma": 0.99,
+                "gae_lambda": 0.95,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 24,
+                },
+            },
+            "optimizer": {
+                "lr": 0.001,
+                "max_grad_norm": 1.0,
+            },
+            "num_steps": 150_000_000,
+        },
+        "isaaclab/classic/ant": {
+            "algorithm": {
+                "entropy_coefficient": 0.0,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "optimizer": {
+                "lr": 0.0005,
+            },
+            "num_steps": 131_000_000,
+        },
+        "isaaclab/classic/cartpole": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "num_steps": 10_000_000,
+        },
+        "isaaclab/classic/humanoid": {
+            "algorithm": {
+                "entropy_coefficient": 0.0,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "optimizer": {
+                "lr": 0.0001,
+            },
+            "num_steps": 131_000_000,
+        },
+        "isaaclab/locomotion/anymal_c_flat": {
+            "num_steps": 30_000_000,
+        },
+        "isaaclab/locomotion/anymal_c_rough": {
+            "num_steps": 147_000_000,
+        },
+        "isaaclab/manipulation/franka_cabinet": {
+            "algorithm": {
+                "entropy_coefficient": 0.001,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 96,
+                },
+            },
+            "optimizer": {
+                "lr": 0.0005,
+            },
+            "num_steps": 157_000_000,
+        },
+        "isaaclab/manipulation/franka_lift": {
+            "algorithm": {
+                "entropy_coefficient": 0.006,
+                "gamma": 0.98,
+            },
+            "optimizer": {
+                "lr": 0.0001,
+            },
+            "num_steps": 147_000_000,
+        },
+        "isaaclab/manipulation/franka_reach": {
+            "algorithm": {
+                "update_epochs": 8,
+                "entropy_coefficient": 0.001,
+            },
+            "num_steps": 98_000_000,
+        },
+        "isaaclab/manipulation/shadow_hand": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "optimizer": {
+                "lr": 0.0005,
+            },
+            "num_steps": 655_000_000,
+        },
+        "isaaclab/multirotor/quadcopter": {
+            "algorithm": {
+                "entropy_coefficient": 0.0,
+            },
+            "optimizer": {
+                "lr": 0.0005,
+            },
+            "num_steps": 20_000_000,
+        },
+    },
+)

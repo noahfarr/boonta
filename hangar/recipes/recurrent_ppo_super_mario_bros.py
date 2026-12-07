@@ -12,6 +12,7 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
                                           TransformReward)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
+from . import recipe
 from . import schedules
 
 
@@ -43,7 +44,7 @@ class Memory(nn.Module):
         return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
 
 
-def make(cfg):
+def make(cfg, *, reward_scale: float = 1000.0):
     dtype = (cfg.get("network") or {}).get("dtype")
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
@@ -85,5 +86,55 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = LogInfo(env, keys=super_mario_bros.KEYS)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    env = TransformReward(env, fn=lambda reward: reward / cfg.reward_scale)
+    env = TransformReward(env, fn=lambda reward: reward / reward_scale)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "pynes/super_mario_bros",
+    tuning={
+        "pynes/super_mario_bros": {
+            "num_steps": 50_000_000,
+            "environment": {
+                "num_envs": 4096,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 64,
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "num_layers": 1,
+            "cell": {
+                "features": 256,
+                "dtype": "bfloat16",
+            },
+            "network": {
+                "dtype": "bfloat16",
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 1,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.01,
+                "value_coefficient": 0.5,
+                "gamma": 0.99,
+                "gae_lambda": 0.95,
+                "normalize_advantage": True,
+            },
+            "optimizer": {
+                "lr": 1e-3,
+                "anneal": True,
+                "alpha": 0.0,
+                "beta": 0.95,
+                "weight_decay": 0.0,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+)

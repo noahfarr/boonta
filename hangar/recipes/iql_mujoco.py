@@ -10,6 +10,7 @@ from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
+from . import recipe
 from . import schedules
 
 
@@ -102,3 +103,54 @@ def make(cfg):
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "iql",
+    ["brax/mujoco", "gymnasium/mujoco"],
+    tuning={
+        "": {
+            "num_steps": 256_000_000,
+        },
+        "brax/mujoco": {
+            "environment": {
+                "kwargs": {
+                    "backend": "mjx",
+                },
+            },
+        },
+        "brax/mujoco/halfcheetah": {
+            "algorithm": {
+                "reward_scale": 0.06,
+                "beta": 1.0,
+            },
+        },
+        "brax/mujoco/hopper": {
+            "algorithm": {
+                "reward_scale": 0.2512,
+            },
+        },
+        "brax/mujoco/walker2d": {
+            "algorithm": {
+                "reward_scale": 0.2321,
+            },
+        },
+        "gymnasium/mujoco/halfcheetah": {
+            "algorithm": {
+                "reward_scale": 0.06,
+                "beta": 1.0,
+            },
+        },
+        "gymnasium/mujoco/hopper": {
+            "algorithm": {
+                "reward_scale": 0.2512,
+            },
+        },
+        "gymnasium/mujoco/walker2d": {
+            "algorithm": {
+                "reward_scale": 0.2321,
+            },
+        },
+    },
+)

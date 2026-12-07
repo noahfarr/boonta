@@ -9,6 +9,7 @@ from boonta.algorithms.recurrent_bc import RecurrentBC
 from boonta.networks import Categorical, Network, Unembed
 from boonta.utils import Timestep
 
+from . import recipe
 from . import schedules
 
 
@@ -96,3 +97,44 @@ def make(cfg):
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "recurrent_bc",
+    "fineweb",
+    groups={
+        "dataset": "fineweb",
+    },
+    tuning={
+        "fineweb": {
+            "num_steps": 122_880_000,
+            "num_epochs": 100,
+            "score": "network/nll",
+            "network": {
+                "vocab_size": 50_257,
+                "dtype": "bfloat16",
+            },
+            "algorithm": {
+                "batch_size": 6,
+            },
+            "optimizer": {
+                "lr": 6e-4,
+                "final_lr": 6e-5,
+                "warmup_updates": 2000,
+                "beta1": 0.9,
+                "beta2": 0.99,
+                "max_grad_norm": 1.0,
+                "weight_decay": 0.1,
+            },
+            "podracer": {
+                "config": {
+                    "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+        },
+    },
+)

@@ -9,6 +9,8 @@ from boonta.environments.wrappers import RecordMultiAgentEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -70,3 +72,15 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordMultiAgentEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "mappo",
+    "jaxmarl/smax",
+    tuning={
+        "jaxmarl": {
+            "num_steps": 20_000_000,
+        },
+    },
+)

@@ -21,10 +21,8 @@ defaults:
       - orbax
   - artisan: checkpoint
   - curriculum: default
-  - intrinsic_reward: null
-  - optional hyperparameters: ${cascade:hyperparameters,${algorithm},${environment},${curriculum}}
+  - recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best
-  - optional search_space: ${cascade:search_space,${algorithm},${environment}}
 
 hydra:
   run:

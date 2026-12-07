@@ -12,17 +12,18 @@ from boonta.environments.wrappers import (FlattenObservation,
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
 from . import schedules
 
 
-def make(cfg):
-    linear = (cfg.get("network") or {}).get("encoder") == "linear"
+def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: bool = False):
+    assert encoder in ("conv", "linear"), f"encoder is conv or linear, not {encoder}"
+    linear = encoder == "linear"
     dtype = (cfg.get("network") or {}).get("dtype")
 
     env = environments.make(**cfg.environment)
-    sticky = cfg.environment.get("sticky_action_prob", 0.0)
-    if sticky:
-        env = StickyAction(env, probability=sticky)
+    if sticky_action_prob:
+        env = StickyAction(env, probability=sticky_action_prob)
     if linear:
         env = FlattenObservation(env)
     num_actions = env.action_space().num_actions
@@ -78,7 +79,7 @@ def make(cfg):
                     lambda p: "muon" if p.ndim >= 2 else "adam", params
                 ),
             )
-            if cfg.optimizer.get("name") == "muon"
+            if muon
             else optax.adam(learning_rate),
         ),
     )
@@ -86,3 +87,23 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "gymnax/minatar",
+    tuning={
+        "gymnax/minatar": {
+            "num_steps": 10_000_000,
+            "environment": {
+                "num_envs": 512,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+        },
+    },
+)

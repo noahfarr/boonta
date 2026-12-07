@@ -16,8 +16,7 @@ defaults:
   - logger: [dashboard, xdg]
   - artisan: render
   - curriculum: default
-  - intrinsic_reward: null
-  - optional hyperparameters: ${cascade:hyperparameters,${algorithm},${environment},${curriculum}}
+  - recipe: ${algorithm}/${environment}/${curriculum}
   - _self_
 
 hydra:

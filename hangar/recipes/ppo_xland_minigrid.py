@@ -9,6 +9,8 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -46,3 +48,18 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "xland_minigrid",
+    tuning={
+        "xland_minigrid/minigrid": {
+            "num_steps": 20_000_000,
+        },
+        "xland_minigrid/xland": {
+            "num_steps": 1_000_000_000,
+        },
+    },
+)

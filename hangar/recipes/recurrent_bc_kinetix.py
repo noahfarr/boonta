@@ -13,6 +13,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics, Wrapper
 from boonta.networks import Block, Categorical, Network, ViTLayer
 from boonta.utils.typing import Dtype
 
+from . import recipe
 from . import schedules
 
 MASKED = -1e9
@@ -261,3 +262,32 @@ def make(cfg):
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "recurrent_bc",
+    "kinetix",
+    groups={
+        "dataset": "kinetix/offline_m",
+    },
+    tuning={
+        "kinetix": {
+            "algorithm": {
+                "batch_size": "${dataset.kwargs.batch_size}",
+            },
+            "network": {
+                "features": 128,
+                "num_layers": 2,
+                "num_heads": 8,
+                "actor_depth": 5,
+                "actor_width": 128,
+            },
+            "podracer": {
+                "config": {
+                    "batch_shape": ["${dataset.kwargs.batch_size}", 256],
+                },
+            },
+        },
+    },
+)

@@ -9,7 +9,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import resolvers  # noqa: F401
+from hangar import recipes  # noqa: F401 -- stores the recipe configs before Hydra composes
 
 
 @hydra.main(version_base=None, config_path=str(Path(__file__).parent / "config"), config_name="train")
@@ -19,7 +19,6 @@ def main(cfg):
 
     from boonta.loggers import MultiLogger
     from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
-    from hangar import recipes
     from hangar.brief import brief, debrief
 
     start = time.monotonic()

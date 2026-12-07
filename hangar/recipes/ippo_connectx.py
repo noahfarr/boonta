@@ -11,6 +11,8 @@ from boonta.environments.wrappers import RecordMultiAgentEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
+
 MASKED_LOGIT = -1e9
 
 
@@ -63,3 +65,79 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordMultiAgentEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ippo",
+    "dune_sea/connectx",
+    search_space="ippo/dune_sea/connectx",
+    tuning={
+        "dune_sea/connectx": {
+            "num_steps": 20_000_000,
+            "environment": {
+                "num_envs": 1024,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 2,
+                "gamma": 1.0,
+                "gae_lambda": 0.95,
+                "entropy_coefficient": 0.01,
+            },
+            "optimizer": {
+                "lr": 3e-4,
+                "max_grad_norm": 0.5,
+            },
+            "network": {
+                "features": 256,
+                "layers": 2,
+            },
+            "score": "gauntlet/mean",
+            "artisans": {
+                "gauntlet": {
+                    "_target_": "boonta.artisans.Gauntlet",
+                    "opponents": {
+                        "random": {
+                            "_target_": "boonta.environments.dune_sea.connectx.uniform",
+                            "_partial_": True,
+                        },
+                        "negamax_1": {
+                            "_target_": "boonta.environments.dune_sea.connectx.Negamax",
+                            "depth": 1,
+                            "rows": "${environment.kwargs.rows}",
+                            "columns": "${environment.kwargs.columns}",
+                            "inarow": "${environment.kwargs.inarow}",
+                        },
+                        "negamax_2": {
+                            "_target_": "boonta.environments.dune_sea.connectx.Negamax",
+                            "depth": 2,
+                            "rows": "${environment.kwargs.rows}",
+                            "columns": "${environment.kwargs.columns}",
+                            "inarow": "${environment.kwargs.inarow}",
+                        },
+                        "negamax_4": {
+                            "_target_": "boonta.environments.dune_sea.connectx.Negamax",
+                            "depth": 4,
+                            "rows": "${environment.kwargs.rows}",
+                            "columns": "${environment.kwargs.columns}",
+                            "inarow": "${environment.kwargs.inarow}",
+                        },
+                        "negamax_6": {
+                            "_target_": "boonta.environments.dune_sea.connectx.Negamax",
+                            "depth": 6,
+                            "rows": "${environment.kwargs.rows}",
+                            "columns": "${environment.kwargs.columns}",
+                            "inarow": "${environment.kwargs.inarow}",
+                        },
+                    },
+                },
+            },
+        },
+    },
+)

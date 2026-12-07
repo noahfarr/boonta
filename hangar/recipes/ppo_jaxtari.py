@@ -11,6 +11,8 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
+
 
 def make(cfg):
     env = environments.make(**cfg.environment)
@@ -53,3 +55,37 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "jaxtari",
+    tuning={
+        "jaxtari": {
+            "num_steps": 100_000_000,
+            "algorithm": {
+                "num_minibatches": 32,
+                "update_epochs": 2,
+                "clip_coefficient": 0.1,
+                "entropy_coefficient": 0.01,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "network": {
+                "dtype": "bfloat16",
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+            "optimizer": {
+                "lr": 0.00025,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+)

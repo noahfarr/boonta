@@ -8,6 +8,7 @@ from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 
+from . import recipe
 from . import schedules
 
 
@@ -44,3 +45,32 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "gymnax/classic_control",
+    tuning={
+        "gymnax/classic_control": {
+            "num_steps": 20_000_000,
+            "algorithm": {
+                "gae_lambda": 0.95,
+                "num_minibatches": 8,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.0,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 32,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+    },
+)

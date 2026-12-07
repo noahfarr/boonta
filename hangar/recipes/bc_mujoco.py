@@ -8,6 +8,8 @@ from boonta.algorithms.bc import BC
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 
+from . import recipe
+
 
 def make(cfg):
     env = ClipAction(environments.make(**cfg.environment))
@@ -44,3 +46,22 @@ def make(cfg):
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "bc",
+    ["brax/mujoco", "gymnasium/mujoco"],
+    tuning={
+        "": {
+            "num_steps": 256_000_000,
+        },
+        "brax/mujoco": {
+            "environment": {
+                "kwargs": {
+                    "backend": "mjx",
+                },
+            },
+        },
+    },
+)

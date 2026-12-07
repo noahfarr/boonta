@@ -1,8 +1,0 @@
-# @package _global_
-defaults:
-  - /hyperparameters/iql
-  - _self_
-
-environment:
-  kwargs:
-    backend: mjx

@@ -16,6 +16,8 @@ from boonta.networks.pretrained import init_fn
 from boonta.utils import (load_config, load_qwen3, load_tokenizer,
                           load_weights, materialize_gradients, quantize)
 
+from . import recipe
+
 CAPACITY = 32
 BUDGET = 4096
 REPLIES = (
@@ -176,3 +178,35 @@ def make(cfg):
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
     return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_grpo",
+    "dune_sea/guess_number",
+    tuning={
+        "dune_sea/guess_number": {
+            "num_steps": 2_000_000,
+            "num_epochs": 40,
+            "environment": {
+                "num_envs": 32,
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 160,
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "network": {
+                "repo_id": "Qwen/Qwen3-0.6B",
+                "dtype": "bfloat16",
+                "param_dtype": "bfloat16",
+            },
+            "optimizer": {
+                "lr": 5e-5,
+            },
+        },
+    },
+)

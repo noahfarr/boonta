@@ -100,10 +100,7 @@ class TrackedLap(Lap):
 
 def benchmark(overrides, num_updates, seed):
     cfg = compose(overrides)
-    namespace = cfg.environment.namespace
-    suite = cfg.environment.get("suite", namespace)
-    name = HydraConfig.get().runtime.choices["algorithm"]
-    components = recipes.register[(name, namespace, suite)](cfg)
+    components = recipes.components(cfg)
     components["algorithm"] = TrackedAlgorithm(components["algorithm"])
     if components.get("environment") is not None:
         components["environment"] = TrackedEnvironment(components["environment"])
