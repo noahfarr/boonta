@@ -34,7 +34,7 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `artisan` | `checkpoint`, `render` (plays the first environment greedily each epoch and draws it as a GIF; needs an environment with `render`), `transcript` | none |
 | `optimizer` | `adam`, `adamw`, `muon`; one per network for SAC, REPPO and IQL, as `optimizer@actor_optimizer=...` | picked by the recipe, usually `adam` |
 | `optimizer/schedule` | `constant`, `cosine`, `linear`, `warmup_cosine`: the learning rate, from `lr` over `gradient_steps` | picked by the recipe, usually `constant` |
-| `optimizer/transforms` | lists of gradient transformations chained before the optimizer, such as `[clip_by_global_norm]` (clips to `max_grad_norm`) or `[]` | picked by the recipe, usually `[clip_by_global_norm]` |
+| `optimizer/transforms` | lists of gradient transformations chained before the optimizer, from `clip_by_global_norm` (clips to `max_grad_norm`), `clip`, `zero_nans` and `add_noise`, such as `[zero_nans,clip_by_global_norm]` or `[]` | picked by the recipe, usually `[clip_by_global_norm]` |
 | `torso`, `stack`, `cell` | recurrent network parts | set by the recurrent algorithms |
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
 | `curriculum` | `default`, and `plr` where a recipe tunes it for the environment | `default` |

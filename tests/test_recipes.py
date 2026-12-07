@@ -397,6 +397,33 @@ def test_the_optimizer_its_schedule_and_its_transforms_are_chosen_from_the_comma
     optimizer.update(params, optimizer.init(params), params)
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ("optimizer/transforms=[zero_nans,clip_by_global_norm]",),
+        ("optimizer.apply_if_finite=3",),
+    ],
+)
+def test_a_nan_gradient_leaves_the_parameters_finite_when_asked(overrides):
+    import jax.numpy as jnp
+
+    cfg = configure("ppo", MINATAR, *overrides)
+    optimizer = instantiate(cfg.optimizer)
+    params = {"kernel": jnp.ones((3, 2)), "bias": jnp.ones(2)}
+    grads = {"kernel": jnp.full((3, 2), jnp.nan), "bias": jnp.ones(2)}
+    updates, _ = optimizer.update(grads, optimizer.init(params), params)
+    assert np.isfinite(np.asarray(updates["kernel"])).all()
+
+
+@pytest.mark.parametrize("transform", ["clip", "add_noise"])
+def test_every_transform_builds(transform):
+    cfg = configure("ppo", MINATAR, f"optimizer/transforms=[{transform}]", "optimizer.transforms.clip.max_delta=1.0" if transform == "clip" else "seed=0")
+    HydraConfig.instance().set_config(cfg)
+    optimizer = instantiate(cfg.optimizer)
+    params = {"kernel": np.ones((3, 2))}
+    optimizer.update(params, optimizer.init(params), params)
+
+
 def test_a_decaying_schedule_spans_the_gradient_steps_of_the_run():
     cfg = configure("ppo", MINATAR, "optimizer/schedule=cosine")
     steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps)

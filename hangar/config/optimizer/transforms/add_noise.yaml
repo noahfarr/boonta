@@ -1,0 +1,7 @@
+# Adds Gaussian noise with variance eta / (1 + step) ** gamma to the gradients
+# (Neelakantan et al., 2015, whose values these are).
+add_noise:
+  _target_: optax.add_noise
+  eta: 0.01
+  gamma: 0.55
+  key: ${seed}
