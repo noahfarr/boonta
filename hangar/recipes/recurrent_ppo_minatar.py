@@ -1,5 +1,8 @@
 import flax.linen as nn
+import jax
 import jax.numpy as jnp
+import optax
+from optax.contrib._muon import MuonDimensionNumbers
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -10,9 +13,10 @@ from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
 from . import recipe
+from . import schedules
 
 
-def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0):
+def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: bool = False):
     assert encoder in ("conv", "linear"), f"encoder is conv or linear, not {encoder}"
     linear = encoder == "linear"
     dtype = cfg.network.dtype
@@ -54,10 +58,32 @@ def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0):
         ),
     )
 
+    learning_rate = schedules.learning_rate(
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
+    )
+
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.multi_transform(
+                {
+                    "muon": optax.contrib.muon(
+                        learning_rate,
+                        muon_weight_dimension_numbers=MuonDimensionNumbers(-2, -1),
+                    ),
+                    "adam": optax.adam(learning_rate),
+                },
+                lambda params: jax.tree.map(
+                    lambda p: "muon" if p.ndim >= 2 else "adam", params
+                ),
+            )
+            if muon
+            else optax.adam(learning_rate),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

@@ -1,5 +1,6 @@
 import flax.linen as nn
 import jax.numpy as jnp
+import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -10,6 +11,7 @@ from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
 from . import recipe
+from . import schedules
 
 
 def observation_extractor():
@@ -27,9 +29,7 @@ def observation_extractor():
 
 def curiosity_network(head):
     return Network(
-        feature_extractor=FeatureExtractor(
-            observation_extractor=observation_extractor()
-        ),
+        feature_extractor=FeatureExtractor(observation_extractor=observation_extractor()),
         head=head,
     )
 
@@ -49,31 +49,26 @@ def make(cfg):
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
-                    [
-                        nn.Dense(64, dtype=dtype),
-                        nn.relu,
-                        nn.Dense(64, dtype=dtype),
-                        nn.relu,
-                        nn.Dense(num_actions, dtype=jnp.float32),
-                    ]
+                    [nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(num_actions, dtype=jnp.float32)]
                 )
             ),
-            critic=nn.Sequential(
-                [
-                    nn.Dense(64, dtype=dtype),
-                    nn.relu,
-                    nn.Dense(64, dtype=dtype),
-                    nn.relu,
-                    nn.Dense(1, dtype=jnp.float32),
-                ]
-            ),
+            critic=nn.Sequential([nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(1, dtype=jnp.float32)]),
         ),
+    )
+
+    learning_rate = schedules.learning_rate(
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
     )
 
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.adam(learning_rate, eps=cfg.optimizer.eps),
+        ),
     )
 
     if cfg.intrinsic_reward:
@@ -83,9 +78,7 @@ def make(cfg):
                 algorithm=algorithm,
                 random_network=curiosity_network(nn.Dense(64)),
                 predictor_network=curiosity_network(
-                    nn.Sequential(
-                        [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)]
-                    )
+                    nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
                 ),
                 critic_network=curiosity_network(nn.Dense(1)),
             )

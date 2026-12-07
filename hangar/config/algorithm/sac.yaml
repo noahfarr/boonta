@@ -1,15 +1,6 @@
 # @package _global_
 
 defaults:
-  - /optimizer@actor_optimizer: adam
-  - /optimizer/schedule@actor_optimizer.schedule: constant
-  - /optimizer/transforms@actor_optimizer.transforms: []
-  - /optimizer@critic_optimizer: adam
-  - /optimizer/schedule@critic_optimizer.schedule: constant
-  - /optimizer/transforms@critic_optimizer.transforms: []
-  - /optimizer@alpha_optimizer: adam
-  - /optimizer/schedule@alpha_optimizer.schedule: constant
-  - /optimizer/transforms@alpha_optimizer.transforms: []
   - /buffer: transition
 
 algorithm:
@@ -28,4 +19,7 @@ environment:
 replay:
   capacity: 1_048_576
 
-lr: 6e-4
+optimizer:
+  actor_lr: 6e-4
+  critic_lr: 6e-4
+  alpha_lr: 6e-4

@@ -1,6 +1,9 @@
 import flax.linen as nn
+import jax
 import jax.numpy as jnp
+import optax
 from hydra.utils import instantiate
+from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
 from boonta.algorithms.recurrent_ppo import RecurrentPPO
@@ -10,6 +13,7 @@ from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
 
 from . import recipe
+from . import schedules
 
 FEATURES = 256
 
@@ -48,10 +52,30 @@ def make(cfg):
         ),
     )
 
+    learning_rate = schedules.learning_rate(
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
+    )
+
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.multi_transform(
+                {
+                    "muon": optax.contrib.muon(
+                        learning_rate,
+                        muon_weight_dimension_numbers=MuonDimensionNumbers(-2, -1),
+                    ),
+                    "adam": optax.adam(learning_rate),
+                },
+                lambda params: jax.tree.map(
+                    lambda p: "muon" if p.ndim >= 2 else "adam", params
+                ),
+            ),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -64,8 +88,6 @@ recipe(
     make,
     "recurrent_ppo",
     "ale",
-    optimizer="muon",
-    schedule="cosine",
     hyperparameters={
         "ale/montezuma": {
             "num_steps": 50_000_000,
@@ -94,8 +116,12 @@ recipe(
                 "gamma": 0.999,
                 "gae_lambda": 0.95,
             },
-            "lr": 0.005,
-            "max_grad_norm": 1.5,
+            "optimizer": {
+                "lr": 0.005,
+                "anneal": True,
+                "alpha": 0.0,
+                "max_grad_norm": 1.5,
+            },
         },
     },
 )

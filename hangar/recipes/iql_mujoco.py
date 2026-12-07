@@ -1,5 +1,6 @@
 import flax.linen as nn
 import jax.numpy as jnp
+import optax
 from hydra.utils import instantiate
 
 from boonta import datasets
@@ -10,6 +11,7 @@ from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
 from . import recipe
+from . import schedules
 
 
 def make(cfg):
@@ -83,9 +85,13 @@ def make(cfg):
         actor=actor,
         critic=critic,
         value=value,
-        actor_optimizer=instantiate(cfg.actor_optimizer),
-        critic_optimizer=instantiate(cfg.critic_optimizer),
-        value_optimizer=instantiate(cfg.value_optimizer),
+        actor_optimizer=optax.adam(
+            schedules.learning_rate(
+                cfg, batch_size=cfg.algorithm.batch_size, rate=cfg.optimizer.actor_lr
+            )
+        ),
+        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
+        value_optimizer=optax.adam(cfg.optimizer.value_lr),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -103,7 +109,6 @@ recipe(
     make,
     "iql",
     ["brax/mujoco", "gymnasium/mujoco"],
-    optimizer=None,
     hyperparameters={
         "": {
             "num_steps": 256_000_000,

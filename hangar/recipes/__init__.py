@@ -63,9 +63,6 @@ def recipe(
     hyperparameters: dict | None = None,
     curricula: dict | None = None,
     groups: dict | None = None,
-    optimizer: str | None = "adam",
-    schedule: str = "constant",
-    transforms: list[str] = ("clip_by_global_norm",),
     search_space: str | None = None,
 ):
     """Serve `algorithm` on every environment under `environment` with `make`.
@@ -77,21 +74,11 @@ def recipe(
     other than `default` to hyperparameters of its own, applied on top, and the
     curriculum is offered only where they cover the environment. `groups` picks
     config groups for these runs only, such as `{"dataset": "fineweb"}` or
-    `{"intrinsic_reward": None}`. `optimizer`, `schedule` and `transforms` pick
-    the options of `optimizer`, `optimizer/schedule` and `optimizer/transforms`.
-    An algorithm with one optimizer per network, such as SAC, mounts them in its
-    own config, and its recipes pass `optimizer=None`.
+    `{"intrinsic_reward": None}`.
     """
     prefixes = [environment] if isinstance(environment, str) else environment
     curricula = {"default": {}, **(curricula or {})}
-    defaults = []
-    if optimizer is not None:
-        defaults += [
-            {"/optimizer": optimizer},
-            {"/optimizer/schedule": schedule},
-            {"/optimizer/transforms": list(transforms)},
-        ]
-    defaults += [{f"/{group}": option} for group, option in (groups or {}).items()]
+    defaults = [{f"/{group}": option} for group, option in (groups or {}).items()]
     if search_space is not None:
         defaults.append({"/search_space": search_space})
 

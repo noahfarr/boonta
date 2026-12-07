@@ -1,4 +1,5 @@
 import flax.linen as nn
+import optax
 from hydra.utils import instantiate
 
 from boonta import datasets
@@ -33,7 +34,7 @@ def make(cfg):
     algorithm = BC(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.adam(cfg.optimizer.lr),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -51,7 +52,6 @@ recipe(
     make,
     "bc",
     ["brax/mujoco", "gymnasium/mujoco"],
-    transforms=[],
     hyperparameters={
         "": {
             "num_steps": 256_000_000,

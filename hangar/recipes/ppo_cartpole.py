@@ -1,5 +1,6 @@
 import flax.linen as nn
 import jax.numpy as jnp
+import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -8,6 +9,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 
 from . import recipe
+from . import schedules
 
 
 def make(cfg):
@@ -27,10 +29,19 @@ def make(cfg):
         ),
     )
 
+    learning_rate = schedules.learning_rate(
+        cfg,
+        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
+        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
+    )
+
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.adam(learning_rate, eps=cfg.optimizer.eps),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

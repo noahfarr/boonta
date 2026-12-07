@@ -22,8 +22,9 @@ environment:
 replay:
   capacity: 262_144
 
-lr: 5e-4
-max_grad_norm: 10.0
+optimizer:
+  lr: 5e-4
+  max_grad_norm: 10.0
 
 exploration:
   start: 1.0

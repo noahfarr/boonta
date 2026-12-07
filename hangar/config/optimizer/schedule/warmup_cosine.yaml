@@ -1,6 +1,0 @@
-_target_: optax.warmup_cosine_decay_schedule
-init_value: 0.0
-peak_value: ${lr}
-warmup_steps: ???
-decay_steps: ${gradient_steps}
-end_value: 0.0

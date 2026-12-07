@@ -19,4 +19,5 @@ podracer:
 environment:
   num_envs: 256
 
-lr: 0.01
+optimizer:
+  lr: 0.01

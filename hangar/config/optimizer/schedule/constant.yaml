@@ -1,4 +1,0 @@
-# A fixed learning rate, passed to optax as a plain number.
-_target_: builtins.float
-_args_:
-  - ${lr}

@@ -1,15 +1,6 @@
 # @package _global_
 
 defaults:
-  - /optimizer@actor_optimizer: adam
-  - /optimizer/schedule@actor_optimizer.schedule: cosine
-  - /optimizer/transforms@actor_optimizer.transforms: []
-  - /optimizer@critic_optimizer: adam
-  - /optimizer/schedule@critic_optimizer.schedule: constant
-  - /optimizer/transforms@critic_optimizer.transforms: []
-  - /optimizer@value_optimizer: adam
-  - /optimizer/schedule@value_optimizer.schedule: constant
-  - /optimizer/transforms@value_optimizer.transforms: []
   - /dataset: minari/mujoco/expert
   - override /podracer: quadinaros
 
@@ -26,5 +17,11 @@ algorithm:
 environment:
   num_envs: 32
 
-lr: 3e-4
-gradient_steps: ${eval:'${num_steps} // ${algorithm.batch_size}'}
+optimizer:
+  actor_lr: 3e-4
+  anneal: true
+  alpha: 0.0
+  warmup_updates: 0
+  final_lr: 0.0
+  critic_lr: 3e-4
+  value_lr: 3e-4

@@ -135,7 +135,7 @@ def fineweb_dataset(directory):
         f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
         "dataset.kwargs.length=16", "algorithm.batch_size=4", "network.vocab_size=32",
         "cell.features=16", "num_layers=1", "cell.num_heads=2", "cell.context_length=16",
-        "network.dtype=float32", "optimizer.schedule.warmup_steps=1",
+        "network.dtype=float32", "optimizer.warmup_updates=1",
     ]
 
 
@@ -267,7 +267,7 @@ def test_no_library_module_imports_the_application(path):
 def test_hyperparameters_cover_everything_below_their_path():
     assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
-    assert configure("ppo", "isaaclab/classic/ant").lr == 5e-4
+    assert configure("ppo", "isaaclab/classic/ant").optimizer.lr == 5e-4
 
 
 def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
@@ -305,7 +305,7 @@ def test_carbs_reads_the_search_space():
     swept = configure("ippo", "dune_sea/connectx", "hydra/sweeper=carbs")
     params = instantiate(swept.hydra.sweeper).search.params
     assert len(params) == 13
-    assert params["lr"].center == 1.46e-3
+    assert params["optimizer.lr"].center == 1.46e-3
 
 
 @pytest.mark.parametrize(
@@ -368,45 +368,168 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
     assert loaded == ["someone/else"]
 
 
-def test_no_recipe_builds_its_own_optimizer():
+def test_every_recipe_takes_its_learning_rate_from_one_schedule():
     copies = [
         path.name
         for path in (ROOT / "hangar/recipes").glob("*.py")
-        if path.name != "__init__.py" and any(name in path.read_text() for name in ("optax.adam", "optax.contrib.muon", "clip_by_global_norm", "cosine_decay_schedule"))
+        if path.name != "schedules.py" and "cosine_decay_schedule" in path.read_text()
     ]
     assert copies == []
 
 
+def test_an_annealed_learning_rate_decays_over_every_gradient_step():
+    from omegaconf import OmegaConf
+
+    from hangar.recipes.schedules import learning_rate
+
+    cfg = OmegaConf.create(
+        {
+            "num_steps": 100,
+            "optimizer": {"lr": 1.0, "anneal": True, "alpha": 0.25, "warmup_updates": 0, "final_lr": 0.0},
+        }
+    )
+    schedule = learning_rate(cfg, batch_size=10, passes=6)
+    np.testing.assert_allclose([schedule(0), schedule(60)], [1.0, 0.25])
+
+    cfg.optimizer.anneal = False
+    assert learning_rate(cfg, batch_size=10, passes=6) == 1.0
+
+
+def test_a_linear_learning_rate_decays_to_zero_over_every_gradient_step():
+    from omegaconf import OmegaConf
+
+    from hangar.recipes.schedules import learning_rate
+
+    cfg = OmegaConf.create(
+        {
+            "num_steps": 100,
+            "optimizer": {"lr": 1.0, "anneal": "linear", "alpha": 0.0, "warmup_updates": 0, "final_lr": 0.0},
+        }
+    )
+    schedule = learning_rate(cfg, batch_size=10, passes=6)
+    np.testing.assert_allclose([schedule(0), schedule(30), schedule(60)], [1.0, 0.5, 0.0])
+
+
 @pytest.mark.parametrize(
-    "overrides, transform, transforms",
+    "environment, missing",
     [
-        ((), "optax.adam", ["clip_by_global_norm"]),
-        (("optimizer=adamw",), "optax.adamw", ["clip_by_global_norm"]),
-        (("optimizer=muon", "optimizer/schedule=cosine"), "optax.contrib.muon", ["clip_by_global_norm"]),
-        (("optimizer/schedule=linear", "optimizer/transforms=[]"), "optax.adam", []),
+        pytest.param(MINATAR, installed("gymnax"), id="minatar"),
+        pytest.param("brax/mujoco/hopper", installed("brax"), id="brax"),
     ],
 )
-def test_the_optimizer_its_schedule_and_its_transforms_are_chosen_from_the_command_line(
-    overrides, transform, transforms
-):
-    cfg = configure("ppo", MINATAR, *overrides)
-    assert cfg.optimizer.transform == transform
-    assert list(cfg.optimizer.get("transforms") or {}) == transforms
-    optimizer = instantiate(cfg.optimizer)
-    params = {"kernel": np.ones((3, 2)), "bias": np.ones(2)}
-    optimizer.update(params, optimizer.init(params), params)
+def test_the_ppo_recipes_build_separate_actor_and_critic_networks(environment, missing):
+    if missing:
+        pytest.skip(missing)
+    cfg = shrink(configure("ppo", environment, *SMALL))
+    HydraConfig.instance().set_config(cfg)
+    podracer = recipes.make(cfg)
+    head = podracer.init(jax.random.key(0)).algorithm_state.params["params"]["head"]
+    assert {"actor", "critic"} <= set(head)
 
 
-def test_a_decaying_schedule_spans_the_gradient_steps_of_the_run():
-    cfg = configure("ppo", MINATAR, "optimizer/schedule=cosine")
-    steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps)
-    assert cfg.optimizer.schedule.decay_steps == steps * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
-    assert cfg.optimizer.schedule.init_value == cfg.lr
+@pytest.mark.parametrize("environment", [HOPPER, "gymnasium/mujoco/hopper"])
+def test_brax_and_gymnasium_hopper_read_the_same_minari_dataset(environment):
+    cfg = configure("bc", environment)
+    assert cfg.dataset.dataset_id == "mujoco/hopper/expert-v0"
 
 
-def test_an_algorithm_with_an_optimizer_per_network_chooses_each():
-    cfg = configure("sac", HOPPER, "optimizer@actor_optimizer=adamw")
-    assert cfg.actor_optimizer.transform == "optax.adamw"
-    assert cfg.critic_optimizer.transform == "optax.adam"
-    with pytest.raises(ConfigCompositionException, match="optimizer@actor_optimizer"):
-        configure("sac", HOPPER, "optimizer=adamw")
+KINETIX = pytest.mark.skipif(
+    installed("kinetix", "zarr") is not None, reason=str(installed("kinetix", "zarr"))
+)
+
+
+@KINETIX
+@pytest.mark.parametrize("prior", [False, True])
+def test_kinetix_entities_see_the_previous_action_only_when_asked(prior):
+    import jax.numpy as jnp
+
+    from hangar.recipes.recurrent_bc_kinetix import Entities, cardinality
+
+    static, env = kinetix_environment()
+    _, timestep = env.init(jax.random.key(0))
+    values = cardinality(static)
+    obs = {
+        "entities": jax.tree.map(lambda leaf: leaf[None, None], timestep.obs),
+        "mask": jnp.ones((1, 1, len(values)), bool),
+    }
+    action = jnp.zeros((1, 1, len(values)), jnp.int32)
+    entities = Entities(features=16, num_layers=1, num_heads=2, values=values, prior=prior)
+    params = entities.init(jax.random.key(0), obs, action)
+    assert ("Embed_0" in params["params"]) == prior
+
+
+@KINETIX
+def test_kinetix_evaluation_reports_a_success_rate():
+    import jax.numpy as jnp
+    import lox
+
+    from boonta.environments.wrappers import (RecordEpisodeStatistics,
+                                              SameStepAutoReset)
+    from hangar.recipes.recurrent_bc_kinetix import Scored, cardinality
+
+    static, env = kinetix_environment()
+    time_limit = env.time_limit()
+    env = Scored(RecordEpisodeStatistics(SameStepAutoReset(env, num_envs=4)))
+    action = jnp.zeros((4, len(cardinality(static))), jnp.int32)
+
+    def roll(key):
+        state, _ = env.init(key)
+
+        def once(state, key):
+            state, _ = env.step(key, state, action)
+            return state, None
+
+        state, _ = jax.lax.scan(once, state, jax.random.split(key, time_limit + 1))
+        return state
+
+    _, logs = jax.jit(lox.spool(roll))(jax.random.key(0))
+    rates = np.asarray(logs["episode_statistics/success_rate"])
+    finished = rates[~np.isnan(rates)]
+    assert finished.size
+    assert np.all(np.isin(finished, [0.0, 1.0]))
+
+
+@KINETIX
+def test_kinetix_restarts_at_the_level_it_is_given_and_observes_it():
+    _, env = kinetix_environment()
+    state, _ = env.init(jax.random.key(0))
+    level, timestep = env.init(jax.random.key(1))
+    assert any(
+        not np.array_equal(left, right)
+        for left, right in zip(jax.tree.leaves(state), jax.tree.leaves(level))
+    )
+    state = env.update(state, jax.random.key(2), theta=level)
+    for started, given in zip(jax.tree.leaves(state), jax.tree.leaves(level)):
+        np.testing.assert_array_equal(started, given)
+    for seen, shown in zip(jax.tree.leaves(env.observe(state)), jax.tree.leaves(timestep.obs)):
+        np.testing.assert_array_equal(seen, shown)
+
+
+@KINETIX
+def test_kinetix_holdout_draws_distinct_levels():
+    from omegaconf import OmegaConf
+
+    names = OmegaConf.load(CONFIG / "environment/kinetix/holdout_m.yaml").env_id
+    assert len(names) == 24
+    _, env = kinetix_environment(list(names))
+    seen = [np.asarray(env.init(jax.random.key(seed))[1].obs.polygons) for seed in range(12)]
+    assert any(not np.array_equal(seen[0], other) for other in seen[1:])
+
+
+@KINETIX
+def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
+    overrides = kinetix_dataset(tmp_path) + [
+        "environment.num_envs=4",
+        "+dataset.kwargs.val_shards=1",
+    ]
+    cfg = configure("recurrent_bc", "kinetix/holdout_levels", *overrides)
+    HydraConfig.instance().set_config(cfg)
+    podracer = recipes.make(cfg)
+
+    _, reference = kinetix_environment()[1].init(jax.random.key(0))
+    state = podracer.init(jax.random.key(1))
+    polygons = np.asarray(state.timestep.obs["entities"].polygons)
+    np.testing.assert_allclose(polygons, np.broadcast_to(reference.obs.polygons, polygons.shape))
+
+    state, _ = podracer.evaluate(state, jax.random.key(2), 4)
+    podracer.close(state)

@@ -165,7 +165,11 @@ def make(cfg):
     algorithm = RecurrentGRPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(materialize_gradients(), instantiate(cfg.optimizer)),
+        optimizer=optax.chain(
+            materialize_gradients(),
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.adam(cfg.optimizer.lr),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

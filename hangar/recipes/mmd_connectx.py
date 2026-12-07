@@ -2,6 +2,7 @@ import operator
 
 import flax.linen as nn
 import jax.numpy as jnp
+import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -55,7 +56,10 @@ def make(cfg):
     algorithm = MMD(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.adam(cfg.optimizer.lr),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -85,8 +89,10 @@ recipe(
                 "gae_lambda": 0.95,
                 "entropy_coefficient": 0.01,
             },
-            "lr": 3e-4,
-            "max_grad_norm": 0.5,
+            "optimizer": {
+                "lr": 3e-4,
+                "max_grad_norm": 0.5,
+            },
             "network": {
                 "features": 256,
                 "layers": 2,

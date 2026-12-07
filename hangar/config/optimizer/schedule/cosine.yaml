@@ -1,4 +1,0 @@
-_target_: optax.cosine_decay_schedule
-init_value: ${lr}
-decay_steps: ${gradient_steps}
-alpha: 0.0

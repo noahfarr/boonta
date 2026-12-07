@@ -3,6 +3,7 @@ from functools import partial
 import flax.linen as nn
 import jax.numpy as jnp
 import lox
+import optax
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
@@ -13,6 +14,7 @@ from boonta.networks import Block, Categorical, Network, ViTLayer
 from boonta.utils.typing import Dtype
 
 from . import recipe
+from . import schedules
 
 MASKED = -1e9
 
@@ -236,10 +238,17 @@ def make(cfg, *, prior: bool = False):
         ),
     )
 
+    learning_rate = schedules.learning_rate(
+        cfg, batch_size=dataset.batch_size * dataset.length
+    )
+
     algorithm = RecurrentBC(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=instantiate(cfg.optimizer),
+        optimizer=optax.chain(
+            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.adam(learning_rate),
+        ),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
