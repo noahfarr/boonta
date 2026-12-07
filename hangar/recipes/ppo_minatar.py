@@ -73,18 +73,19 @@ def make(cfg):
 
     if cfg.intrinsic_reward:
         intrinsic_reward = instantiate(cfg.intrinsic_reward)
-        if intrinsic_reward.func is not RND:
+        if intrinsic_reward.func is RND:
+            algorithm = intrinsic_reward(
+                algorithm=algorithm,
+                random_network=curiosity_network(nn.Dense(64)),
+                predictor_network=curiosity_network(
+                    nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
+                ),
+                critic_network=curiosity_network(nn.Dense(1)),
+            )
+        else:
             raise ValueError(
                 f"the PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}"
             )
-        algorithm = intrinsic_reward(
-            algorithm=algorithm,
-            random_network=curiosity_network(nn.Dense(64)),
-            predictor_network=curiosity_network(
-                nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
-            ),
-            critic_network=curiosity_network(nn.Dense(1)),
-        )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
     env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
