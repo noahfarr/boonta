@@ -98,6 +98,16 @@ recipe(
     "recurrent_ppo",
     "peanut_gb/pokemon_red",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "peanut_gb/pokemon_red": {
             "num_steps": 1_000_000_000,
             "num_epochs": 635,

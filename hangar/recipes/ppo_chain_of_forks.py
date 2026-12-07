@@ -52,6 +52,16 @@ recipe(
     "ppo",
     "dune_sea/chain_of_forks",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "dune_sea/chain_of_forks": {
             "num_steps": 20_000_000,
             "algorithm": {

@@ -104,6 +104,7 @@ recipe(
     make,
     "recurrent_bc",
     "fineweb",
+    podracer="quadinaros",
     groups={
         "dataset": "fineweb",
     },

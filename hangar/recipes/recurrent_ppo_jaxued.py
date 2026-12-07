@@ -71,6 +71,16 @@ recipe(
     "recurrent_ppo",
     "jaxued/maze",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "jaxued/maze": {
             "num_steps": 245_760_000,
             "environment": {
@@ -90,7 +100,7 @@ recipe(
                 "update_epochs": 5,
                 "clip_coefficient": 0.2,
                 "clip_value_loss": True,
-                "entropy_coefficient": 1e-3,
+                "entropy_coefficient": 0.001,
                 "value_coefficient": 0.5,
                 "gamma": 0.995,
                 "gae_lambda": 0.98,

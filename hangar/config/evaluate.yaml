@@ -10,7 +10,6 @@ environment:
 
 defaults:
   - base
-  - podracer: anakin
   - algorithm: ppo
   - environment/auto_reset: same_step
   - environment: gymnax/minatar/breakout

@@ -12,10 +12,3 @@ algorithm:
   vmin: 0.0
   vmax: 150.0
   num_bins: 151
-
-podracer:
-  config:
-    num_steps: 128
-
-environment:
-  num_envs: 1024

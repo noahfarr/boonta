@@ -47,6 +47,16 @@ recipe(
     "recurrent_ppo",
     "kinetix",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "kinetix": {
             "num_steps": 10_737_418_240,
             "algorithm": {

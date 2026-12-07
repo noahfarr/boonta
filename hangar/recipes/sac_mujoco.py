@@ -73,4 +73,19 @@ recipe(
     make,
     "sac",
     "brax/mujoco",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 1,
+                },
+            },
+            "environment": {
+                "num_envs": 128,
+            },
+            "replay": {
+                "capacity": 1_048_576,
+            },
+        },
+    },
 )

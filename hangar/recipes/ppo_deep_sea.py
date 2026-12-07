@@ -55,6 +55,16 @@ recipe(
     "ppo",
     "gymnax/bsuite",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "gymnax/bsuite": {
             "num_steps": 50_000_000,
             "algorithm": {

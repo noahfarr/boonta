@@ -57,6 +57,16 @@ recipe(
     "grpo",
     "gymnax/minatar",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 256,
+                },
+            },
+            "environment": {
+                "num_envs": 512,
+            },
+        },
         "gymnax/minatar": {
             "num_steps": 50_000_000,
         },

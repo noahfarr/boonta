@@ -65,6 +65,21 @@ recipe(
     "recurrent_pqn",
     "gymnax/minatar",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 128,
+            },
+            "exploration": {
+                "start": 1.0,
+                "end": 0.01,
+                "fraction": 0.2,
+            },
+        },
         "gymnax/minatar": {
             "num_steps": 10_000_000,
         },

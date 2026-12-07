@@ -92,6 +92,16 @@ recipe(
     "recurrent_ppo",
     "pynes/super_mario_bros",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "pynes/super_mario_bros": {
             "num_steps": 50_000_000,
             "environment": {

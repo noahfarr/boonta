@@ -55,6 +55,16 @@ recipe(
     "ppo",
     "xland_minigrid",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "xland_minigrid/minigrid": {
             "num_steps": 20_000_000,
         },

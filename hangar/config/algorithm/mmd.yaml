@@ -13,10 +13,3 @@ algorithm:
   magnet_coefficient: 0.01
   magnet_decay: 0.99
   magnet_anneal: 1.0
-
-podracer:
-  config:
-    num_steps: 16
-
-environment:
-  num_envs: 4096

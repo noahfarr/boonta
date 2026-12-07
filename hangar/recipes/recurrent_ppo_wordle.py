@@ -177,6 +177,16 @@ recipe(
     "recurrent_ppo",
     "dune_sea/wordle",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "dune_sea/wordle": {
             "environment": {
                 "num_envs": 32,

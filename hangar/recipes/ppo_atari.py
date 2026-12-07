@@ -65,6 +65,16 @@ recipe(
     "ppo",
     "gymnasium/atari",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "gymnasium": {
             "num_steps": 500_000,
             "algorithm": {
@@ -81,7 +91,7 @@ recipe(
                 "num_envs": 16,
             },
             "recipe": {
-                "learning_rate": 3e-3,
+                "learning_rate": 0.003,
             },
         },
     },

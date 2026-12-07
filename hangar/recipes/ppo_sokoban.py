@@ -50,6 +50,16 @@ recipe(
     "ppo",
     "jumanji/sokoban",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "jumanji/sokoban": {
             "num_steps": 100_000_000,
             "num_epochs": 50,

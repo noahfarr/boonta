@@ -85,6 +85,16 @@ recipe(
     "recurrent_ppo",
     "ale",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "ale/montezuma": {
             "num_steps": 50_000_000,
             "num_epochs": 50,

@@ -13,7 +13,6 @@ artisans: {}
 defaults:
   - base
   - _self_
-  - podracer: anakin
   - algorithm: ppo
   - environment/auto_reset: same_step
   - environment: gymnax/minatar/breakout

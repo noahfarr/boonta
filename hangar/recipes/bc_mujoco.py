@@ -52,9 +52,18 @@ recipe(
     make,
     "bc",
     ["brax/mujoco", "gymnasium/mujoco"],
+    podracer="quadinaros",
     hyperparameters={
         "": {
+            "environment": {
+                "num_envs": 32,
+            },
             "num_steps": 256_000_000,
+        },
+        "gymnasium/mujoco": {
+            "environment": {
+                "num_envs": 64,
+            },
         },
         "brax/mujoco": {
             "environment": {

@@ -50,6 +50,20 @@ recipe(
     "eggroll",
     ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
     hyperparameters={
+        "": {
+            "score": "eggroll/fitness_mean",
+            "network": {
+                "hidden_sizes": [64, 64],
+            },
+            "podracer": {
+                "config": {
+                    "num_steps": 500,
+                },
+            },
+            "environment": {
+                "num_envs": 256,
+            },
+        },
         "gymnax/minatar/breakout": {
             "podracer": {
                 "config": {

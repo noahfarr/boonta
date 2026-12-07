@@ -11,13 +11,3 @@ algorithm:
   updates_per_step: 64
   gamma: 0.997
   tau: 0.005
-
-podracer:
-  config:
-    num_steps: 1
-
-environment:
-  num_envs: 128
-
-replay:
-  capacity: 1_048_576

@@ -47,6 +47,16 @@ recipe(
     "ppo",
     "gymnax/classic_control",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "gymnax/classic_control": {
             "num_steps": 20_000_000,
             "algorithm": {

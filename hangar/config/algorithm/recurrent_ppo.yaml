@@ -16,10 +16,3 @@ algorithm:
   gamma: 0.99
   gae_lambda: 0.95
   normalize_advantage: False
-
-podracer:
-  config:
-    num_steps: 128
-
-environment:
-  num_envs: 64

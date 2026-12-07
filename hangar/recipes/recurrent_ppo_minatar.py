@@ -74,6 +74,16 @@ recipe(
     "recurrent_ppo",
     "gymnax/minatar",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "gymnax/minatar": {
             "num_steps": 10_000_000,
             "environment": {

@@ -73,6 +73,16 @@ recipe(
     "dune_sea/connectx",
     search_space="ippo/dune_sea/connectx",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "dune_sea/connectx": {
             "num_steps": 20_000_000,
             "environment": {

@@ -86,6 +86,16 @@ recipe(
     "recurrent_ppo",
     "jumanji/sokoban",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
         "jumanji/sokoban": {
             "num_steps": 100_000_000,
             "num_epochs": 50,

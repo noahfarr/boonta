@@ -185,6 +185,16 @@ recipe(
     "recurrent_grpo",
     "dune_sea/guess_number",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 30,
+                },
+            },
+            "environment": {
+                "num_envs": 128,
+            },
+        },
         "dune_sea/guess_number": {
             "num_steps": 2_000_000,
             "num_epochs": 40,

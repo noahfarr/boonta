@@ -62,6 +62,16 @@ recipe(
     "ppo",
     "jaxtari",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "jaxtari": {
             "num_steps": 100_000_000,
             "algorithm": {

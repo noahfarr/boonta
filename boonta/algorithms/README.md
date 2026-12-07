@@ -118,23 +118,21 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
 
 2. Export the class in [`__init__.py`](__init__.py).
 
-3. Add `hangar/config/algorithm/<name>.yaml`. It is a `# @package _global_` file. `algorithm._target_` names the config dataclass, and the file also sets the batch keys the podracer reads (`podracer.config.num_steps`, `environment.num_envs`). The optimizer and its learning rate belong to the recipe, not to this file. An offline algorithm picks its dataset and podracer here, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
+3. Add `hangar/config/algorithm/<name>.yaml`. It holds the algorithm's config dataclass under `algorithm`, and the config groups every recipe of the algorithm uses, such as a replay `buffer` or a `dataset`, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
 
    ```yaml
    # @package _global_
 
    defaults:
      - /dataset: minari/mujoco/expert
-     - override /podracer: quadinaros
 
    algorithm:
      _target_: boonta.algorithms.bc.BCConfig
      batch_size: 256
      entropy_coefficient: 0.0
-
-   environment:
-     num_envs: 32
    ```
+
+   The batch the podracer collects (`environment.num_envs`, `podracer.config.num_steps`), the podracer itself, the optimizer and its learning rate belong to the recipe, not to this file.
 
 4. Write a recipe that builds the network and the environment and registers the pair. See [recipes](../../hangar/recipes/README.md).
 

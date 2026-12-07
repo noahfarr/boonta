@@ -133,7 +133,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 
 ## Hyperparameters
 
-`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, and the recipe's own knobs under `recipe`, such as its learning rate. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves.
+`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, and the recipe's own knobs under `recipe`, such as its learning rate. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves, and holds what the recipe needs everywhere, such as the batch it collects, `environment.num_envs` and `podracer.config.num_steps`. The algorithm config only holds the algorithm. `podracer=` in the `recipe(...)` call picks the podracer, `anakin` unless a recipe says otherwise, such as `"quadinaros"` for offline recipes; `podracer=sebulba` on the command line still picks another.
 
 `curricula` does the same for a curriculum other than `default`, on top of `hyperparameters`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
 

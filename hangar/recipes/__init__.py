@@ -60,6 +60,7 @@ def recipe(
     algorithm: str,
     environment: str | list[str],
     *,
+    podracer: str = "anakin",
     hyperparameters: dict | None = None,
     curricula: dict | None = None,
     groups: dict | None = None,
@@ -74,11 +75,13 @@ def recipe(
     other than `default` to hyperparameters of its own, applied on top, and the
     curriculum is offered only where they cover the environment. `groups` picks
     config groups for these runs only, such as `{"dataset": "fineweb"}` or
-    `{"intrinsic_reward": None}`.
+    `{"intrinsic_reward": None}`. `podracer` is the podracer these runs use unless
+    the command line picks another, such as `"quadinaros"` for offline recipes.
     """
     prefixes = [environment] if isinstance(environment, str) else environment
     curricula = {"default": {}, **(curricula or {})}
-    defaults = [{f"/{group}": option} for group, option in (groups or {}).items()]
+    defaults = [{"/podracer": podracer}]
+    defaults += [{f"/{group}": option} for group, option in (groups or {}).items()]
     if search_space is not None:
         defaults.append({"/search_space": search_space})
 

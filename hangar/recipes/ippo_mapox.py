@@ -91,6 +91,16 @@ recipe(
     "ippo",
     "mapox",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "mapox": {
             "num_steps": 20_000_000,
             "environment": {

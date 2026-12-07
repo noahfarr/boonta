@@ -85,6 +85,16 @@ recipe(
     "reppo",
     "brax/mujoco",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 1024,
+            },
+        },
         "brax": {
             "num_steps": 50_000_000,
             "podracer": {

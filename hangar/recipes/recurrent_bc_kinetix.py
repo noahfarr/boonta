@@ -263,11 +263,15 @@ recipe(
     make,
     "recurrent_bc",
     "kinetix",
+    podracer="quadinaros",
     groups={
         "dataset": "kinetix/offline_m",
     },
     hyperparameters={
         "kinetix": {
+            "environment": {
+                "num_envs": 32,
+            },
             "algorithm": {
                 "batch_size": "${dataset.kwargs.batch_size}",
             },
@@ -282,6 +286,21 @@ recipe(
                 "config": {
                     "batch_shape": ["${dataset.kwargs.batch_size}", 256],
                 },
+            },
+        },
+        "kinetix/holdout_levels": {
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+        "kinetix/holdout_m": {
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+        "kinetix/holdout_s": {
+            "environment": {
+                "num_envs": 256,
             },
         },
     },

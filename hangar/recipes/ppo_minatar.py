@@ -95,6 +95,16 @@ recipe(
     },
     search_space="ppo/gymnax/minatar",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "gymnax/minatar": {
             "num_steps": 20_000_000,
         },

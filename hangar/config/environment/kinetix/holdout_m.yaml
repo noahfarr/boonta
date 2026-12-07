@@ -25,7 +25,6 @@ env_id:
   - m/arm_left
   - m/arm_right
   - m/arm_hard
-num_envs: 256
 kwargs:
   action_type: multi_discrete
   observation_type: symbolic_entity

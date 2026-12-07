@@ -8,18 +8,3 @@ algorithm:
   updates_per_step: 32
   gamma: 0.99
   tau: 0.005
-
-podracer:
-  config:
-    num_steps: 1
-
-environment:
-  num_envs: 128
-
-replay:
-  capacity: 262_144
-
-exploration:
-  start: 1.0
-  end: 0.01
-  fraction: 0.2

@@ -65,6 +65,16 @@ recipe(
     "ppo",
     "craftax",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "craftax": {
             "num_steps": 1_000_000_000,
         },

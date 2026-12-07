@@ -4,7 +4,6 @@ environment:
   namespace: libero
   suite: ???
   env_id: 0
-  num_envs: 8
   horizon: 300
   kwargs:
     task_suite_name: ${environment.suite}

@@ -54,6 +54,16 @@ recipe(
     "ppo",
     ["brax/mujoco", "mujoco_playground/dm_control_suite"],
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "brax": {
             "num_steps": 50_000_000,
             "algorithm": {

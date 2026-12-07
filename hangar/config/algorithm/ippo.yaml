@@ -10,10 +10,3 @@ algorithm:
   value_coefficient: 0.5
   gamma: 0.99
   gae_lambda: 0.95
-
-podracer:
-  config:
-    num_steps: 16
-
-environment:
-  num_envs: 4096

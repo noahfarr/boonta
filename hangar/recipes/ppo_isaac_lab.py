@@ -68,6 +68,16 @@ recipe(
     "ppo",
     "isaaclab",
     hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "num_steps": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
         "isaaclab": {
             "algorithm": {
                 "num_minibatches": 4,
@@ -161,6 +171,9 @@ recipe(
             "num_steps": 98_000_000,
         },
         "isaaclab/manipulation/shadow_hand": {
+            "environment": {
+                "num_envs": 8192,
+            },
             "podracer": {
                 "config": {
                     "num_steps": 16,
