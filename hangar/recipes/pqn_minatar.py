@@ -12,7 +12,7 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -46,8 +46,8 @@ def make(cfg):
         network=network,
         exploration_schedule=epsilon_schedule,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 

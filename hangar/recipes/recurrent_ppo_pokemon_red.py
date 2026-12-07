@@ -13,7 +13,6 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
-from . import schedules
 
 
 class NatureCNN(nn.Module):
@@ -48,7 +47,7 @@ class Senses(nn.Module):
         return jnp.concatenate(senses, axis=-1)
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.01):
     dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     time_limit = env.time_limit()
@@ -68,21 +67,17 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
+    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.contrib.muon(
-                learning_rate,
-                beta=cfg.optimizer.beta,
-                weight_decay=cfg.optimizer.weight_decay,
+                schedule,
+                weight_decay=weight_decay,
                 muon_weight_dimension_numbers=lambda params: jax.tree.map(
                     lambda p: MuonDimensionNumbers(-2, -1) if p.ndim >= 2 else None,
                     params,
@@ -134,14 +129,6 @@ recipe(
                 "gamma": 0.999,
                 "gae_lambda": 0.95,
                 "normalize_advantage": False,
-            },
-            "optimizer": {
-                "lr": 5e-3,
-                "anneal": True,
-                "alpha": 0.0,
-                "beta": 0.95,
-                "weight_decay": 0.01,
-                "max_grad_norm": 0.5,
             },
         },
     },

@@ -12,10 +12,9 @@ from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
 from . import recipe
-from . import schedules
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
     dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     action_dim, *_ = env.action_space().shape
@@ -37,14 +36,9 @@ def make(cfg):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(
-                schedules.learning_rate(
-                    cfg,
-                    batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-                    passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-                ),
-                eps=cfg.optimizer.eps,
+                learning_rate,
             ),
         ),
     )

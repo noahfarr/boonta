@@ -11,7 +11,7 @@ from boonta.networks import ActorCritic, Categorical, Network
 from . import recipe
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 1.0):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     dtype = cfg.network.dtype
@@ -46,8 +46,8 @@ def make(cfg):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
@@ -83,10 +83,6 @@ recipe(
                     "action_type": "discrete",
                     "observation_type": "symbolic_flat",
                 },
-            },
-            "optimizer": {
-                "lr": 5e-5,
-                "max_grad_norm": 1.0,
             },
         },
     },

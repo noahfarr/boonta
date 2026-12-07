@@ -11,6 +11,3 @@ algorithm:
 
 environment:
   num_envs: 32
-
-optimizer:
-  lr: 3e-4

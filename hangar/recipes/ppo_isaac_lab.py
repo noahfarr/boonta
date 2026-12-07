@@ -12,7 +12,7 @@ from boonta.networks.layers import Identity
 from . import recipe
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
     env = environments.make(**cfg.environment)
 
     action_dim, *_ = env.action_space().shape
@@ -51,8 +51,8 @@ def make(cfg):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
@@ -85,10 +85,6 @@ recipe(
                     "num_steps": 24,
                 },
             },
-            "optimizer": {
-                "lr": 0.001,
-                "max_grad_norm": 1.0,
-            },
             "num_steps": 150_000_000,
         },
         "isaaclab/classic/ant": {
@@ -100,8 +96,8 @@ recipe(
                     "num_steps": 32,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
+            "recipe": {
+                "learning_rate": 0.0005,
             },
             "num_steps": 131_000_000,
         },
@@ -122,8 +118,8 @@ recipe(
                     "num_steps": 32,
                 },
             },
-            "optimizer": {
-                "lr": 0.0001,
+            "recipe": {
+                "learning_rate": 0.0001,
             },
             "num_steps": 131_000_000,
         },
@@ -142,8 +138,8 @@ recipe(
                     "num_steps": 96,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
+            "recipe": {
+                "learning_rate": 0.0005,
             },
             "num_steps": 157_000_000,
         },
@@ -152,8 +148,8 @@ recipe(
                 "entropy_coefficient": 0.006,
                 "gamma": 0.98,
             },
-            "optimizer": {
-                "lr": 0.0001,
+            "recipe": {
+                "learning_rate": 0.0001,
             },
             "num_steps": 147_000_000,
         },
@@ -170,8 +166,8 @@ recipe(
                     "num_steps": 16,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
+            "recipe": {
+                "learning_rate": 0.0005,
             },
             "num_steps": 655_000_000,
         },
@@ -179,8 +175,8 @@ recipe(
             "algorithm": {
                 "entropy_coefficient": 0.0,
             },
-            "optimizer": {
-                "lr": 0.0005,
+            "recipe": {
+                "learning_rate": 0.0005,
             },
             "num_steps": 20_000_000,
         },

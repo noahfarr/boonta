@@ -11,10 +11,9 @@ from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
 from . import recipe
-from . import schedules
 
 
-def make(cfg):
+def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: float = 0.0003, value_learning_rate: float = 0.0003):
     env = ClipAction(environments.make(**cfg.environment))
     action_dim, *_ = env.action_space().shape
     if cfg.environment.auto_reset is not None:
@@ -86,12 +85,12 @@ def make(cfg):
         critic=critic,
         value=value,
         actor_optimizer=optax.adam(
-            schedules.learning_rate(
-                cfg, batch_size=cfg.algorithm.batch_size, rate=cfg.optimizer.actor_lr
+            optax.cosine_decay_schedule(
+                actor_learning_rate, cfg.num_steps // cfg.algorithm.batch_size
             )
         ),
-        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
-        value_optimizer=optax.adam(cfg.optimizer.value_lr),
+        critic_optimizer=optax.adam(critic_learning_rate),
+        value_optimizer=optax.adam(value_learning_rate),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

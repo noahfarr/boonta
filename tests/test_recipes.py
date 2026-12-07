@@ -135,7 +135,7 @@ def fineweb_dataset(directory):
         f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
         "dataset.kwargs.length=16", "algorithm.batch_size=4", "network.vocab_size=32",
         "cell.features=16", "num_layers=1", "cell.num_heads=2", "cell.context_length=16",
-        "network.dtype=float32", "optimizer.warmup_updates=1",
+        "network.dtype=float32",
     ]
 
 
@@ -267,7 +267,7 @@ def test_no_library_module_imports_the_application(path):
 def test_hyperparameters_cover_everything_below_their_path():
     assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
-    assert configure("ppo", "isaaclab/classic/ant").optimizer.lr == 5e-4
+    assert configure("ppo", "isaaclab/classic/ant").recipe.learning_rate == 5e-4
 
 
 def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
@@ -305,7 +305,7 @@ def test_carbs_reads_the_search_space():
     swept = configure("ippo", "dune_sea/connectx", "hydra/sweeper=carbs")
     params = instantiate(swept.hydra.sweeper).search.params
     assert len(params) == 13
-    assert params["optimizer.lr"].center == 1.46e-3
+    assert params["recipe.learning_rate"].center == 1.46e-3
 
 
 @pytest.mark.parametrize(
@@ -367,47 +367,6 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
         recipe.make(cfg)
     assert loaded == ["someone/else"]
 
-
-def test_every_recipe_takes_its_learning_rate_from_one_schedule():
-    copies = [
-        path.name
-        for path in (ROOT / "hangar/recipes").glob("*.py")
-        if path.name != "schedules.py" and "cosine_decay_schedule" in path.read_text()
-    ]
-    assert copies == []
-
-
-def test_an_annealed_learning_rate_decays_over_every_gradient_step():
-    from omegaconf import OmegaConf
-
-    from hangar.recipes.schedules import learning_rate
-
-    cfg = OmegaConf.create(
-        {
-            "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": True, "alpha": 0.25, "warmup_updates": 0, "final_lr": 0.0},
-        }
-    )
-    schedule = learning_rate(cfg, batch_size=10, passes=6)
-    np.testing.assert_allclose([schedule(0), schedule(60)], [1.0, 0.25])
-
-    cfg.optimizer.anneal = False
-    assert learning_rate(cfg, batch_size=10, passes=6) == 1.0
-
-
-def test_a_linear_learning_rate_decays_to_zero_over_every_gradient_step():
-    from omegaconf import OmegaConf
-
-    from hangar.recipes.schedules import learning_rate
-
-    cfg = OmegaConf.create(
-        {
-            "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": "linear", "alpha": 0.0, "warmup_updates": 0, "final_lr": 0.0},
-        }
-    )
-    schedule = learning_rate(cfg, batch_size=10, passes=6)
-    np.testing.assert_allclose([schedule(0), schedule(30), schedule(60)], [1.0, 0.5, 0.0])
 
 
 @pytest.mark.parametrize(

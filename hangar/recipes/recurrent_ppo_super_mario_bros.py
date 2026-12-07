@@ -13,7 +13,6 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
-from . import schedules
 
 
 class NatureCNN(nn.Module):
@@ -44,7 +43,7 @@ class Memory(nn.Module):
         return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
 
 
-def make(cfg, *, reward_scale: float = 1000.0):
+def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.0, reward_scale: float = 1000.0):
     dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
@@ -62,21 +61,17 @@ def make(cfg, *, reward_scale: float = 1000.0):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
+    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.contrib.muon(
-                learning_rate,
-                beta=cfg.optimizer.beta,
-                weight_decay=cfg.optimizer.weight_decay,
+                schedule,
+                weight_decay=weight_decay,
                 muon_weight_dimension_numbers=lambda params: jax.tree.map(
                     lambda p: MuonDimensionNumbers(-2, -1) if p.ndim >= 2 else None,
                     params,
@@ -128,14 +123,6 @@ recipe(
                 "gamma": 0.99,
                 "gae_lambda": 0.95,
                 "normalize_advantage": True,
-            },
-            "optimizer": {
-                "lr": 1e-3,
-                "anneal": True,
-                "alpha": 0.0,
-                "beta": 0.95,
-                "weight_decay": 0.0,
-                "max_grad_norm": 0.5,
             },
         },
     },

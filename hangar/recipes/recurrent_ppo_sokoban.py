@@ -12,7 +12,6 @@ from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
 
 from . import recipe
-from . import schedules
 
 FEATURES = 256
 
@@ -33,7 +32,7 @@ class Board(nn.Module):
         return nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden)
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
     dtype = cfg.network.dtype
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
@@ -54,24 +53,21 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
+    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.multi_transform(
                 {
                     "muon": optax.contrib.muon(
-                        learning_rate,
+                        schedule,
                         muon_weight_dimension_numbers=MuonDimensionNumbers(-2, -1),
                     ),
-                    "adam": optax.adam(learning_rate),
+                    "adam": optax.adam(schedule),
                 },
                 lambda params: jax.tree.map(
                     lambda p: "muon" if p.ndim >= 2 else "adam", params
@@ -113,12 +109,6 @@ recipe(
                 "value_coefficient": 2.0,
                 "gamma": 0.99,
                 "gae_lambda": 0.9,
-            },
-            "optimizer": {
-                "lr": 0.005,
-                "anneal": True,
-                "alpha": 0.0,
-                "max_grad_norm": 1.5,
             },
         },
     },

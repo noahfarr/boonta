@@ -21,8 +21,3 @@ environment:
 
 replay:
   capacity: 1_048_576
-
-optimizer:
-  actor_lr: 6e-4
-  critic_lr: 6e-4
-  alpha_lr: 6e-4

@@ -41,13 +41,13 @@ network.layers:
   max: 4
   center: 2
   scale: 3.33
-optimizer.lr:
+recipe.learning_rate:
   distribution: log_normal
   min: 1e-5
   max: 3e-3
   center: 1.46e-3
   scale: 3.61
-optimizer.max_grad_norm:
+recipe.max_grad_norm:
   distribution: log_normal
   min: 0.05
   max: 5.0

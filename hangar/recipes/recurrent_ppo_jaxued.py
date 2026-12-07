@@ -12,7 +12,6 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
-from . import schedules
 
 
 class MazeEncoder(nn.Module):
@@ -25,7 +24,7 @@ class MazeEncoder(nn.Module):
         return jnp.concatenate([image, direction], axis=-1)
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 1e-4, max_grad_norm: float = 0.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -53,17 +52,11 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
-
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )
@@ -102,10 +95,6 @@ recipe(
                 "gamma": 0.995,
                 "gae_lambda": 0.98,
                 "normalize_advantage": True,
-            },
-            "optimizer": {
-                "lr": 1e-4,
-                "max_grad_norm": 0.5,
             },
         },
     },

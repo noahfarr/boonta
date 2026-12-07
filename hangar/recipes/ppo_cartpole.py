@@ -9,10 +9,9 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 
 from . import recipe
-from . import schedules
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     dtype = cfg.network.dtype
@@ -29,18 +28,12 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
-
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate, eps=cfg.optimizer.eps),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 

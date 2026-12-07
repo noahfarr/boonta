@@ -2,9 +2,6 @@
 
 _target_: boonta.algorithms.wrappers.RND
 _partial_: true
-optimizer:
-  _target_: optax.adam
-  learning_rate: 1e-4
 intrinsic_coefficient: 0.5
 intrinsic_gamma: 0.99
 intrinsic_lambda: ${algorithm.gae_lambda}

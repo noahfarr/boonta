@@ -13,7 +13,7 @@ from boonta.networks.layers import Identity, Parameter
 from . import recipe
 
 
-def make(cfg):
+def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: float = 0.0003, alpha_learning_rate: float = 0.0003, lagrangian_learning_rate: float = 0.0003):
     env = environments.make(**cfg.environment)
     action_dim, *_ = env.action_space().shape
     env = instantiate(cfg.environment.auto_reset, env)
@@ -67,10 +67,10 @@ def make(cfg):
         critic=critic,
         alpha=Parameter(),
         lagrangian=Parameter(),
-        actor_optimizer=optax.adam(cfg.optimizer.actor_lr),
-        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
-        alpha_optimizer=optax.adam(cfg.optimizer.alpha_lr),
-        lagrangian_optimizer=optax.adam(cfg.optimizer.lagrangian_lr),
+        actor_optimizer=optax.adam(actor_learning_rate),
+        critic_optimizer=optax.adam(critic_learning_rate),
+        alpha_optimizer=optax.adam(alpha_learning_rate),
+        lagrangian_optimizer=optax.adam(lagrangian_learning_rate),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

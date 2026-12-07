@@ -46,6 +46,19 @@ def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: b
 
 hydra-zen turns the signature into the `recipe` node, so `recipe.encoder=linear` sets a knob, and `recipe.encodr=linear` or `recipe.sticky_action_prob=often` fail while Hydra composes. A setting that only one recipe reads belongs here, not under `network` or `environment`.
 
+## Optimizers
+
+The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
+
+```python
+def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
+    ...
+    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
+```
+
+A recipe with one optimizer per network takes one rate per network, such as SAC's `actor_learning_rate`, `critic_learning_rate` and `alpha_learning_rate`. Sweeps and PBT tune these knobs, for example `recipe.learning_rate`, and per-environment values go under `"recipe"` in the hyperparameters. Trying another optimizer or schedule means editing the recipe.
+
 ## What make(cfg) returns
 
 A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, `pit` and `lap` are always there; `pit` and `lap` come from the curriculum. Any other key becomes a podracer argument, such as `dataset` for `quadinaros`. See [podracers](../../boonta/podracers/README.md).
@@ -85,15 +98,15 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    )
    ```
 
-3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from `cfg.optimizer`.
+3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
 
    ```python
    algorithm = PPO(
        cfg=instantiate(cfg.algorithm),
        network=network,
        optimizer=optax.chain(
-           optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-           optax.adam(cfg.optimizer.lr),
+           optax.clip_by_global_norm(max_grad_norm),
+           optax.adam(learning_rate),
        ),
    )
    ```
@@ -106,7 +119,6 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
    ```
 
-A learning rate that anneals comes from `learning_rate(cfg, batch_size)` in [`schedules.py`](schedules.py). Recipes do not build their own cosine schedule; a test checks this.
 
 ## Add a recipe
 
@@ -121,7 +133,7 @@ A learning rate that anneals comes from `learning_rate(cfg, batch_size)` in [`sc
 
 ## Hyperparameters
 
-`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, `optimizer`, and the recipe's own knobs under `recipe`. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves.
+`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, and the recipe's own knobs under `recipe`, such as its learning rate. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves.
 
 `curricula` does the same for a curriculum other than `default`, on top of `hyperparameters`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
 
@@ -137,7 +149,7 @@ curricula={
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
-`groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings and optimizer, and the recipe builds RND's networks and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
+`groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
 Run the recipe with
 

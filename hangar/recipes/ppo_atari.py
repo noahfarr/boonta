@@ -10,7 +10,6 @@ from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
 from . import recipe
-from . import schedules
 
 
 def tower(outputs, dtype):
@@ -31,7 +30,7 @@ def tower(outputs, dtype):
     )
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
     import ale_py
     import gymnasium
 
@@ -47,18 +46,12 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
-
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate, eps=cfg.optimizer.eps),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
@@ -87,8 +80,8 @@ recipe(
             "environment": {
                 "num_envs": 16,
             },
-            "optimizer": {
-                "lr": 3e-3,
+            "recipe": {
+                "learning_rate": 3e-3,
             },
         },
     },

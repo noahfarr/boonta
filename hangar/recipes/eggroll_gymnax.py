@@ -14,7 +14,7 @@ from boonta.networks.low_rank_perturbations import LowRankPerturbedMLP
 from . import recipe
 
 
-def make(cfg):
+def make(cfg, *, learning_rate: float = 0.01):
     choices = HydraConfig.get().runtime.choices
     assert choices["podracer"] == "anakin", "EGGROLL requires Anakin"
     assert choices["curriculum"] == "default", "EGGROLL requires the default curriculum"
@@ -37,7 +37,7 @@ def make(cfg):
     algorithm = EGGROLL(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.adam(cfg.optimizer.lr),
+        optimizer=optax.adam(learning_rate),
     )
     env = instantiate(cfg.environment.auto_reset, env)
     env = Group(env, num_steps=cfg.podracer.config.num_steps)

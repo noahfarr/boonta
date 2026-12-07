@@ -17,7 +17,3 @@ podracer:
 
 environment:
   num_envs: 4096
-
-optimizer:
-  lr: 2.5e-4
-  max_grad_norm: 0.5

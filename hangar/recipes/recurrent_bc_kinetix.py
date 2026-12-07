@@ -14,7 +14,6 @@ from boonta.networks import Block, Categorical, Network, ViTLayer
 from boonta.utils.typing import Dtype
 
 from . import recipe
-from . import schedules
 
 MASKED = -1e9
 
@@ -194,7 +193,7 @@ def cardinality(static) -> tuple:
     return tuple([3] * static.num_motor_bindings + [2] * static.num_thruster_bindings)
 
 
-def make(cfg, *, prior: bool = False):
+def make(cfg, *, learning_rate: float = 0.0003, max_grad_norm: float = 0.5, prior: bool = False):
     static = statics(cfg)
     dtype = cfg.network.dtype
 
@@ -238,15 +237,11 @@ def make(cfg, *, prior: bool = False):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=dataset.batch_size * dataset.length
-    )
-
     algorithm = RecurrentBC(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )
