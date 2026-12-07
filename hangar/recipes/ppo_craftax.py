@@ -64,7 +64,7 @@ recipe(
     make,
     "ppo",
     "craftax",
-    tuning={
+    hyperparameters={
         "craftax": {
             "num_steps": 1_000_000_000,
         },

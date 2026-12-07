@@ -60,7 +60,7 @@ recipe(
     make,
     "pqn",
     "gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 80_000_000,
             "algorithm": {

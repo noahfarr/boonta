@@ -49,7 +49,7 @@ recipe(
     make,
     "eggroll",
     ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
-    tuning={
+    hyperparameters={
         "gymnax/minatar/breakout": {
             "podracer": {
                 "config": {

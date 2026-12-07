@@ -67,7 +67,7 @@ recipe(
     make,
     "ppo",
     "isaaclab",
-    tuning={
+    hyperparameters={
         "isaaclab": {
             "algorithm": {
                 "num_minibatches": 4,

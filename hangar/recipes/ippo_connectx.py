@@ -72,7 +72,7 @@ recipe(
     "ippo",
     "dune_sea/connectx",
     search_space="ippo/dune_sea/connectx",
-    tuning={
+    hyperparameters={
         "dune_sea/connectx": {
             "num_steps": 20_000_000,
             "environment": {

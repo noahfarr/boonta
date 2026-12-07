@@ -86,7 +86,7 @@ recipe(
     make,
     "recurrent_ppo",
     "ale",
-    tuning={
+    hyperparameters={
         "ale/montezuma": {
             "num_steps": 50_000_000,
             "num_epochs": 50,

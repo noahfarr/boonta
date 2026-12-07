@@ -90,7 +90,7 @@ recipe(
     make,
     "recurrent_ppo",
     ["dune_sea/t_maze", "jaxued/acrobot", "jaxued/cartpole", "jaxued/pendulum"],
-    tuning={
+    hyperparameters={
         "jaxued/acrobot": {
             "num_steps": 57_344_000,
             "environment": {

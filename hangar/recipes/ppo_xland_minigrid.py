@@ -54,7 +54,7 @@ recipe(
     make,
     "ppo",
     "xland_minigrid",
-    tuning={
+    hyperparameters={
         "xland_minigrid/minigrid": {
             "num_steps": 20_000_000,
         },

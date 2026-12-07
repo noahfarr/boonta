@@ -51,7 +51,7 @@ recipe(
     make,
     "recurrent_ppo",
     "kinetix",
-    tuning={
+    hyperparameters={
         "kinetix": {
             "num_steps": 10_737_418_240,
             "algorithm": {

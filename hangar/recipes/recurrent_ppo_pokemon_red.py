@@ -100,7 +100,7 @@ recipe(
     make,
     "recurrent_ppo",
     "peanut_gb/pokemon_red",
-    tuning={
+    hyperparameters={
         "peanut_gb/pokemon_red": {
             "num_steps": 1_000_000_000,
             "num_epochs": 635,

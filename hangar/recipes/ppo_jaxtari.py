@@ -61,7 +61,7 @@ recipe(
     make,
     "ppo",
     "jaxtari",
-    tuning={
+    hyperparameters={
         "jaxtari": {
             "num_steps": 100_000_000,
             "algorithm": {

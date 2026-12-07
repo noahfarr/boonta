@@ -75,7 +75,7 @@ recipe(
     make,
     "recurrent_ppo",
     "jaxued/maze",
-    tuning={
+    hyperparameters={
         "jaxued/maze": {
             "num_steps": 245_760_000,
             "environment": {

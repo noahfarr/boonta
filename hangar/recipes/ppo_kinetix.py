@@ -60,7 +60,7 @@ recipe(
     make,
     "ppo",
     "kinetix",
-    tuning={
+    hyperparameters={
         "kinetix": {
             "num_steps": 10_737_418_240,
             "algorithm": {

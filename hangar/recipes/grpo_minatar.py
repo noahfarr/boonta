@@ -56,7 +56,7 @@ recipe(
     make,
     "grpo",
     "gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 50_000_000,
         },

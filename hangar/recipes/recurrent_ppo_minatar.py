@@ -93,7 +93,7 @@ recipe(
     make,
     "recurrent_ppo",
     "gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 10_000_000,
             "environment": {

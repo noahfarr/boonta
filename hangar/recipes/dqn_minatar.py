@@ -62,7 +62,7 @@ recipe(
     make,
     "dqn",
     ["gymnasium/minatar", "gymnax/minatar"],
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 10_000_000,
         },

@@ -94,7 +94,7 @@ recipe(
     make,
     "recurrent_ppo",
     "pynes/super_mario_bros",
-    tuning={
+    hyperparameters={
         "pynes/super_mario_bros": {
             "num_steps": 50_000_000,
             "environment": {

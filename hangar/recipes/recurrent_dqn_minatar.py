@@ -65,7 +65,7 @@ recipe(
     make,
     "recurrent_dqn",
     "gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 10_000_000,
         },

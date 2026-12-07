@@ -181,7 +181,7 @@ recipe(
     make,
     "recurrent_grpo",
     "dune_sea/wordle",
-    tuning={
+    hyperparameters={
         "dune_sea/wordle": {
             "environment": {
                 "num_envs": 32,

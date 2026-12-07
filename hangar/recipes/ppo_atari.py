@@ -69,7 +69,7 @@ recipe(
     make,
     "ppo",
     "gymnasium/atari",
-    tuning={
+    hyperparameters={
         "gymnasium": {
             "num_steps": 500_000,
             "algorithm": {

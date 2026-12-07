@@ -84,7 +84,7 @@ recipe(
     make,
     "reppo",
     "brax/mujoco",
-    tuning={
+    hyperparameters={
         "brax": {
             "num_steps": 50_000_000,
             "podracer": {

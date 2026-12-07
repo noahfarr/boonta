@@ -87,7 +87,7 @@ recipe(
     make,
     "recurrent_ppo",
     "jumanji/sokoban",
-    tuning={
+    hyperparameters={
         "jumanji/sokoban": {
             "num_steps": 100_000_000,
             "num_epochs": 50,

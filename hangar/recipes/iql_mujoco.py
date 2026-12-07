@@ -109,7 +109,7 @@ recipe(
     make,
     "iql",
     ["brax/mujoco", "gymnasium/mujoco"],
-    tuning={
+    hyperparameters={
         "": {
             "num_steps": 256_000_000,
         },

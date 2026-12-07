@@ -54,7 +54,7 @@ recipe(
     make,
     "ppo",
     "gymnasium/cartpole",
-    tuning={
+    hyperparameters={
         "gymnasium": {
             "num_steps": 500_000,
             "algorithm": {

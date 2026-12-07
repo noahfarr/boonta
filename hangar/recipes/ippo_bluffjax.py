@@ -70,7 +70,7 @@ recipe(
     make,
     "ippo",
     "bluffjax",
-    tuning={
+    hyperparameters={
         "bluffjax": {
             "num_steps": 20_000_000,
             "environment": {

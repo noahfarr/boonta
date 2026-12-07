@@ -57,7 +57,7 @@ recipe(
     make,
     "ppo",
     ["brax/mujoco", "mujoco_playground/dm_control_suite"],
-    tuning={
+    hyperparameters={
         "brax": {
             "num_steps": 50_000_000,
             "algorithm": {

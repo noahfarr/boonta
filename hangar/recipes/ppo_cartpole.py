@@ -51,7 +51,7 @@ recipe(
     make,
     "ppo",
     "gymnax/classic_control",
-    tuning={
+    hyperparameters={
         "gymnax/classic_control": {
             "num_steps": 20_000_000,
             "algorithm": {

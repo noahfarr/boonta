@@ -271,7 +271,7 @@ recipe(
     groups={
         "dataset": "kinetix/offline_m",
     },
-    tuning={
+    hyperparameters={
         "kinetix": {
             "algorithm": {
                 "batch_size": "${dataset.kwargs.batch_size}",

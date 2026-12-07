@@ -54,7 +54,7 @@ recipe(
     make,
     "ppo",
     "gymnax/bsuite",
-    tuning={
+    hyperparameters={
         "gymnax/bsuite": {
             "num_steps": 50_000_000,
             "algorithm": {

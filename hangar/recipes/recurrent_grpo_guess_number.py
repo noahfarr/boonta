@@ -184,7 +184,7 @@ recipe(
     make,
     "recurrent_grpo",
     "dune_sea/guess_number",
-    tuning={
+    hyperparameters={
         "dune_sea/guess_number": {
             "num_steps": 2_000_000,
             "num_epochs": 40,

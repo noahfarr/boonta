@@ -1,7 +1,7 @@
 """Recipes, and the `recipe` configs that pick one for a run.
 
 A recipe module defines `make(cfg, **knobs)` and calls `recipe(...)` to say which
-algorithm and environments it serves and what it tunes for them. Each call stores
+algorithm and environments it serves and their hyperparameters. Each call stores
 one config per environment and curriculum under
 `recipe/<algorithm>/<environment>/<curriculum>`, which `train.yaml` selects with
 `recipe: ${algorithm}/${environment}/${curriculum}`. A combination no recipe
@@ -46,12 +46,12 @@ def covers(key: str, path: str) -> bool:
     return key == "" or path == key or path.startswith(f"{key}/")
 
 
-def tuned(tuning: dict, path: str) -> dict:
-    """Every entry of `tuning` that covers `path`, merged from the broadest down."""
+def covering(entries: dict, path: str) -> dict:
+    """Every entry of `entries` that covers `path`, merged from the broadest down."""
     values = {}
-    for key in sorted(tuning, key=lambda key: len(key.split("/")) if key else 0):
+    for key in sorted(entries, key=lambda key: len(key.split("/")) if key else 0):
         if covers(key, path):
-            values = merge(values, tuning[key])
+            values = merge(values, entries[key])
     return values
 
 
@@ -60,19 +60,19 @@ def recipe(
     algorithm: str,
     environment: str | list[str],
     *,
-    tuning: dict | None = None,
+    hyperparameters: dict | None = None,
     curricula: dict | None = None,
     groups: dict | None = None,
     search_space: str | None = None,
 ):
     """Serve `algorithm` on every environment under `environment` with `make`.
 
-    `tuning` maps an environment path to the settings it needs, applied from the
+    `hyperparameters` maps an environment path to the settings it needs, applied from the
     broadest path down, so `"gymnax/minatar"` covers every MinAtar game and
     `"gymnax/minatar/asterix"` adds to it. `""` covers every environment.
     Settings under `recipe` set the knobs of `make`. `curricula` maps a curriculum
-    other than `default` to a tuning of its own, applied on top, and the curriculum
-    is offered only where that tuning covers the environment. `groups` picks
+    other than `default` to hyperparameters of its own, applied on top, and the
+    curriculum is offered only where they cover the environment. `groups` picks
     config groups for these runs only, such as `{"dataset": "fineweb"}` or
     `{"intrinsic_reward": None}`.
     """
@@ -87,7 +87,7 @@ def recipe(
             for curriculum, extra in curricula.items():
                 if curriculum != "default" and not any(covers(key, path) for key in extra):
                     continue
-                values = merge(tuned(tuning or {}, path), tuned(extra, path))
+                values = merge(covering(hyperparameters or {}, path), covering(extra, path))
                 knobs = values.pop("recipe", {})
                 node = {
                     "defaults": [*defaults, "_self_"],

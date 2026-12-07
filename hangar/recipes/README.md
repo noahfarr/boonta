@@ -15,7 +15,7 @@ recipe(
     "gymnax/minatar",
     groups={"intrinsic_reward": None},
     search_space="ppo/gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {"num_steps": 20_000_000},
     },
 )
@@ -29,7 +29,7 @@ recipe(
 
 so `algorithm=ppo environment=gymnax/minatar/asterix` picks the PPO MinAtar recipe, and a pair no recipe serves fails while Hydra composes. `hangar.recipes` imports every module in this folder, so a new file needs no import anywhere. `environment` can be a list of paths, as in [`bc_mujoco.py`](bc_mujoco.py).
 
-The stored config sets `recipe._target_` to the module's `make`, plus every setting `tuning` gives that environment. `recipes.make(cfg)` calls the recipe and passes what it returns to the podracer:
+The stored config sets `recipe._target_` to the module's `make`, plus every setting `hyperparameters` gives that environment. `recipes.make(cfg)` calls the recipe and passes what it returns to the podracer:
 
 ```python
 def make(cfg):
@@ -119,11 +119,11 @@ A learning rate that anneals comes from `learning_rate(cfg, batch_size)` in [`sc
 
    The third field is a skip reason, such as `installed("brax")`, and the fourth builds a dataset for offline recipes. `test_every_recipe_builds_and_runs_one_update` builds the recipe with 32 environments and runs one update. `test_every_recipe_has_a_smoke_case` fails if a recipe has no case.
 
-## Tuning
+## Hyperparameters
 
-`tuning` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, `optimizer`, and the recipe's own knobs under `recipe`. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves.
+`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, `optimizer`, and the recipe's own knobs under `recipe`. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves.
 
-`curricula` does the same for a curriculum other than `default`, on top of `tuning`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
+`curricula` does the same for a curriculum other than `default`, on top of `hyperparameters`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
 
 ```python
 curricula={

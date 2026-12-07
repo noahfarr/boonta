@@ -90,7 +90,7 @@ recipe(
     make,
     "ippo",
     "mapox",
-    tuning={
+    hyperparameters={
         "mapox": {
             "num_steps": 20_000_000,
             "environment": {

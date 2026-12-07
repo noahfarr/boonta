@@ -106,7 +106,7 @@ recipe(
     groups={
         "dataset": "fineweb",
     },
-    tuning={
+    hyperparameters={
         "fineweb": {
             "num_steps": 122_880_000,
             "num_epochs": 100,

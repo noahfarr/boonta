@@ -104,7 +104,7 @@ recipe(
         "intrinsic_reward": None,
     },
     search_space="ppo/gymnax/minatar",
-    tuning={
+    hyperparameters={
         "gymnax/minatar": {
             "num_steps": 20_000_000,
         },

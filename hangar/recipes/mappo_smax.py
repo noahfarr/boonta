@@ -78,7 +78,7 @@ recipe(
     make,
     "mappo",
     "jaxmarl/smax",
-    tuning={
+    hyperparameters={
         "jaxmarl": {
             "num_steps": 20_000_000,
         },
