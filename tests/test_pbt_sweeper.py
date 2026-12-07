@@ -13,7 +13,7 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from boonta.utils import load_checkpoint, resolve_checkpoint
-from hangar import resolvers  # noqa: F401
+from hangar import recipes  # noqa: F401 -- stores the recipe configs the sweeps compose
 from hydra_plugins.hydra_pbt_sweeper._population import (choose, perturb,
                                                          sample, typed)
 
@@ -159,7 +159,7 @@ def test_generations_must_divide_the_budget(tmp_path):
 
 
 def test_each_generation_resumes_from_the_one_before(tmp_path):
-    built = population(tmp_path, lambda job: float(job["optimizer.lr"]) * 1000, members=4, seeds=2, generations=3)
+    built = population(tmp_path, lambda job: float(job["recipe.learning_rate"]) * 1000, members=4, seeds=2, generations=3)
     results = built.sweep(["algorithm=ppo", "num_steps=5", "num_epochs=7"])
 
     batches = built.launcher.batches
@@ -186,22 +186,22 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
     with open(tmp_path / "population.csv") as handle:
         rows = list(csv.DictReader(handle))
     assert len(rows) == 12
-    assert {"generation", "member", "parent", "score", "score_0", "score_1", "optimizer.lr"} <= set(rows[0])
+    assert {"generation", "member", "parent", "score", "score_0", "score_1", "recipe.learning_rate"} <= set(rows[0])
     assert len(results["schedule"]) == 3
     assert results["best_value"] == max(float(row["score"]) for row in rows if row["generation"] == "2")
 
 
 def test_a_copy_loads_the_winners_checkpoint_and_perturbs_its_parameters(tmp_path):
-    built = population(tmp_path, lambda job: float(job["optimizer.lr"]) * 1000, members=4, seeds=1, generations=2, threshold=0.0, resample_probability=0.0)
+    built = population(tmp_path, lambda job: float(job["recipe.learning_rate"]) * 1000, members=4, seeds=1, generations=2, threshold=0.0, resample_probability=0.0)
     built.sweep([])
     first, second = built.launcher.batches
-    scores = [float(job["optimizer.lr"]) for job in first]
+    scores = [float(job["recipe.learning_rate"]) for job in first]
     best, worst = int(np.argmax(scores)), int(np.argmin(scores))
     assert second[worst]["checkpoint"].endswith(f"generation_0/member_{best}/seed_0")
-    assert float(second[worst]["optimizer.lr"]) / scores[best] in (pytest.approx(0.8), pytest.approx(1.25))
+    assert float(second[worst]["recipe.learning_rate"]) / scores[best] in (pytest.approx(0.8), pytest.approx(1.25))
     for member in set(range(4)) - {worst}:
         assert second[member]["checkpoint"].endswith(f"generation_0/member_{member}/seed_0")
-        assert second[member]["optimizer.lr"] == first[member]["optimizer.lr"]
+        assert second[member]["recipe.learning_rate"] == first[member]["recipe.learning_rate"]
 
 
 def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
@@ -239,4 +239,4 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             assert [item.name for item in (run / "checkpoints/latest").iterdir()] == [str(step)]
             assert np.load(run / "metrics.npz")["steps"].max() == step
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
-    assert set(results.best_params) == {"optimizer.lr", "algorithm.entropy_coefficient"}
+    assert set(results.best_params) == {"recipe.learning_rate", "algorithm.entropy_coefficient"}
