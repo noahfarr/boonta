@@ -11,10 +11,5 @@ algorithm:
   batch_size: 32
   entropy_coefficient: 0.0
 
-optimizer:
-  lr: 3e-4
-  max_grad_norm: 0.5
-  anneal: false
-  alpha: 0.0
-  warmup_updates: 0
-  final_lr: 0.0
+lr: 3e-4
+max_grad_norm: 0.5

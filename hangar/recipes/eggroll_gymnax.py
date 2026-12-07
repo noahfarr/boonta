@@ -1,7 +1,6 @@
 import math
 
 import jax.numpy as jnp
-import optax
 from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 
@@ -37,7 +36,7 @@ def make(cfg):
     algorithm = EGGROLL(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.adam(cfg.optimizer.lr),
+        optimizer=instantiate(cfg.optimizer),
     )
     env = instantiate(cfg.environment.auto_reset, env)
     env = Group(env, num_steps=cfg.podracer.config.num_steps)
@@ -49,6 +48,7 @@ recipe(
     make,
     "eggroll",
     ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
+    transforms=[],
     hyperparameters={
         "gymnax/minatar/breakout": {
             "podracer": {

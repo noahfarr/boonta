@@ -1,0 +1,7 @@
+_target_: hangar.optimizers.chain
+transform: optax.contrib.muon
+beta: 0.95
+weight_decay: 0.0
+muon_weight_dimension_numbers:
+  _target_: hydra.utils.get_method
+  path: hangar.optimizers.matrices

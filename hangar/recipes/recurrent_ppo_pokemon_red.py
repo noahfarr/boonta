@@ -1,9 +1,6 @@
 import flax.linen as nn
-import jax
 import jax.numpy as jnp
-import optax
 from hydra.utils import instantiate
-from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
 from boonta.algorithms.recurrent_ppo import RecurrentPPO
@@ -13,7 +10,6 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
-from . import schedules
 
 
 class NatureCNN(nn.Module):
@@ -68,27 +64,10 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
-
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.contrib.muon(
-                learning_rate,
-                beta=cfg.optimizer.beta,
-                weight_decay=cfg.optimizer.weight_decay,
-                muon_weight_dimension_numbers=lambda params: jax.tree.map(
-                    lambda p: MuonDimensionNumbers(-2, -1) if p.ndim >= 2 else None,
-                    params,
-                ),
-            ),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -102,6 +81,8 @@ recipe(
     make,
     "recurrent_ppo",
     "peanut_gb/pokemon_red",
+    optimizer="muon",
+    schedule="cosine",
     hyperparameters={
         "peanut_gb/pokemon_red": {
             "num_steps": 1_000_000_000,
@@ -135,13 +116,10 @@ recipe(
                 "gae_lambda": 0.95,
                 "normalize_advantage": False,
             },
+            "lr": 5e-3,
+            "max_grad_norm": 0.5,
             "optimizer": {
-                "lr": 5e-3,
-                "anneal": True,
-                "alpha": 0.0,
-                "beta": 0.95,
                 "weight_decay": 0.01,
-                "max_grad_norm": 0.5,
             },
         },
     },

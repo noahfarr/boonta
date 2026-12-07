@@ -1,5 +1,4 @@
 import flax.linen as nn
-import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -67,10 +66,10 @@ def make(cfg):
         critic=critic,
         alpha=Parameter(),
         lagrangian=Parameter(),
-        actor_optimizer=optax.adam(cfg.optimizer.actor_lr),
-        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
-        alpha_optimizer=optax.adam(cfg.optimizer.alpha_lr),
-        lagrangian_optimizer=optax.adam(cfg.optimizer.lagrangian_lr),
+        actor_optimizer=instantiate(cfg.actor_optimizer),
+        critic_optimizer=instantiate(cfg.critic_optimizer),
+        alpha_optimizer=instantiate(cfg.alpha_optimizer),
+        lagrangian_optimizer=instantiate(cfg.lagrangian_optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -84,6 +83,7 @@ recipe(
     make,
     "reppo",
     "brax/mujoco",
+    optimizer=None,
     hyperparameters={
         "brax": {
             "num_steps": 50_000_000,

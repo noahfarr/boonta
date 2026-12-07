@@ -16,6 +16,6 @@ podracer:
 environment:
   num_envs: 128
 
-optimizer:
-  lr: 1e-5
-  max_grad_norm: 0.5
+lr: 1e-5
+max_grad_norm: 0.5
+gradient_steps: ${eval:'${num_steps} // (${environment.num_envs} * ${podracer.config.num_steps}) * ${algorithm.update_epochs} * ${algorithm.num_minibatches}'}

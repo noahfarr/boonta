@@ -1,6 +1,5 @@
 import flax.linen as nn
 import jax.numpy as jnp
-import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -12,7 +11,6 @@ from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
 from . import recipe
-from . import schedules
 
 
 def make(cfg):
@@ -36,17 +34,7 @@ def make(cfg):
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(
-                schedules.learning_rate(
-                    cfg,
-                    batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-                    passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-                ),
-                eps=cfg.optimizer.eps,
-            ),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

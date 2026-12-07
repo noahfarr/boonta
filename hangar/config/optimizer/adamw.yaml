@@ -1,0 +1,6 @@
+_target_: hangar.optimizers.chain
+transform: optax.adamw
+b1: 0.9
+b2: 0.999
+eps: 1e-8
+weight_decay: 1e-4

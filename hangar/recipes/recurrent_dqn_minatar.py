@@ -50,10 +50,7 @@ def make(cfg):
         network=network,
         exploration_schedule=epsilon_schedule,
         buffer=instantiate(cfg.buffer),
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)

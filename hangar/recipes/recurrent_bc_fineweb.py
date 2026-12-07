@@ -1,7 +1,6 @@
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
-import optax
 from hydra.utils import instantiate
 
 from boonta import datasets
@@ -10,7 +9,6 @@ from boonta.networks import Categorical, Network, Unembed
 from boonta.utils import Timestep
 
 from . import recipe
-from . import schedules
 
 
 END_OF_TEXT_ID = 50256
@@ -69,24 +67,13 @@ def decayed_parameters(params):
 
 def make(cfg):
     dataset = datasets.make(**cfg.dataset)
-    batch_positions = cfg.algorithm.batch_size * dataset.length
-    learning_rate = schedules.learning_rate(cfg, batch_size=batch_positions)
     network = make_network(
         cfg.network.vocab_size, cfg.cell.features, instantiate(cfg.stack), cfg.network.dtype
     )
     algorithm = RecurrentBC(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adamw(
-                learning_rate,
-                b1=cfg.optimizer.beta1,
-                b2=cfg.optimizer.beta2,
-                weight_decay=cfg.optimizer.weight_decay,
-                mask=decayed_parameters,
-            ),
-        ),
+        optimizer=instantiate(cfg.optimizer, mask=decayed_parameters),
     )
     environment = TokenInitialization(cfg.environment.num_envs, END_OF_TEXT_ID)
     algorithm, environment, pit, lap = instantiate(cfg.curriculum)(algorithm, environment)
@@ -103,6 +90,8 @@ recipe(
     make,
     "recurrent_bc",
     "fineweb",
+    optimizer="adamw",
+    schedule="warmup_cosine",
     groups={
         "dataset": "fineweb",
     },
@@ -118,14 +107,17 @@ recipe(
             "algorithm": {
                 "batch_size": 6,
             },
+            "lr": 6e-4,
+            "max_grad_norm": 1.0,
+            "gradient_steps": "${eval:'${num_steps} // (${algorithm.batch_size} * ${dataset.kwargs.length})'}",
             "optimizer": {
-                "lr": 6e-4,
-                "final_lr": 6e-5,
-                "warmup_updates": 2000,
-                "beta1": 0.9,
-                "beta2": 0.99,
-                "max_grad_norm": 1.0,
+                "b1": 0.9,
+                "b2": 0.99,
                 "weight_decay": 0.1,
+                "schedule": {
+                    "warmup_steps": 2000,
+                    "end_value": 6e-5,
+                },
             },
             "podracer": {
                 "config": {

@@ -1,6 +1,5 @@
 import flax.linen as nn
 import jax.numpy as jnp
-import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -45,10 +44,7 @@ def make(cfg):
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -84,10 +80,8 @@ recipe(
                     "observation_type": "symbolic_flat",
                 },
             },
-            "optimizer": {
-                "lr": 5e-5,
-                "max_grad_norm": 1.0,
-            },
+            "lr": 5e-5,
+            "max_grad_norm": 1.0,
         },
     },
     curricula={

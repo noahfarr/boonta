@@ -1,7 +1,6 @@
 import flax.linen as nn
 import jax.numpy as jnp
 import numpy as np
-import optax
 from flax.linen.initializers import constant, orthogonal
 from hydra.utils import instantiate
 
@@ -12,7 +11,6 @@ from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
                              Gaussian, Network)
 
 from . import recipe
-from . import schedules
 
 WIDTH = 64
 
@@ -68,19 +66,10 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg,
-        batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps,
-        passes=cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches,
-    )
-
     algorithm = RecurrentPPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -118,10 +107,8 @@ recipe(
                 "gae_lambda": 0.98,
                 "normalize_advantage": True,
             },
-            "optimizer": {
-                "lr": 0.00025,
-                "max_grad_norm": 0.5,
-            },
+            "lr": 0.00025,
+            "max_grad_norm": 0.5,
         },
         "jaxued/cartpole": {
             "num_steps": 57_344_000,
@@ -148,10 +135,8 @@ recipe(
                 "gae_lambda": 0.98,
                 "normalize_advantage": True,
             },
-            "optimizer": {
-                "lr": 0.00025,
-                "max_grad_norm": 0.5,
-            },
+            "lr": 0.00025,
+            "max_grad_norm": 0.5,
         },
         "jaxued/pendulum": {
             "num_steps": 57_344_000,
@@ -178,10 +163,8 @@ recipe(
                 "gae_lambda": 0.98,
                 "normalize_advantage": True,
             },
-            "optimizer": {
-                "lr": 0.00025,
-                "max_grad_norm": 0.5,
-            },
+            "lr": 0.00025,
+            "max_grad_norm": 0.5,
         },
     },
     curricula={

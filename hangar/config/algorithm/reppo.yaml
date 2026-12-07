@@ -1,5 +1,19 @@
 # @package _global_
 
+defaults:
+  - /optimizer@actor_optimizer: adam
+  - /optimizer/schedule@actor_optimizer.schedule: constant
+  - /optimizer/transforms@actor_optimizer.transforms: []
+  - /optimizer@critic_optimizer: adam
+  - /optimizer/schedule@critic_optimizer.schedule: constant
+  - /optimizer/transforms@critic_optimizer.transforms: []
+  - /optimizer@alpha_optimizer: adam
+  - /optimizer/schedule@alpha_optimizer.schedule: constant
+  - /optimizer/transforms@alpha_optimizer.transforms: []
+  - /optimizer@lagrangian_optimizer: adam
+  - /optimizer/schedule@lagrangian_optimizer.schedule: constant
+  - /optimizer/transforms@lagrangian_optimizer.transforms: []
+
 algorithm:
   _target_: boonta.algorithms.reppo.REPPOConfig
   num_minibatches: 128
@@ -20,8 +34,5 @@ podracer:
 environment:
   num_envs: 1024
 
-optimizer:
-  actor_lr: 3e-4
-  critic_lr: 3e-4
-  alpha_lr: 3e-4
-  lagrangian_lr: 3e-4
+lr: 3e-4
+gradient_steps: ${eval:'${num_steps} // (${environment.num_envs} * ${podracer.config.num_steps}) * ${algorithm.update_epochs} * ${algorithm.num_minibatches}'}

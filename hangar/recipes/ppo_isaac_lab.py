@@ -1,5 +1,4 @@
 import flax.linen as nn
-import optax
 from hydra.utils import instantiate
 
 from boonta import environments
@@ -50,10 +49,7 @@ def make(cfg):
     algorithm = PPO(
         cfg=instantiate(cfg.algorithm),
         network=network,
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
-        ),
+        optimizer=instantiate(cfg.optimizer),
     )
 
     algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
@@ -85,10 +81,8 @@ recipe(
                     "num_steps": 24,
                 },
             },
-            "optimizer": {
-                "lr": 0.001,
-                "max_grad_norm": 1.0,
-            },
+            "lr": 0.001,
+            "max_grad_norm": 1.0,
             "num_steps": 150_000_000,
         },
         "isaaclab/classic/ant": {
@@ -100,9 +94,7 @@ recipe(
                     "num_steps": 32,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
-            },
+            "lr": 0.0005,
             "num_steps": 131_000_000,
         },
         "isaaclab/classic/cartpole": {
@@ -122,9 +114,7 @@ recipe(
                     "num_steps": 32,
                 },
             },
-            "optimizer": {
-                "lr": 0.0001,
-            },
+            "lr": 0.0001,
             "num_steps": 131_000_000,
         },
         "isaaclab/locomotion/anymal_c_flat": {
@@ -142,9 +132,7 @@ recipe(
                     "num_steps": 96,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
-            },
+            "lr": 0.0005,
             "num_steps": 157_000_000,
         },
         "isaaclab/manipulation/franka_lift": {
@@ -152,9 +140,7 @@ recipe(
                 "entropy_coefficient": 0.006,
                 "gamma": 0.98,
             },
-            "optimizer": {
-                "lr": 0.0001,
-            },
+            "lr": 0.0001,
             "num_steps": 147_000_000,
         },
         "isaaclab/manipulation/franka_reach": {
@@ -170,18 +156,14 @@ recipe(
                     "num_steps": 16,
                 },
             },
-            "optimizer": {
-                "lr": 0.0005,
-            },
+            "lr": 0.0005,
             "num_steps": 655_000_000,
         },
         "isaaclab/multirotor/quadcopter": {
             "algorithm": {
                 "entropy_coefficient": 0.0,
             },
-            "optimizer": {
-                "lr": 0.0005,
-            },
+            "lr": 0.0005,
             "num_steps": 20_000_000,
         },
     },

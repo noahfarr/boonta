@@ -41,7 +41,7 @@ def make(cfg):
 `make` takes the composed config first. Keyword arguments after it are the recipe's knobs:
 
 ```python
-def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: bool = False):
+def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0):
 ```
 
 hydra-zen turns the signature into the `recipe` node, so `recipe.encoder=linear` sets a knob, and `recipe.encodr=linear` or `recipe.sticky_action_prob=often` fail while Hydra composes. A setting that only one recipe reads belongs here, not under `network` or `environment`.
@@ -85,16 +85,13 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    )
    ```
 
-3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from `cfg.optimizer`.
+3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`, and `instantiate(cfg.optimizer)` makes the optimizer the run chose (see [Optimizers](#optimizers)).
 
    ```python
    algorithm = PPO(
        cfg=instantiate(cfg.algorithm),
        network=network,
-       optimizer=optax.chain(
-           optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-           optax.adam(cfg.optimizer.lr),
-       ),
+       optimizer=instantiate(cfg.optimizer),
    )
    ```
 
@@ -106,7 +103,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
    ```
 
-A learning rate that anneals comes from `learning_rate(cfg, batch_size)` in [`schedules.py`](schedules.py). Recipes do not build their own cosine schedule; a test checks this.
+A recipe never builds an optax optimizer itself; a test checks this.
 
 ## Add a recipe
 
@@ -136,6 +133,21 @@ curricula={
 ```
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
+
+## Optimizers
+
+`config/optimizer/` holds the optimizers (`adam`, `adamw`, `muon`), `optimizer/schedule/` the learning rates (`constant`, `cosine`, `linear`, `warmup_cosine`), and `optimizer/transforms/` the gradient transformations chained before the optimizer (`clip_by_global_norm`). Each targets optax directly, and `instantiate(cfg.optimizer)` gives `optax.chain(*transforms, optimizer)`:
+
+```bash
+boonta train optimizer=adamw optimizer/schedule=cosine optimizer/transforms=[clip_by_global_norm] lr=1e-3 max_grad_norm=1.0
+boonta train optimizer/transforms=[]          # no clipping
+```
+
+`lr`, `max_grad_norm` and `gradient_steps` are top-level settings that the algorithm config and the recipe's hyperparameters set, and that the optimizer configs read, so switching optimizer keeps them. `gradient_steps` is how many gradient steps the run takes, which a decaying schedule spans; the on-policy algorithms compute it from `num_steps`, the batch and their epochs and minibatches. The `recipe(...)` call picks a recipe's defaults with `optimizer=`, `schedule=` and `transforms=`, such as `optimizer="muon", schedule="cosine"` for recurrent PPO on Sokoban. Settings of one optimizer go under `optimizer`, such as `optimizer.weight_decay` or `optimizer.schedule.warmup_steps`.
+
+An algorithm with one optimizer per network mounts the groups at the names its constructor takes, as [`sac.yaml`](../config/algorithm/sac.yaml) does with `actor_optimizer`, `critic_optimizer` and `alpha_optimizer`. Its recipes pass `optimizer=None` to `recipe(...)` and build each with `instantiate(cfg.actor_optimizer)`. Choose one from the command line with its mount, `optimizer@actor_optimizer=adamw`; `optimizer=adamw` is rejected because there is no single optimizer.
+
+## Groups
 
 `groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings and optimizer, and the recipe builds RND's networks and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
