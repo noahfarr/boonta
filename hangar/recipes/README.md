@@ -137,7 +137,7 @@ curricula={
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
-`groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
+`groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings and optimizer, and the recipe builds RND's networks and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
 Run the recipe with
 

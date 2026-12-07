@@ -5,6 +5,7 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.algorithms.ppo import PPO
+from boonta.algorithms.wrappers import RND
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -33,7 +34,7 @@ def curiosity_network(head):
     )
 
 
-def make(cfg, *, rnd_features: int = 64):
+def make(cfg):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     dtype = cfg.network.dtype
@@ -71,13 +72,16 @@ def make(cfg, *, rnd_features: int = 64):
     )
 
     if cfg.intrinsic_reward:
-        algorithm = instantiate(cfg.intrinsic_reward)(
+        intrinsic_reward = instantiate(cfg.intrinsic_reward)
+        if intrinsic_reward.func is not RND:
+            raise ValueError(
+                f"the PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}"
+            )
+        algorithm = intrinsic_reward(
             algorithm=algorithm,
-            random_network=curiosity_network(nn.Dense(rnd_features)),
+            random_network=curiosity_network(nn.Dense(64)),
             predictor_network=curiosity_network(
-                nn.Sequential(
-                    [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(rnd_features)]
-                )
+                nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
             ),
             critic_network=curiosity_network(nn.Dense(1)),
         )
