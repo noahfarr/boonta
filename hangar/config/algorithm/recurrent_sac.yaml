@@ -1,9 +1,6 @@
 # @package _global_
 
 defaults:
-  - /torso: default
-  - /cell: min_gru
-  - /stack: default
   - /buffer: trajectory
 
 algorithm:

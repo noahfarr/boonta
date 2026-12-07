@@ -40,7 +40,7 @@ def trunk(output: nn.Module, scale: float) -> nn.Sequential:
     )
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
+def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5):
     env = environments.make(**cfg.environment)
     space = env.action_space()
 
@@ -71,7 +71,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )
@@ -85,6 +85,10 @@ recipe(
     make,
     "recurrent_ppo",
     ["dune_sea/t_maze", "jaxued/acrobot", "jaxued/cartpole", "jaxued/pendulum"],
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
     hyperparameters={
         "": {
             "podracer": {
@@ -96,7 +100,7 @@ recipe(
                 "num_envs": 64,
             },
         },
-        "jaxued/acrobot": {
+        "jaxued": {
             "num_steps": 57_344_000,
             "environment": {
                 "num_envs": 32,
@@ -123,101 +127,13 @@ recipe(
             },
             "recipe": {
                 "learning_rate": 0.00025,
-                "max_grad_norm": 0.5,
-            },
-        },
-        "jaxued/cartpole": {
-            "num_steps": 57_344_000,
-            "environment": {
-                "num_envs": 32,
-            },
-            "podracer": {
-                "config": {
-                    "num_steps": 512,
-                },
-            },
-            "cell": {
-                "_target_": "flax.linen.GRUCell",
-                "features": 256,
-            },
-            "algorithm": {
-                "num_minibatches": 4,
-                "update_epochs": 5,
-                "clip_coefficient": 0.2,
-                "clip_value_loss": True,
-                "entropy_coefficient": 0.001,
-                "value_coefficient": 0.5,
-                "gamma": 0.995,
-                "gae_lambda": 0.98,
-                "normalize_advantage": True,
-            },
-            "recipe": {
-                "learning_rate": 0.00025,
-                "max_grad_norm": 0.5,
-            },
-        },
-        "jaxued/pendulum": {
-            "num_steps": 57_344_000,
-            "environment": {
-                "num_envs": 32,
-            },
-            "podracer": {
-                "config": {
-                    "num_steps": 512,
-                },
-            },
-            "cell": {
-                "_target_": "flax.linen.GRUCell",
-                "features": 256,
-            },
-            "algorithm": {
-                "num_minibatches": 4,
-                "update_epochs": 5,
-                "clip_coefficient": 0.2,
-                "clip_value_loss": True,
-                "entropy_coefficient": 0.001,
-                "value_coefficient": 0.5,
-                "gamma": 0.995,
-                "gae_lambda": 0.98,
-                "normalize_advantage": True,
-            },
-            "recipe": {
-                "learning_rate": 0.00025,
-                "max_grad_norm": 0.5,
+                "max_gradient_norm": 0.5,
             },
         },
     },
     curricula={
         "plr": {
-            "jaxued/acrobot": {
-                "curriculum": {
-                    "replay_probability": 0.8,
-                    "temperature": 0.3,
-                    "generate_level": {
-                        "_target_": "boonta.environments.jaxued.control_generator",
-                        "env_id": "${environment.env_id}",
-                    },
-                    "score": {
-                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
-                        "_partial_": True,
-                    },
-                },
-            },
-            "jaxued/cartpole": {
-                "curriculum": {
-                    "replay_probability": 0.8,
-                    "temperature": 0.3,
-                    "generate_level": {
-                        "_target_": "boonta.environments.jaxued.control_generator",
-                        "env_id": "${environment.env_id}",
-                    },
-                    "score": {
-                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
-                        "_partial_": True,
-                    },
-                },
-            },
-            "jaxued/pendulum": {
+            "jaxued": {
                 "curriculum": {
                     "replay_probability": 0.8,
                     "temperature": 0.3,

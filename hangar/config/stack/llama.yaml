@@ -6,6 +6,6 @@ stack:
   _target_: boonta.networks.llama
   block: ${torso}
   num_layers: ${num_layers}
-  dtype: ${network.dtype}
+  dtype: ${dtype}
   features: ${cell.features}
   expansion_factor: 4

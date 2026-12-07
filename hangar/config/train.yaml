@@ -14,7 +14,6 @@ defaults:
   - base
   - _self_
   - algorithm: ppo
-  - environment/auto_reset: same_step
   - environment: gymnax/minatar/breakout
   - logger: 
       - dashboard

@@ -1,10 +1,5 @@
 # @package _global_
 
-defaults:
-  - /torso: default
-  - /cell: gru
-  - /stack: default
-
 algorithm:
   _target_: boonta.algorithms.recurrent_bc.RecurrentBCConfig
   batch_size: 32

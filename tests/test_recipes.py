@@ -133,9 +133,9 @@ def fineweb_dataset(directory):
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
         f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
-        "dataset.kwargs.length=16", "algorithm.batch_size=4", "network.vocab_size=32",
+        "dataset.kwargs.length=16", "algorithm.batch_size=4", "recipe.vocab_size=32",
         "cell.features=16", "num_layers=1", "cell.num_heads=2", "cell.context_length=16",
-        "network.dtype=float32",
+        "dtype=float32",
     ]
 
 
@@ -242,8 +242,8 @@ def test_a_combination_no_recipe_serves_fails_to_compose():
         configure("dqn", "brax/mujoco/ant")
     with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
         configure("dqn", MINATAR, "intrinsic_reward=rnd")
-    with pytest.raises(ConfigCompositionException, match="recipe.encoder"):
-        configure("ppo", MINATAR, "recipe.encoder=linear")
+    with pytest.raises(ConfigCompositionException, match="recipe.encodr"):
+        configure("ppo", MINATAR, "recipe.encodr=linear")
 
 
 APPLICATION = {"hangar", "hydra", "hydra_plugins", "omegaconf"}
@@ -354,7 +354,7 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
 
 @pytest.mark.parametrize("algorithm", ["recurrent_ppo", "recurrent_grpo"])
 def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch):
-    cfg = configure(algorithm, "dune_sea/wordle", "network.repo_id=someone/else")
+    cfg = configure(algorithm, "dune_sea/wordle", "recipe.repo_id=someone/else")
     recipe = importlib.import_module(f"hangar.recipes.{algorithm}_wordle")
     loaded = []
 
@@ -364,7 +364,7 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
 
     monkeypatch.setattr(recipe, "load_config", refuse)
     with pytest.raises(LookupError):
-        recipe.make(cfg)
+        recipes.components(cfg)
     assert loaded == ["someone/else"]
 
 

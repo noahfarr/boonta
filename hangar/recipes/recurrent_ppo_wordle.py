@@ -52,11 +52,10 @@ class TokenFeatureExtractor(nn.Module):
         return Chunk(self.embed(tokens), valid)
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
+def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5, param_dtype: str = "bfloat16", repo_id: str = "Qwen/Qwen3-0.6B"):
     env = environments.make(**cfg.environment)
     num_guesses = env.time_limit()
 
-    repo_id = cfg.network.repo_id
     config = load_config(repo_id)
     vocab_size = config["vocab_size"]
     tokenizer = load_tokenizer(repo_id)
@@ -115,8 +114,8 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
     game_length = len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
     env = instantiate(cfg.environment.auto_reset, env)
 
-    dtype = jnp.dtype(cfg.network.dtype)
-    param_dtype = jnp.dtype(cfg.network.param_dtype)
+    dtype = jnp.dtype(cfg.dtype)
+    param_dtype = jnp.dtype(param_dtype)
     qwen3 = Qwen3(
         features=config["hidden_size"],
         num_layers=config["num_hidden_layers"],
@@ -162,7 +161,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )
@@ -207,11 +206,7 @@ recipe(
             "algorithm": {
                 "num_minibatches": 16,
             },
-            "network": {
-                "repo_id": "Qwen/Qwen3-0.6B",
-                "dtype": "bfloat16",
-                "param_dtype": "bfloat16",
-            },
+            "dtype": "bfloat16",
         },
     },
 )

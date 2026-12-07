@@ -1,8 +1,5 @@
 # @package _global_
 
-defaults:
-  - override /cell: gpt2
-
 environment:
   namespace: fineweb
   env_id: FineWebEdu

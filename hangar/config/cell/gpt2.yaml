@@ -1,8 +1,5 @@
 # @package _global_
 
-defaults:
-  - override /torso: default
-
 num_layers: 12
 
 cell:
@@ -11,4 +8,6 @@ cell:
   num_layers: ${num_layers}
   num_heads: 12
   context_length: 1024
-  dtype: ${network.dtype}
+  dtype: ${dtype}
+
+torso: ${cell}

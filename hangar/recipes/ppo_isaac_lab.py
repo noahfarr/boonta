@@ -12,7 +12,7 @@ from boonta.networks.layers import Identity
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
+def make(cfg, *, learning_rate: float = 0.001, max_gradient_norm: float = 1.0):
     env = environments.make(**cfg.environment)
 
     action_dim, *_ = env.action_space().shape
@@ -51,7 +51,7 @@ def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )

@@ -11,10 +11,9 @@ from boonta.networks import ActorCritic, Categorical, Network
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 1.0):
+def make(cfg, *, learning_rate: float = 5e-5, max_gradient_norm: float = 1.0):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
-    dtype = cfg.network.dtype
     env = instantiate(cfg.environment.auto_reset, env)
 
     network = Network(
@@ -22,9 +21,9 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 1.0):
             actor=Categorical(
                 nn.Sequential(
                     [
-                        nn.Dense(256, dtype=dtype),
+                        nn.Dense(256, dtype=cfg.dtype),
                         nn.tanh,
-                        nn.Dense(256, dtype=dtype),
+                        nn.Dense(256, dtype=cfg.dtype),
                         nn.tanh,
                         nn.Dense(num_actions, dtype=jnp.float32),
                     ]
@@ -32,9 +31,9 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 1.0):
             ),
             critic=nn.Sequential(
                 [
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=cfg.dtype),
                     nn.tanh,
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=cfg.dtype),
                     nn.tanh,
                     nn.Dense(1, dtype=jnp.float32),
                 ]
@@ -46,7 +45,7 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 1.0):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )

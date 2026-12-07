@@ -32,8 +32,7 @@ class Board(nn.Module):
         return nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden)
 
 
-def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
-    dtype = cfg.network.dtype
+def make(cfg, *, learning_rate: float = 0.005, max_gradient_norm: float = 1.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -41,10 +40,10 @@ def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Board(features=FEATURES, dtype=dtype),
+            observation_extractor=Board(features=FEATURES, dtype=cfg.dtype),
         ),
         torso=Tower(
-            Highway(SSM(MinGRUCell(features=FEATURES, dtype=dtype)), dtype=dtype),
+            Highway(SSM(MinGRUCell(features=FEATURES, dtype=cfg.dtype)), dtype=cfg.dtype),
             num_layers=2,
         ),
         head=ActorCritic(
@@ -60,7 +59,7 @@ def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.multi_transform(
                 {
                     "muon": optax.contrib.muon(
@@ -107,9 +106,6 @@ recipe(
                     "num_steps": 64,
                 },
             },
-            "network": {
-                "dtype": "bfloat16",
-            },
             "algorithm": {
                 "num_minibatches": 16,
                 "update_epochs": 2,
@@ -120,6 +116,7 @@ recipe(
                 "gamma": 0.99,
                 "gae_lambda": 0.9,
             },
+            "dtype": "bfloat16",
         },
     },
 )

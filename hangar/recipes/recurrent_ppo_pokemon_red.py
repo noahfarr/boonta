@@ -47,8 +47,7 @@ class Senses(nn.Module):
         return jnp.concatenate(senses, axis=-1)
 
 
-def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.01):
-    dtype = cfg.network.dtype
+def make(cfg, *, learning_rate: float = 5e-3, max_gradient_norm: float = 0.5, weight_decay: float = 0.01):
     env = environments.make(**cfg.environment)
     time_limit = env.time_limit()
     env = TimeLimit(env, time_limit)
@@ -58,12 +57,12 @@ def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Senses(features=cfg.cell.features, dtype=dtype)
+            observation_extractor=Senses(features=cfg.cell.features, dtype=cfg.dtype)
         ),
         torso=instantiate(cfg.stack),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=dtype)),
-            critic=nn.Dense(1, use_bias=False, dtype=dtype),
+            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=cfg.dtype)),
+            critic=nn.Dense(1, use_bias=False, dtype=cfg.dtype),
         ),
     )
 
@@ -74,7 +73,7 @@ def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.contrib.muon(
                 schedule,
                 weight_decay=weight_decay,
@@ -97,6 +96,10 @@ recipe(
     make,
     "recurrent_ppo",
     "peanut_gb/pokemon_red",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
     hyperparameters={
         "": {
             "podracer": {
@@ -126,9 +129,6 @@ recipe(
                 "features": 256,
                 "dtype": "bfloat16",
             },
-            "network": {
-                "dtype": "bfloat16",
-            },
             "algorithm": {
                 "num_minibatches": 16,
                 "update_epochs": 1,
@@ -140,6 +140,7 @@ recipe(
                 "gae_lambda": 0.95,
                 "normalize_advantage": False,
             },
+            "dtype": "bfloat16",
         },
     },
 )

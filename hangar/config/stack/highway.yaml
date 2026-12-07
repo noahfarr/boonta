@@ -7,5 +7,5 @@ stack:
   block:
     _target_: boonta.networks.Highway
     blocks: ${torso}
-    dtype: ${network.dtype}
+    dtype: ${dtype}
   num_layers: ${num_layers}

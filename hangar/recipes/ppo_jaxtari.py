@@ -14,13 +14,12 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
+def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
 
-    dtype = cfg.network.dtype
-    conv = partial(nn.Conv, padding="VALID", dtype=dtype)
+    conv = partial(nn.Conv, padding="VALID", dtype=cfg.dtype)
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -35,7 +34,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
                     conv(64, (3, 3), strides=(1, 1)),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(512, dtype=dtype),
+                    nn.Dense(512, dtype=cfg.dtype),
                     nn.relu,
                 ]
             ),
@@ -47,7 +46,7 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )
@@ -86,12 +85,10 @@ recipe(
                     "num_steps": 32,
                 },
             },
-            "network": {
-                "dtype": "bfloat16",
-            },
             "environment": {
                 "num_envs": 4096,
             },
+            "dtype": "bfloat16",
         },
     },
 )

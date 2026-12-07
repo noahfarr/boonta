@@ -66,20 +66,20 @@ def decayed_parameters(params):
     )
 
 
-def make(cfg, *, learning_rate: float = 6e-4, max_grad_norm: float = 1.0, weight_decay: float = 0.1):
+def make(cfg, *, learning_rate: float = 6e-4, max_gradient_norm: float = 1.0, weight_decay: float = 0.1, vocab_size: int = 50_257):
     dataset = datasets.make(**cfg.dataset)
     batch_positions = cfg.algorithm.batch_size * dataset.length
     schedule = optax.warmup_cosine_decay_schedule(
         0.0, learning_rate, warmup_steps=2000, decay_steps=cfg.num_steps // batch_positions, end_value=6e-5
     )
     network = make_network(
-        cfg.network.vocab_size, cfg.cell.features, instantiate(cfg.stack), cfg.network.dtype
+        vocab_size, cfg.cell.features, instantiate(cfg.stack), cfg.dtype
     )
     algorithm = RecurrentBC(
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adamw(
                 schedule,
                 b1=0.9,
@@ -106,6 +106,8 @@ recipe(
     "fineweb",
     podracer="quadinaros",
     groups={
+        "cell": "gpt2",
+        "stack": "default",
         "dataset": "fineweb",
     },
     hyperparameters={
@@ -113,10 +115,6 @@ recipe(
             "num_steps": 122_880_000,
             "num_epochs": 100,
             "score": "network/nll",
-            "network": {
-                "vocab_size": 50_257,
-                "dtype": "bfloat16",
-            },
             "algorithm": {
                 "batch_size": 6,
             },
@@ -128,6 +126,7 @@ recipe(
                     },
                 },
             },
+            "dtype": "bfloat16",
         },
     },
 )

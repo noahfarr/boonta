@@ -75,6 +75,10 @@ recipe(
     make,
     "recurrent_sac",
     "brax/mujoco",
+    groups={
+        "cell": "min_gru",
+        "stack": "default",
+    },
     hyperparameters={
         "": {
             "podracer": {

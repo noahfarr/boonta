@@ -41,17 +41,17 @@ def make(cfg):
 `make` takes the composed config first. Keyword arguments after it are the recipe's knobs:
 
 ```python
-def make(cfg, *, encoder: str = "conv", sticky_action_prob: float = 0.0, muon: bool = False):
+def make(cfg, *, learning_rate: float = 0.00025, max_gradient_norm: float = 0.5, sticky_action_probability: float = 0.0):
 ```
 
-hydra-zen turns the signature into the `recipe` node, so `recipe.encoder=linear` sets a knob, and `recipe.encodr=linear` or `recipe.sticky_action_prob=often` fail while Hydra composes. A setting that only one recipe reads belongs here, not under `network` or `environment`.
+hydra-zen turns the signature into the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
 
 ## Optimizers
 
-The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
+The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_gradient_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
 
 ```python
-def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
+def make(cfg, *, learning_rate: float = 0.005, max_gradient_norm: float = 1.5):
     ...
     gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.num_steps) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
@@ -67,7 +67,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 
 [`ppo_minatar.py`](ppo_minatar.py) is a whole recipe.
 
-1. Build the environment from its config, then wrap it in the auto-reset its config chooses, which also vectorizes it. `environment/auto_reset` defaults to `same_step`.
+1. Build the environment from its config, then wrap it in the auto-reset its config chooses, which also vectorizes it. Each JAX environment config picks its `environment/auto_reset`, `same_step` for most.
 
    ```python
    env = environments.make(**cfg.environment)
@@ -105,7 +105,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
        cfg=instantiate(cfg.algorithm),
        network=network,
        optimizer=optax.chain(
-           optax.clip_by_global_norm(max_grad_norm),
+           optax.clip_by_global_norm(max_gradient_norm),
            optax.adam(learning_rate),
        ),
    )
@@ -149,7 +149,7 @@ curricula={
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
-`groups` picks config groups for this recipe's runs only. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
+`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": None}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
 Run the recipe with
 

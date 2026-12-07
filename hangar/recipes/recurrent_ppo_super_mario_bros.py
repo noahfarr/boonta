@@ -43,8 +43,7 @@ class Memory(nn.Module):
         return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
 
 
-def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.0, reward_scale: float = 1000.0):
-    dtype = cfg.network.dtype
+def make(cfg, *, learning_rate: float = 1e-3, max_gradient_norm: float = 0.5, weight_decay: float = 0.0, reward_scale: float = 1000.0):
     env = environments.make(**cfg.environment)
     num_actions = env.action_space().num_actions
     env = instantiate(cfg.environment.auto_reset, env)
@@ -52,12 +51,12 @@ def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight
     senses = NatureCNN if cfg.environment.kwargs.pixels else Memory
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=senses(features=cfg.cell.features, dtype=dtype)
+            observation_extractor=senses(features=cfg.cell.features, dtype=cfg.dtype)
         ),
         torso=instantiate(cfg.stack),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=dtype)),
-            critic=nn.Dense(1, use_bias=False, dtype=dtype),
+            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=cfg.dtype)),
+            critic=nn.Dense(1, use_bias=False, dtype=cfg.dtype),
         ),
     )
 
@@ -68,7 +67,7 @@ def make(cfg, *, learning_rate: float = 1e-3, max_grad_norm: float = 0.5, weight
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.contrib.muon(
                 schedule,
                 weight_decay=weight_decay,
@@ -91,6 +90,10 @@ recipe(
     make,
     "recurrent_ppo",
     "pynes/super_mario_bros",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
     hyperparameters={
         "": {
             "podracer": {
@@ -120,9 +123,6 @@ recipe(
                 "features": 256,
                 "dtype": "bfloat16",
             },
-            "network": {
-                "dtype": "bfloat16",
-            },
             "algorithm": {
                 "num_minibatches": 8,
                 "update_epochs": 1,
@@ -134,6 +134,7 @@ recipe(
                 "gae_lambda": 0.95,
                 "normalize_advantage": True,
             },
+            "dtype": "bfloat16",
         },
     },
 )

@@ -193,9 +193,8 @@ def cardinality(static) -> tuple:
     return tuple([3] * static.num_motor_bindings + [2] * static.num_thruster_bindings)
 
 
-def make(cfg, *, learning_rate: float = 0.0003, max_grad_norm: float = 0.5, prior: bool = False):
+def make(cfg, *, learning_rate: float = 0.0003, max_gradient_norm: float = 0.5, prior: bool = False, actor_depth: int = 5, actor_width: int = 128, features: int = 128, num_heads: int = 8, num_layers: int = 2):
     static = statics(cfg)
-    dtype = cfg.network.dtype
 
     dataset = datasets.make(**cfg.dataset)
 
@@ -219,20 +218,20 @@ def make(cfg, *, learning_rate: float = 0.0003, max_grad_norm: float = 0.5, prio
 
     network = Network(
         feature_extractor=Entities(
-            features=cfg.network.features,
-            num_layers=cfg.network.num_layers,
-            num_heads=cfg.network.num_heads,
+            features=features,
+            num_layers=num_layers,
+            num_heads=num_heads,
             values=cardinality(static),
             prior=prior,
-            dtype=dtype,
+            dtype=cfg.dtype,
         ),
         torso=Threaded(instantiate(cfg.stack)),
         head=Categorical(
             Motors(
                 values=cardinality(static),
-                depth=cfg.network.actor_depth,
-                width=cfg.network.actor_width,
-                dtype=dtype,
+                depth=actor_depth,
+                width=actor_width,
+                dtype=cfg.dtype,
             )
         ),
     )
@@ -241,7 +240,7 @@ def make(cfg, *, learning_rate: float = 0.0003, max_grad_norm: float = 0.5, prio
         cfg=instantiate(cfg.algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(max_grad_norm),
+            optax.clip_by_global_norm(max_gradient_norm),
             optax.adam(learning_rate),
         ),
     )
@@ -265,6 +264,8 @@ recipe(
     "kinetix",
     podracer="quadinaros",
     groups={
+        "cell": "gru",
+        "stack": "default",
         "dataset": "kinetix/offline_m",
     },
     hyperparameters={
@@ -274,13 +275,6 @@ recipe(
             },
             "algorithm": {
                 "batch_size": "${dataset.kwargs.batch_size}",
-            },
-            "network": {
-                "features": 128,
-                "num_layers": 2,
-                "num_heads": 8,
-                "actor_depth": 5,
-                "actor_width": 128,
             },
             "podracer": {
                 "config": {
