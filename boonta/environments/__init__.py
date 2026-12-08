@@ -43,7 +43,7 @@ def register_targets(lib, targets):
             jax.ffi.register_ffi_target(target, capsule(handler()), platform=platform)
 
 
-from . import (ale, bluffjax, brax, connectx, craftax, dune_sea, gymnasium,
+from . import (ale, bluffjax, brax, connectx, craftax, crucibles, dune_sea, gymnasium,
                gymnax, isaaclab, isaaclab_arena, jaxmarl, jaxtari, jaxued, jumanji,
                kinetix, libero, mapox, mujoco_playground, oex, peanut_gb, pynes,
                wordle, xland_minigrid)
@@ -54,6 +54,7 @@ registry = {
     "brax": brax.make,
     "connectx": connectx.make,
     "craftax": craftax.make,
+    "crucibles": crucibles.make,
     "dune_sea": dune_sea.make,
     "gymnasium": gymnasium.make,
     "gymnax": gymnax.make,

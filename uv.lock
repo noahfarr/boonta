@@ -1385,6 +1385,9 @@ chat = [
 craftax = [
     { name = "craftax" },
 ]
+crucibles = [
+    { name = "crucibles" },
+]
 dune-sea = [
     { name = "raylib" },
 ]
@@ -1504,6 +1507,7 @@ requires-dist = [
     { name = "boonta", extras = ["huggingface"], marker = "extra == 'chat'" },
     { name = "brax", marker = "extra == 'brax'" },
     { name = "craftax", marker = "extra == 'craftax'", specifier = "<1.6" },
+    { name = "crucibles", marker = "extra == 'crucibles'", editable = "../crucibles" },
     { name = "distrax", specifier = ">=0.1.9" },
     { name = "flashbax", specifier = ">=0.1.3" },
     { name = "flax", specifier = ">=0.12.7" },
@@ -1558,7 +1562,7 @@ requires-dist = [
     { name = "wandb", marker = "extra == 'wandb'", specifier = ">=0.28.0" },
     { name = "xminigrid", marker = "extra == 'xland-minigrid'" },
 ]
-provides-extras = ["ale", "benchmark", "bluffjax", "brax", "chat", "craftax", "gymnax", "hangar", "huggingface", "isaaclab", "isaaclab-arena", "jaxmarl", "jaxtari", "jaxued", "jumanji", "kinetix", "libero", "mapox", "oex", "minari", "mujoco-playground", "pynes", "slurm", "trueskill", "wandb", "xland-minigrid", "dune-sea"]
+provides-extras = ["ale", "benchmark", "bluffjax", "brax", "chat", "craftax", "gymnax", "hangar", "huggingface", "isaaclab", "isaaclab-arena", "jaxmarl", "jaxtari", "jaxued", "jumanji", "kinetix", "libero", "mapox", "oex", "crucibles", "minari", "mujoco-playground", "pynes", "slurm", "trueskill", "wandb", "xland-minigrid", "dune-sea"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2951,6 +2955,27 @@ sdist = { url = "https://files.pythonhosted.org/packages/53/f1/367d9de11af4046c8
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4b/0c/b7ef5a2d5a0e32a46b003bd48e20720c7eaf443ca7a971ad9cd325747369/craftax-1.5.0-py3-none-any.whl", hash = "sha256:96826abc7d1fcf5ffbdd022100a6815b38c2b9bd22eaf43932a2252d2d7304d8", size = 410088, upload-time = "2025-07-07T02:39:56.313Z" },
 ]
+
+[[package]]
+name = "crucibles"
+version = "0.1.0"
+source = { editable = "../crucibles" }
+dependencies = [
+    { name = "jax", marker = "sys_platform == 'darwin' or sys_platform == 'linux' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "jax", marker = "sys_platform == 'darwin' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "jax", extra = ["cuda12"], marker = "sys_platform == 'linux' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jax", specifier = ">=0.5.0" },
+    { name = "numpy" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "cryptography"

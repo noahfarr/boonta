@@ -1,0 +1,9 @@
+namespace: crucibles
+suite: soup
+env_id: soup
+num_envs: 512
+kwargs:
+  num_agents: 8
+  territory: 24
+  generations: 1
+  minimap: 0
