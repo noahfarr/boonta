@@ -4,10 +4,10 @@ import jax
 
 from boonta.utils import Array, Key, Timestep
 
-from .auto_reset import AutoReset
+from .vectorize import Vectorize
 
 
-class SameStepAutoReset(AutoReset):
+class SameStepAutoReset(Vectorize):
 
     def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         def restart(key, state, action):

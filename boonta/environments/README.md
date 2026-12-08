@@ -25,7 +25,7 @@ A step returns a [`Timestep`](../utils/timestep.py) with `obs`, `action`, `rewar
 
 ## Auto-reset
 
-Podracers never call `init` in the middle of training, so a finished episode must restart by itself. boonta's convention is the same-step reset of [`SameStepAutoReset`](wrappers/same_step_auto_reset.py). On the last step of an episode, `reward`, `terminated` and `truncated` describe the end, while `obs` is already the first observation of the next episode. [`NextStepAutoReset`](wrappers/next_step_auto_reset.py) instead spends one extra empty step on the reset.
+Podracers never call `init` in the middle of training, so a finished episode must restart by itself. boonta's convention is the same-step reset of [`SameStepAutoReset`](wrappers/same_step_auto_reset.py). On the last step of an episode, `reward`, `terminated` and `truncated` describe the end, while `obs` is already the first observation of the next episode. [`OptimisticAutoReset`](wrappers/optimistic_auto_reset.py) keeps the convention but builds only one fresh start per `ratio` environments each step, which is cheaper when starting an episode is expensive.
 
 ## Free parameters
 
@@ -62,7 +62,7 @@ A stateless wrapper that forgets this raises as soon as anything reconfigures th
 
 [`Vectorize(env, num_envs)`](wrappers/vectorize.py) runs `num_envs` copies of a single environment with `jax.vmap`. A podracer always gets a batched environment. [`Batched`](wrappers/batched.py) is for an environment that already steps a whole batch itself, such as the Gymnasium adapter. It has the interface of `Vectorize` without the `vmap`.
 
-Every auto-reset subclasses [`AutoReset`](wrappers/auto_reset.py), which is a `Vectorize`, so one wrapper both restarts episodes and batches them. Recipes pick it from the `environment/auto_reset` config group (`same_step`, `next_step`, `optimistic`).
+Both auto-resets are a `Vectorize`, so one wrapper both restarts episodes and batches them. Recipes pick one from the `environment/auto_reset` config group (`same_step`, `optimistic`).
 
 A typical stack, from [`hangar/recipes/ppo_minatar.py`](../../hangar/recipes/ppo_minatar.py). The curriculum sits at one fixed point: after the auto-reset, before the statistics.
 
