@@ -12,11 +12,11 @@ import zoo
 from boonta.environments.gymnasium import Gymnasium, convert, make
 from boonta.environments import wrappers
 from boonta.environments.spaces import Space
-from boonta.environments.wrappers import (MCP, PBRS, AutoReset, Batched, ChunkAction, ClipAction,
+from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipAction,
                                           ClipReward, DomainRandomization,
                                           FlattenObservation, Group,
                                           LogInfo,
-                                          MaskObservation, NextStepAutoReset,
+                                          MaskObservation,
                                           NormalizeObservation, NormalizeReward,
                                           Opponent, OptimisticAutoReset,
                                           PadAction, PadObservation,
@@ -50,7 +50,6 @@ STACKS = [
     pytest.param(
         lambda: UED(SameStepAutoReset(Dial(), NUM_ENVS)), id="ued"
     ),
-    pytest.param(lambda: NextStepAutoReset(Dial(), NUM_ENVS), id="next_step_auto_reset"),
     pytest.param(lambda: OptimisticAutoReset(Dial(), NUM_ENVS, ratio=2), id="optimistic_auto_reset"),
     pytest.param(
         lambda: Group(SameStepAutoReset(Dial(), NUM_ENVS), num_steps=4),
@@ -129,7 +128,7 @@ def test_the_stacks_cover_every_wrapper():
             environment = environment._env
     exported = {getattr(wrappers, name) for name in wrappers.__all__}
     expected = {kind for kind in exported if isinstance(kind, type) and issubclass(kind, Wrapper)}
-    assert expected - covered == {Wrapper, AutoReset}
+    assert expected - covered == {Wrapper}
 
 
 @pytest.mark.parametrize("build", STACKS)
@@ -247,27 +246,6 @@ def test_same_step_auto_reset_reports_the_end_and_shows_the_next_start():
     assert bool(last.terminated[0]) and float(last.reward[0]) == 1.0
     assert int(state.clock[0]) == 0
     np.testing.assert_array_equal(last.obs, environment.observe(state))
-
-
-def test_next_step_auto_reset_spends_one_empty_step_on_the_reset():
-    environment = NextStepAutoReset(recall(), 1)
-    state, _ = environment.init(jax.random.key(0))
-    answer = state.env_state.cue
-    state, (*_, last, reset) = play(environment, state, [answer] * 4)
-
-    assert bool(last.terminated[0]) and float(last.reward[0]) == 1.0
-    assert not bool(reset.terminated[0]) and float(reset.reward[0]) == 0.0
-    assert int(state.env_state.clock[0]) == 0
-
-
-def test_next_step_auto_reset_restarts_a_team_once_every_agent_is_done():
-    environment = NextStepAutoReset(TimeLimit(Team(Dial(), 2), 2), 1)
-    state, _ = environment.init(jax.random.key(0))
-    state, (_, last, reset) = play(environment, state, [jnp.zeros((1, 2), jnp.int32)] * 3)
-
-    assert bool(last.truncated.all())
-    assert not bool(reset.done.any())
-    np.testing.assert_array_equal(state.env_state.env_state.clock, 0)
 
 
 def test_optimistic_auto_reset_restarts_every_finished_environment():
