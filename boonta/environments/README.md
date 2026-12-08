@@ -67,10 +67,10 @@ Both auto-resets are a `Vectorize`, so one wrapper both restarts episodes and ba
 A typical stack, from [`hangar/recipes/ppo_minatar.py`](../../hangar/recipes/ppo_minatar.py). The curriculum sits at one fixed point: after the auto-reset, before the statistics.
 
 ```python
-env = environments.make(**cfg.environment)
-env = instantiate(cfg.environment.auto_reset, env)
-algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+env = environments.make(**environment)
+env = instantiate(environment.auto_reset, env)
+agent, env, pit, lap = instantiate(curriculum)(agent, env)
+env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
 ```
 
 ## Add an environment

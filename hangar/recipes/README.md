@@ -33,33 +33,44 @@ The stored config sets `recipe._target_` to the module's `make`, plus every sett
 
 ```python
 def make(cfg):
-    return instantiate(cfg.podracer)(**components(cfg))
+    return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
 ```
 
-## Knobs
+## Inputs and knobs
 
-`make` takes the composed config first. Keyword arguments after it are the recipe's knobs:
+`make` takes only keyword arguments. One without a default is an input: the run's config key of the same name, such as `environment`, `algorithm`, `curriculum` or `num_steps`. One with a default is a knob:
 
 ```python
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sticky_action_probability: float = 0.0):
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    intrinsic_reward,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
 ```
 
-hydra-zen turns the signature into the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
+The `recipe` node wires each input to its key, as `environment: ${environment}`, and passes it unbuilt, so the recipe decides what to instantiate. Because `algorithm` is the input holding the algorithm's settings, a recipe names the algorithm it builds `agent`. An input must be a key the run's config has; a recipe that reads `dataset` lists that group in `groups`.
+
+hydra-zen turns the knobs into typed fields of the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
 
 ## Optimizers
 
 The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
 
 ```python
-def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
+def make(*, environment, algorithm, curriculum, podracer, num_steps, dtype, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
     ...
-    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.rollout_length) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 ```
 
 A recipe with one optimizer per network takes one rate per network, such as SAC's `actor_learning_rate`, `critic_learning_rate` and `alpha_learning_rate`. Sweeps and PBT tune these knobs, for example `recipe.learning_rate`, and per-environment values go under `"recipe"` in the hyperparameters. Trying another optimizer or schedule means editing the recipe.
 
-## What make(cfg) returns
+## What make returns
 
 A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, `pit` and `lap` are always there; `pit` and `lap` come from the curriculum. Any other key becomes a podracer argument, such as `dataset` for `quadinaros`. See [podracers](../../boonta/podracers/README.md).
 
@@ -70,9 +81,9 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 1. Build the environment from its config, then wrap it in the auto-reset its config chooses, which also vectorizes it. Each JAX environment config picks its `environment/auto_reset`, `same_step` for most.
 
    ```python
-   env = environments.make(**cfg.environment)
+   env = environments.make(**environment)
    num_actions = env.action_space().num_actions
-   env = instantiate(cfg.environment.auto_reset, env)
+   env = instantiate(environment.auto_reset, env)
    ```
 
 2. Build the network. The head is the policy, here a `Categorical` over the actions next to a value head.
@@ -98,11 +109,11 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    )
    ```
 
-3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
+3. Build the algorithm. `instantiate(algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
 
    ```python
-   algorithm = PPO(
-       cfg=instantiate(cfg.algorithm),
+   agent = PPO(
+       cfg=instantiate(algorithm),
        network=network,
        optimizer=optax.chain(
            optax.clip_by_global_norm(max_grad_norm),
@@ -114,9 +125,9 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 4. Apply the curriculum, then the wrappers that record or reshape what the agent experiences. The curriculum always gets a vectorized, auto-resetting environment and only wraps the outside, so the statistics see the levels it chose.
 
    ```python
-   algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-   env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-   return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+   agent, env, pit, lap = instantiate(curriculum)(agent, env)
+   env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+   return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
    ```
 
 
@@ -147,7 +158,7 @@ curricula={
 },
 ```
 
-so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated.
+so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(curriculum)(agent, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
 `groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": "none"}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
