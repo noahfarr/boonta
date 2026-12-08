@@ -9,7 +9,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import recipes  # noqa: F401 -- stores the recipe configs before Hydra composes
+from hangar import recipes
 
 
 @hydra.main(version_base=None, config_path=str(Path(__file__).parent / "config"), config_name="train")

@@ -13,7 +13,7 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from boonta.utils import load_checkpoint, resolve_checkpoint
-from hangar import recipes  # noqa: F401 -- stores the recipe configs the sweeps compose
+from hangar import recipes  # noqa: F401
 from hydra_plugins.hydra_pbt_sweeper._population import (choose, perturb,
                                                          sample, typed)
 

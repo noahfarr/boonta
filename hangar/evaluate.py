@@ -7,7 +7,7 @@ import numpy as np
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import recipes  # noqa: F401 -- stores the recipe configs before Hydra composes
+from hangar import recipes
 
 
 @hydra.main(
