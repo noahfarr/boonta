@@ -11,10 +11,19 @@ from boonta.networks.layers import Identity, Parameter
 from . import recipe
 
 
-def make(cfg, *, actor_learning_rate: float = 0.0006, critic_learning_rate: float = 0.0006, alpha_learning_rate: float = 0.0006):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    buffer,
+    actor_learning_rate: float = 0.0006,
+    critic_learning_rate: float = 0.0006,
+    alpha_learning_rate: float = 0.0006,
+):
+    env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -53,20 +62,20 @@ def make(cfg, *, actor_learning_rate: float = 0.0006, critic_learning_rate: floa
         ),
     )
 
-    algorithm = SAC(
-        cfg=instantiate(cfg.algorithm, target_entropy=-float(action_dim)),
+    agent = SAC(
+        cfg=instantiate(algorithm, target_entropy=-float(action_dim)),
         actor=actor,
         critic=critic,
         alpha=Parameter(),
-        buffer=instantiate(cfg.buffer),
+        buffer=instantiate(buffer),
         actor_optimizer=optax.adam(actor_learning_rate),
         critic_optimizer=optax.adam(critic_learning_rate),
         alpha_optimizer=optax.adam(alpha_learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

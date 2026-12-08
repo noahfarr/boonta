@@ -54,14 +54,21 @@ class Masked(nn.Module):
         return jnp.where(x["mask"], logits, MASKED_LOGIT)
 
 
-def make(cfg, *, learning_rate: float = 3e-4, max_grad_norm: float = 0.5):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    learning_rate: float = 3e-4,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
 
     num_actions = env.action_space().num_actions
     sizes = tuple(int(size) for size in env.observation_space()["view"].high + 1)
     time_limit = env.time_limit()
 
-    env = Vectorize(env, num_envs=cfg.environment.num_envs)
+    env = Vectorize(env, num_envs=environment.num_envs)
     env = Group(env, num_steps=time_limit)
 
     network = Network(
@@ -72,8 +79,8 @@ def make(cfg, *, learning_rate: float = 3e-4, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -81,9 +88,9 @@ def make(cfg, *, learning_rate: float = 3e-4, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordMultiAgentEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordMultiAgentEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

@@ -32,18 +32,28 @@ class Board(nn.Module):
         return nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden)
 
 
-def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    podracer,
+    num_steps,
+    dtype,
+    learning_rate: float = 0.005,
+    max_grad_norm: float = 1.5,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
     env = Stagger(env, spread=120)
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Board(features=FEATURES, dtype=cfg.dtype),
+            observation_extractor=Board(features=FEATURES, dtype=dtype),
         ),
         torso=Tower(
-            Highway(SSM(MinGRUCell(features=FEATURES, dtype=cfg.dtype)), dtype=cfg.dtype),
+            Highway(SSM(MinGRUCell(features=FEATURES, dtype=dtype)), dtype=dtype),
             num_layers=2,
         ),
         head=ActorCritic(
@@ -52,11 +62,11 @@ def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
         ),
     )
 
-    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.rollout_length) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -75,9 +85,9 @@ def make(cfg, *, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

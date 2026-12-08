@@ -66,17 +66,31 @@ def decayed_parameters(params):
     )
 
 
-def make(cfg, *, learning_rate: float = 6e-4, max_grad_norm: float = 1.0, weight_decay: float = 0.1, vocab_size: int = 50_257):
-    dataset = datasets.make(**cfg.dataset)
-    batch_positions = cfg.algorithm.batch_size * dataset.length
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    cell,
+    stack,
+    num_steps,
+    dtype,
+    learning_rate: float = 6e-4,
+    max_grad_norm: float = 1.0,
+    weight_decay: float = 0.1,
+    vocab_size: int = 50_257,
+):
+    offline_dataset = datasets.make(**dataset)
+    batch_positions = algorithm.batch_size * offline_dataset.length
     schedule = optax.warmup_cosine_decay_schedule(
-        0.0, learning_rate, warmup_steps=2000, decay_steps=cfg.num_steps // batch_positions, end_value=6e-5
+        0.0, learning_rate, warmup_steps=2000, decay_steps=num_steps // batch_positions, end_value=6e-5
     )
     network = make_network(
-        vocab_size, cfg.cell.features, instantiate(cfg.stack), cfg.dtype
+        vocab_size, cell.features, instantiate(stack), dtype
     )
-    algorithm = RecurrentBC(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentBC(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -89,12 +103,12 @@ def make(cfg, *, learning_rate: float = 6e-4, max_grad_norm: float = 1.0, weight
             ),
         ),
     )
-    environment = TokenInitialization(cfg.environment.num_envs, END_OF_TEXT_ID)
-    algorithm, environment, pit, lap = instantiate(cfg.curriculum)(algorithm, environment)
+    env = TokenInitialization(environment.num_envs, END_OF_TEXT_ID)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     return {
-        "algorithm": algorithm,
-        "environment": environment,
-        "dataset": dataset,
+        "algorithm": agent,
+        "environment": env,
+        "dataset": offline_dataset,
         "pit": pit,
         "lap": lap,
     }

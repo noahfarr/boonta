@@ -13,10 +13,19 @@ from boonta.networks.layers import Identity, Parameter
 from . import recipe
 
 
-def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: float = 0.0003, alpha_learning_rate: float = 0.0003, lagrangian_learning_rate: float = 0.0003):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    actor_learning_rate: float = 0.0003,
+    critic_learning_rate: float = 0.0003,
+    alpha_learning_rate: float = 0.0003,
+    lagrangian_learning_rate: float = 0.0003,
+):
+    env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -56,13 +65,13 @@ def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: floa
                 nn.Dense(512),
                 nn.RMSNorm(),
                 nn.swish,
-                nn.Dense(cfg.algorithm.num_bins),
+                nn.Dense(algorithm.num_bins),
             ]
         ),
     )
 
-    algorithm = REPPO(
-        cfg=instantiate(cfg.algorithm, action_dim=action_dim),
+    agent = REPPO(
+        cfg=instantiate(algorithm, action_dim=action_dim),
         actor=actor,
         critic=critic,
         alpha=Parameter(),
@@ -73,11 +82,11 @@ def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: floa
         lagrangian_optimizer=optax.adam(lagrangian_learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = NormalizeObservation(env)
-    env = NormalizeReward(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    env = NormalizeReward(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

@@ -11,24 +11,32 @@ from boonta.networks import ActorCritic, Categorical, Network
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     network = Network(
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
-                    [nn.Dense(64, dtype=cfg.dtype), nn.tanh, nn.Dense(64, dtype=cfg.dtype), nn.tanh, nn.Dense(num_actions, dtype=jnp.float32)]
+                    [nn.Dense(64, dtype=dtype), nn.tanh, nn.Dense(64, dtype=dtype), nn.tanh, nn.Dense(num_actions, dtype=jnp.float32)]
                 )
             ),
-            critic=nn.Sequential([nn.Dense(64, dtype=cfg.dtype), nn.tanh, nn.Dense(64, dtype=cfg.dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32)]),
+            critic=nn.Sequential([nn.Dense(64, dtype=dtype), nn.tanh, nn.Dense(64, dtype=dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32)]),
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -36,9 +44,9 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

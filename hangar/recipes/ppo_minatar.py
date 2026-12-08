@@ -33,10 +33,19 @@ def curiosity_network(head):
     )
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    intrinsic_reward,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -47,15 +56,15 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
-                    [nn.Dense(64, dtype=cfg.dtype), nn.relu, nn.Dense(64, dtype=cfg.dtype), nn.relu, nn.Dense(num_actions, dtype=jnp.float32)]
+                    [nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(num_actions, dtype=jnp.float32)]
                 )
             ),
-            critic=nn.Sequential([nn.Dense(64, dtype=cfg.dtype), nn.relu, nn.Dense(64, dtype=cfg.dtype), nn.relu, nn.Dense(1, dtype=jnp.float32)]),
+            critic=nn.Sequential([nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(1, dtype=jnp.float32)]),
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -63,11 +72,11 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         ),
     )
 
-    if cfg.intrinsic_reward:
-        intrinsic_reward = instantiate(cfg.intrinsic_reward)
+    if intrinsic_reward:
+        intrinsic_reward = instantiate(intrinsic_reward)
         if intrinsic_reward.func is RND:
-            algorithm = intrinsic_reward(
-                algorithm=algorithm,
+            agent = intrinsic_reward(
+                algorithm=agent,
                 random_network=curiosity_network(nn.Dense(64)),
                 predictor_network=curiosity_network(
                     nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
@@ -80,9 +89,9 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
                 f"the PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}"
             )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

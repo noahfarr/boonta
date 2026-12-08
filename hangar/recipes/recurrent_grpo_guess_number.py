@@ -56,8 +56,19 @@ class TokenFeatureExtractor(nn.Module):
         return Chunk(self.embed(tokens), valid)
 
 
-def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 0.5, param_dtype: str = "bfloat16", repo_id: str = "Qwen/Qwen3-0.6B"):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    podracer,
+    dtype,
+    learning_rate: float = 5e-5,
+    max_grad_norm: float = 0.5,
+    param_dtype: str = "bfloat16",
+    repo_id: str = "Qwen/Qwen3-0.6B",
+):
+    env = environments.make(**environment)
     num_guesses = env.time_limit()
 
     config = load_config(repo_id)
@@ -115,14 +126,14 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 0.5, param_
         prompt=prompt,
     )
     game_length = len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
     env = Group(
         env,
-        num_steps=cfg.podracer.config.rollout_length,
-        group_size=cfg.algorithm.group_size,
+        num_steps=podracer.config.rollout_length,
+        group_size=algorithm.group_size,
     )
 
-    dtype = jnp.dtype(cfg.dtype)
+    dtype = jnp.dtype(dtype)
     param_dtype = jnp.dtype(param_dtype)
     qwen3 = Qwen3(
         features=config["hidden_size"],
@@ -164,8 +175,8 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 0.5, param_
         head=Categorical(Unembed(embed=embed)),
     )
 
-    algorithm = RecurrentGRPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentGRPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),
@@ -174,9 +185,9 @@ def make(cfg, *, learning_rate: float = 5e-5, max_grad_norm: float = 0.5, param_
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

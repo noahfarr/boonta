@@ -30,23 +30,31 @@ def tower(outputs, dtype):
     )
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
     import ale_py
     import gymnasium
 
     gymnasium.register_envs(ale_py)
-    env = environments.make(**cfg.environment)
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
 
     network = Network(
         head=ActorCritic(
-            actor=Categorical(tower(num_actions, cfg.dtype)),
-            critic=tower(1, cfg.dtype),
+            actor=Categorical(tower(num_actions, dtype)),
+            critic=tower(1, dtype),
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -54,9 +62,9 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

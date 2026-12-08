@@ -12,25 +12,36 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sticky_action_probability: float = 0.0):
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    cell,
+    stack,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+    sticky_action_probability: float = 0.0,
+):
 
-    env = environments.make(**cfg.environment)
+    env = environments.make(**environment)
     env = StickyAction(env, probability=sticky_action_probability)
     num_actions = env.action_space().num_actions
-    hidden_dim = cfg.cell.features
-    env = instantiate(cfg.environment.auto_reset, env)
+    hidden_dim = cell.features
+    env = instantiate(environment.auto_reset, env)
 
-    torso = instantiate(cfg.stack)
+    torso = instantiate(stack)
 
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
                     lambda obs: obs.astype(jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID", dtype=cfg.dtype),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(hidden_dim, dtype=cfg.dtype),
+                    nn.Dense(hidden_dim, dtype=dtype),
                     nn.relu,
                 ]
             ),
@@ -42,8 +53,8 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sti
         ),
     )
 
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -51,9 +62,9 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5, sti
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

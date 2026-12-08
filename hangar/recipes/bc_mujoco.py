@@ -11,11 +11,11 @@ from boonta.networks import FeatureExtractor, Gaussian, Network
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.0003):
-    env = ClipAction(environments.make(**cfg.environment))
+def make(*, environment, algorithm, curriculum, dataset, learning_rate: float = 0.0003):
+    env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
-    if cfg.environment.auto_reset is not None:
-        env = instantiate(cfg.environment.auto_reset, env)
+    if environment.auto_reset is not None:
+        env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -31,18 +31,18 @@ def make(cfg, *, learning_rate: float = 0.0003):
         head=Gaussian(nn.Dense(2 * action_dim)),
     )
 
-    algorithm = BC(
-        cfg=instantiate(cfg.algorithm),
+    agent = BC(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.adam(learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env)
     return {
-        "algorithm": algorithm,
+        "algorithm": agent,
         "environment": env,
-        "dataset": datasets.make(**cfg.dataset),
+        "dataset": datasets.make(**dataset),
         "pit": pit,
         "lap": lap,
     }

@@ -100,7 +100,7 @@ class TrackedLap(Lap):
 
 def benchmark(overrides, num_updates, seed):
     cfg = compose(overrides)
-    components = recipes.components(cfg)
+    components = instantiate(cfg.recipe)
     components["algorithm"] = TrackedAlgorithm(components["algorithm"])
     if components.get("environment") is not None:
         components["environment"] = TrackedEnvironment(components["environment"])

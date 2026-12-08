@@ -3,6 +3,8 @@ import importlib
 import importlib.util
 import os
 import pkgutil
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +13,7 @@ import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
-from hydra.errors import ConfigCompositionException, MissingConfigException
+from hydra.errors import ConfigCompositionException, InstantiationException, MissingConfigException
 from hydra.utils import instantiate
 
 from boonta.algorithms.wrappers import RND
@@ -363,8 +365,8 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
         raise LookupError(repo_id)
 
     monkeypatch.setattr(recipe, "load_config", refuse)
-    with pytest.raises(LookupError):
-        recipes.components(cfg)
+    with pytest.raises(InstantiationException, match="someone/else"):
+        instantiate(cfg.recipe)
     assert loaded == ["someone/else"]
 
 
@@ -492,3 +494,11 @@ def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
 
     state, _ = podracer.evaluate(state, jax.random.key(2), 4)
     podracer.close(state)
+
+
+def test_importing_every_recipe_leaves_jax_uninitialised():
+    command = (
+        "import jax._src.xla_bridge as xla_bridge; from hangar import recipes; "
+        "assert not xla_bridge.backends_are_initialized()"
+    )
+    subprocess.run([sys.executable, "-c", command], check=True, cwd=ROOT)

@@ -12,11 +12,18 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     num_agents, *_ = env.action_space().shape
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -60,8 +67,8 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=ActorCritic(actor=Categorical(actor), critic=critic),
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -69,9 +76,9 @@ def make(cfg, *, learning_rate: float = 0.00025, max_grad_norm: float = 0.5):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordMultiAgentEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordMultiAgentEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

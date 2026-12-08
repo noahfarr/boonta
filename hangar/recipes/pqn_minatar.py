@@ -12,15 +12,26 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0, exploration_start: float = 1.0, exploration_end: float = 0.01, exploration_fraction: float = 0.2):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    num_steps,
+    learning_rate: float = 0.0005,
+    max_grad_norm: float = 10.0,
+    exploration_start: float = 1.0,
+    exploration_end: float = 0.01,
+    exploration_fraction: float = 0.2,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = optax.linear_schedule(
         exploration_start,
         exploration_end,
-        int(cfg.num_steps * exploration_fraction),
+        int(num_steps * exploration_fraction),
     )
 
     network = Network(
@@ -41,8 +52,8 @@ def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0, exp
         head=EpsilonGreedy(nn.Dense(num_actions)),
     )
 
-    algorithm = PQN(
-        cfg=instantiate(cfg.algorithm),
+    agent = PQN(
+        cfg=instantiate(algorithm),
         network=network,
         exploration_schedule=epsilon_schedule,
         optimizer=optax.chain(
@@ -51,9 +62,9 @@ def make(cfg, *, learning_rate: float = 0.0005, max_grad_norm: float = 10.0, exp
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

@@ -19,11 +19,18 @@ from boonta.podracers import anakin
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.01, hidden_sizes: tuple[int, ...] = (64, 64)):
-    if get_method(cfg.podracer._target_) is not anakin.make:
+def make(
+    *,
+    environment,
+    algorithm,
+    podracer,
+    learning_rate: float = 0.01,
+    hidden_sizes: tuple[int, ...] = (64, 64),
+):
+    if get_method(podracer._target_) is not anakin.make:
         raise ValueError("EGGROLL requires the anakin podracer")
 
-    env = environments.make(**cfg.environment)
+    env = environments.make(**environment)
     action_space = env.action_space()
     widths = tuple(hidden_sizes)
     if jnp.issubdtype(action_space.dtype, jnp.integer):
@@ -35,17 +42,17 @@ def make(cfg, *, learning_rate: float = 0.01, hidden_sizes: tuple[int, ...] = (6
         )
         env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 
-    algorithm = EGGROLL(
-        cfg=instantiate(cfg.algorithm),
+    agent = EGGROLL(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.adam(learning_rate),
     )
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
     if not isinstance(env, SameStepAutoReset):
         raise ValueError("EGGROLL requires same-step auto-reset")
-    env = Group(env, num_steps=cfg.podracer.config.rollout_length)
+    env = Group(env, num_steps=podracer.config.rollout_length)
     env = RecordEpisodeStatistics(env, gamma=1.0)
-    return {"algorithm": algorithm, "environment": env}
+    return {"algorithm": agent, "environment": env}
 
 
 recipe(

@@ -13,11 +13,21 @@ from boonta.networks.layers import Identity
 from . import recipe
 
 
-def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: float = 0.0003, value_learning_rate: float = 0.0003):
-    env = ClipAction(environments.make(**cfg.environment))
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    num_steps,
+    actor_learning_rate: float = 0.0003,
+    critic_learning_rate: float = 0.0003,
+    value_learning_rate: float = 0.0003,
+):
+    env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
-    if cfg.environment.auto_reset is not None:
-        env = instantiate(cfg.environment.auto_reset, env)
+    if environment.auto_reset is not None:
+        env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -79,26 +89,26 @@ def make(cfg, *, actor_learning_rate: float = 0.0003, critic_learning_rate: floa
         head=nn.Dense(1),
     )
 
-    algorithm = IQL(
-        cfg=instantiate(cfg.algorithm),
+    agent = IQL(
+        cfg=instantiate(algorithm),
         actor=actor,
         critic=critic,
         value=value,
         actor_optimizer=optax.adam(
             optax.cosine_decay_schedule(
-                actor_learning_rate, cfg.num_steps // cfg.algorithm.batch_size
+                actor_learning_rate, num_steps // algorithm.batch_size
             )
         ),
         critic_optimizer=optax.adam(critic_learning_rate),
         value_optimizer=optax.adam(value_learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     return {
-        "algorithm": algorithm,
+        "algorithm": agent,
         "environment": env,
-        "dataset": datasets.make(**cfg.dataset),
+        "dataset": datasets.make(**dataset),
         "pit": pit,
         "lap": lap,
     }

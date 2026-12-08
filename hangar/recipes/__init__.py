@@ -1,58 +1,14 @@
-"""Recipes, and the `recipe` configs that pick one for a run.
-
-A recipe module defines `make(cfg, **knobs)` and calls `recipe(...)` to say which
-algorithm and environments it serves and their hyperparameters. Each call stores
-one config per environment and curriculum under
-`recipe/<algorithm>/<environment>/<curriculum>`, which `train.yaml` selects with
-`recipe: ${algorithm}/${environment}/${curriculum}`. A combination no recipe
-serves has no such config, so Hydra rejects it while composing.
-"""
-
 import importlib
+import inspect
 import pkgutil
 from pathlib import Path
 
-from hydra.utils import get_method, instantiate
+from hydra.utils import instantiate
 from hydra_zen import builds, store
 
 from .. import resolvers  # noqa: F401 -- registers OmegaConf resolvers on import
 
 ENVIRONMENTS = Path(__file__).parents[1] / "config" / "environment"
-
-
-def environments(prefix: str) -> list[str]:
-    """The environment options at `prefix`, a config or a directory of them."""
-    found = [prefix] if (ENVIRONMENTS / f"{prefix}.yaml").exists() else []
-    folder = ENVIRONMENTS / prefix
-    if folder.is_dir():
-        found += sorted(
-            str(path.relative_to(ENVIRONMENTS).with_suffix(""))
-            for path in folder.rglob("*.yaml")
-        )
-    assert found, f"there is no environment config at {prefix}"
-    return found
-
-
-def merge(base: dict, update: dict) -> dict:
-    merged = dict(base)
-    for key, value in update.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            value = merge(merged[key], value)
-        merged[key] = value
-    return merged
-
-
-def covers(key: str, path: str) -> bool:
-    return key == "" or path == key or path.startswith(f"{key}/")
-
-
-def covering(entries: dict, path: str) -> dict:
-    """Every entry of `entries` that covers `path`, merged from the broadest down."""
-    values = {}
-    for key in sorted(entries, key=lambda key: len(key.split("/")) if key else 0):
-        if covers(key, path):
-            values = merge(values, entries[key])
-    return values
 
 
 def recipe(
@@ -66,19 +22,41 @@ def recipe(
     groups: dict | None = None,
     search_space: str | None = None,
 ):
-    """Serve `algorithm` on every environment under `environment` with `make`.
+    def environments(prefix):
+        found = [prefix] if (ENVIRONMENTS / f"{prefix}.yaml").exists() else []
+        folder = ENVIRONMENTS / prefix
+        if folder.is_dir():
+            found += sorted(
+                str(path.relative_to(ENVIRONMENTS).with_suffix(""))
+                for path in folder.rglob("*.yaml")
+            )
+        assert found, f"there is no environment config at {prefix}"
+        return found
 
-    `hyperparameters` maps an environment path to the settings it needs, applied from the
-    broadest path down, so `"gymnax/minatar"` covers every MinAtar game and
-    `"gymnax/minatar/asterix"` adds to it. `""` covers every environment.
-    Settings under `recipe` set the knobs of `make`. `curricula` maps a curriculum
-    other than `default` to hyperparameters of its own, applied on top, and the
-    curriculum is offered only where they cover the environment. `groups` picks
-    config groups for these runs only, such as `{"dataset": "fineweb"}` or
-    `{"intrinsic_reward": "none"}`. `podracer` is the podracer these runs use unless
-    the command line picks another, such as `"quadinaros"` for offline recipes.
-    """
+    def merge(base, update):
+        merged = dict(base)
+        for key, value in update.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                value = merge(merged[key], value)
+            merged[key] = value
+        return merged
+
+    def covers(key, path):
+        return key == "" or path == key or path.startswith(f"{key}/")
+
+    def covering(entries, path):
+        values = {}
+        for key in sorted(entries, key=lambda key: len(key.split("/")) if key else 0):
+            if covers(key, path):
+                values = merge(values, entries[key])
+        return values
+
     prefixes = [environment] if isinstance(environment, str) else environment
+    inputs = {
+        name: f"${{{name}}}"
+        for name, parameter in inspect.signature(make).parameters.items()
+        if parameter.default is inspect.Parameter.empty
+    }
     curricula = {"default": {}, **(curricula or {})}
     defaults = [{"/podracer": podracer}]
     defaults += [{f"/{group}": option} for group, option in (groups or {}).items()]
@@ -95,7 +73,11 @@ def recipe(
                 node = {
                     "defaults": [*defaults, "_self_"],
                     "recipe": builds(
-                        make, populate_full_signature=True, zen_exclude=("cfg",), **knobs
+                        make,
+                        populate_full_signature=True,
+                        hydra_recursive=False,
+                        **inputs,
+                        **knobs,
                     ),
                     **values,
                 }
@@ -107,16 +89,8 @@ def recipe(
                 )
 
 
-def components(cfg) -> dict:
-    """What the recipe `cfg.recipe` names builds: the podracer's arguments."""
-    make = get_method(cfg.recipe._target_)
-    knobs = {name: cfg.recipe[name] for name in cfg.recipe if name != "_target_"}
-    return make(cfg, **knobs)
-
-
 def make(cfg):
-    """Build the podracer that `cfg.recipe` names."""
-    return instantiate(cfg.podracer)(**components(cfg))
+    return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
 
 
 for module in pkgutil.iter_modules(__path__):

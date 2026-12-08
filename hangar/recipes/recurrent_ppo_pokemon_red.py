@@ -47,30 +47,43 @@ class Senses(nn.Module):
         return jnp.concatenate(senses, axis=-1)
 
 
-def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight_decay: float = 0.01):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    cell,
+    stack,
+    podracer,
+    num_steps,
+    dtype,
+    learning_rate: float = 5e-3,
+    max_grad_norm: float = 0.5,
+    weight_decay: float = 0.01,
+):
+    env = environments.make(**environment)
     time_limit = env.time_limit()
     env = TimeLimit(env, time_limit)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
     env = Stagger(env, spread=time_limit)
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Senses(features=cfg.cell.features, dtype=cfg.dtype)
+            observation_extractor=Senses(features=cell.features, dtype=dtype)
         ),
-        torso=instantiate(cfg.stack),
+        torso=instantiate(stack),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=cfg.dtype)),
-            critic=nn.Dense(1, use_bias=False, dtype=cfg.dtype),
+            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=dtype)),
+            critic=nn.Dense(1, use_bias=False, dtype=dtype),
         ),
     )
 
-    gradient_steps = cfg.num_steps // (cfg.environment.num_envs * cfg.podracer.config.rollout_length) * cfg.algorithm.update_epochs * cfg.algorithm.num_minibatches
+    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -85,11 +98,11 @@ def make(cfg, *, learning_rate: float = 5e-3, max_grad_norm: float = 0.5, weight
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = LogInfo(env, keys=pokemon_red.KEYS)
     env = pokemon_red.LogFlags(env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(

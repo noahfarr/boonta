@@ -12,8 +12,15 @@ from boonta.networks.layers import Identity
 from . import recipe
 
 
-def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    learning_rate: float = 0.001,
+    max_grad_norm: float = 1.0,
+):
+    env = environments.make(**environment)
 
     action_dim, *_ = env.action_space().shape
 
@@ -47,8 +54,8 @@ def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -56,11 +63,11 @@ def make(cfg, *, learning_rate: float = 0.001, max_grad_norm: float = 1.0):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = ClipAction(env)
     env = NormalizeObservation(env)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 
 recipe(
