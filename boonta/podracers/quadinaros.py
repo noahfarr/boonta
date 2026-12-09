@@ -122,9 +122,9 @@ class Quadinaros:
         )
         return self.fit(state.replace(dataset_state=dataset_state), key, num_updates)
 
-    def evaluate(self, state: QuadinarosState, key: Key, length: int) -> PyTree:
+    def evaluate(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-        rollout_keys = jax.random.split(rollout_key, length)
+        rollout_keys = jax.random.split(rollout_key, num_steps)
         environment_state, timestep = self.environment.init(reset_key)
         _, carry = self.algorithm.init(reset_key, timestep)
         state = self.pit(

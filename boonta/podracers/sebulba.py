@@ -300,14 +300,14 @@ class Sebulba:
             concatenate(logs),
         )
 
-    def evaluate(self, state: SebulbaState, key: Key, length: int) -> PyTree:
+    def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
         device, *_ = self.config.actor.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(state.algorithm_state, state.pit_state)
         rollout_state, key = jax.device_put((rollout_state, key), device)
-        return self.assess(rollout_state, key, length)
+        return self.assess(rollout_state, key, num_steps)
 
-    def assess(self, state: RolloutState, key: Key, length: int) -> PyTree:
+    def assess(self, state: RolloutState, key: Key, num_steps: int) -> PyTree:
         env_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
         environment_state, timestep = self.environment.init(env_key)
         _, carry = self.algorithm.init(env_key, timestep)
@@ -322,7 +322,7 @@ class Sebulba:
                 ),
             ),
         )
-        rollout_keys = jax.random.split(rollout_key, length)
+        rollout_keys = jax.random.split(rollout_key, num_steps)
         state, _ = jax.lax.scan(
             partial(self.rollout, temperature=0.0), state, rollout_keys
         )

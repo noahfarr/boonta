@@ -6,7 +6,7 @@ A podracer is the training loop. It owns the devices and the sharding, calls the
 | --- | --- |
 | `init(key)` | builds the environment and algorithm states |
 | `train(state, key, num_updates)` | runs exactly `num_updates` updates |
-| `evaluate(state, key, length)` | restarts the environment and plays `length` greedy steps |
+| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps |
 | `close(state)` | frees the environment |
 | `batch_size` | the steps one update consumes |
 

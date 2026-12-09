@@ -120,9 +120,9 @@ class Anakin:
         state, _ = jax.lax.scan(step, state, keys)
         return state
 
-    def evaluate(self, state: AnakinState, key: Key, length: int) -> PyTree:
+    def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
         reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-        rollout_keys = jax.random.split(rollout_key, length)
+        rollout_keys = jax.random.split(rollout_key, num_steps)
         environment_state, timestep = self.environment.init(reset_key)
         _, carry = self.algorithm.init(reset_key, timestep)
         state = self.pit(
