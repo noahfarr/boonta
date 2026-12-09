@@ -237,9 +237,15 @@ def test_environments_and_carries_shard_and_parameters_replicate(
         state, _ = podracer.train(state, jax.random.key(1), 2)
 
 
+class Twin(Probe):
+    def init(self, key, timestep):
+        state, carry = super().init(key, timestep)
+        return state.replace(step=state.version), carry
+
+
 @pytest.mark.parametrize("build", [on_anakin, on_quadinaros])
 def test_init_never_hands_train_one_buffer_twice(build):
-    podracer = build()
+    podracer = build(Twin())
     state = podracer.init(jax.random.key(0))
     pointers = [
         shard.data.unsafe_buffer_pointer()
