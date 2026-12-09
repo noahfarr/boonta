@@ -1,0 +1,22 @@
+# @package _global_
+
+algorithm:
+  num_minibatches: 4
+  update_epochs: 5
+  clip_coefficient: 0.2
+  clip_value_loss: true
+  entropy_coefficient: 0.005
+  value_coefficient: 1.0
+  gamma: 0.99
+  gae_lambda: 0.95
+  normalize_advantage: True
+
+podracer:
+  config:
+    num_steps: 24
+
+optimizer:
+  lr: 3.0e-4
+  max_grad_norm: 1.0
+
+num_steps: 20_000_000

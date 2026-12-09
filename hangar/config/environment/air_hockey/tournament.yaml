@@ -1,0 +1,8 @@
+namespace: air_hockey
+suite: air_hockey
+env_id: tournament
+num_envs: 8192
+kwargs:
+  num_envs: ${environment.num_envs}
+  device: cuda:0
+  horizon: 1500
