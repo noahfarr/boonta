@@ -5,6 +5,7 @@ from pathlib import Path
 
 from hydra.utils import instantiate
 from hydra_zen import builds, store
+from omegaconf import OmegaConf
 
 from .. import resolvers  # noqa: F401 -- registers OmegaConf resolvers on import
 
@@ -33,23 +34,12 @@ def recipe(
         assert found, f"there is no environment config at {prefix}"
         return found
 
-    def merge(base, update):
-        merged = dict(base)
-        for key, value in update.items():
-            if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                value = merge(merged[key], value)
-            merged[key] = value
-        return merged
-
-    def covers(key, path):
-        return key == "" or path == key or path.startswith(f"{key}/")
-
     def covering(entries, path):
-        values = {}
-        for key in sorted(entries, key=lambda key: len(key.split("/")) if key else 0):
-            if covers(key, path):
-                values = merge(values, entries[key])
-        return values
+        return [
+            entries[key]
+            for key in sorted(entries, key=len)
+            if key == "" or f"{path}/".startswith(f"{key}/")
+        ]
 
     prefixes = [environment] if isinstance(environment, str) else environment
     inputs = {
@@ -66,9 +56,11 @@ def recipe(
     for prefix in prefixes:
         for path in environments(prefix):
             for curriculum, extra in curricula.items():
-                if curriculum != "default" and not any(covers(key, path) for key in extra):
+                if curriculum != "default" and not covering(extra, path):
                     continue
-                values = merge(covering(hyperparameters or {}, path), covering(extra, path))
+                values = OmegaConf.to_container(
+                    OmegaConf.merge({}, *covering(hyperparameters or {}, path), *covering(extra, path))
+                )
                 knobs = values.pop("recipe", {})
                 node = {
                     "defaults": [*defaults, "_self_"],
