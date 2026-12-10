@@ -22,3 +22,11 @@ WARNING Thu Dec 10 11:43:09 2026: Attach conflict when attaching 'AirHockeyDoubl
 timestep: parent has 0.002 (default), child has 0.001, keeping parent value
 cone: parent has 0 (default), child has 1, keeping parent value
 
+WARNING Thu Dec 10 11:45:11 2026: Attach conflict when attaching 'AirHockeyDouble', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.001, keeping parent value
+cone: parent has 0 (default), child has 1, keeping parent value
+
+WARNING Thu Dec 10 11:54:53 2026: Attach conflict when attaching 'AirHockeyDouble', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.001, keeping parent value
+cone: parent has 0 (default), child has 1, keeping parent value
+

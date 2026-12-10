@@ -24,7 +24,7 @@ environment:
 num_steps: 200_000_000
 
 width: 512
-noise: 0.1
+noise: 0.01
 action_scale: 1.0
 action_rate: 1.0
 relative: false
