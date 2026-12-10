@@ -1,0 +1,435 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[backref=page]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+
+\creflabelformat{equation}{#2#1#3}
+\newtheorem{proposition}{Proposition}
+
+\DeclareRobustCommand{\pending}[1]{\textcolor{red}{\textbf{[#1]}}}
+\newcommand{\placeholder}[1]{\fbox{\parbox{0.94\linewidth}{\centering\vspace{2.5em}\pending{#1}\vspace{2.5em}}}}
+
+\begin{document}
+
+\title{The Rules Are Enough for Deployable Robot Air Hockey}
+
+\author{\IEEEauthorblockN{Noah Farr}
+\IEEEauthorblockA{Technical University of Darmstadt\\\pending{team name}}}
+
+\maketitle
+
+\begin{abstract}
+% TL;DR: 2023 concluded that engineering beats end-to-end RL. We test whether scale reverses that with a fast simulator, deployability as a budget and one end-to-end policy.
+The 2023 Robot Air Hockey Challenge concluded that end-to-end reinforcement learning (RL) struggles with long-horizon play and that penalty-based safety is brittle, and its strongest entries relied on model predictive control, inverse kinematics and hand-designed state machines. We revisit this conclusion with more computation instead of more engineering. We port the official simulator to a single compiled GPU program that agrees with it to about one part in ten thousand and runs 5.5 to 7.7 times faster, so one GPU collects a billion steps of experience in under an hour and a half. We treat deployability as a rule of the game, and we observe that in simulation breaking it while exploring harms nothing. Every step that breaks a constraint costs the challenge's own penalty points, and a single learned price keeps the deployed policy within a penalty budget while exploration stays free. We show that constraining the exploring policy instead, as safe RL methods do, can make the budget unreachable and drive the price without bound when constraints are hard. With this objective we train one end-to-end policy by self-play against a growing population, with a privileged critic and a recurrent memory that persists across the points of a match. \pending{Headline result. Deployability category, win rate against the official baselines and tournament placement.} The result supports the bitter lesson in a setting where the previous edition pointed the other way.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+% TL;DR: The challenge asks for agents that win and are deployable on a real robot.
+The Robot Air Hockey Challenge asks teams to build agents that play air hockey with a KUKA iiwa arm, first in simulation and then on a real robot \citep{liu2024retrospective, airhockey2027}. Agents compete in tournaments, and a deployability score penalises every block of 500 steps in which the arm leaves a narrow band above the table, exceeds its joint limits or lowers its elbow or wrist too far. The 2027 edition runs its qualifying stage and simulated tournament in a GPU simulator built on MuJoCo Warp \citep{mujocowarp} and ends with finals on the real robot.
+
+% TL;DR: The 2023 edition pointed away from end-to-end learning.
+The retrospective of the 2023 edition draws four conclusions \citep{liu2024retrospective}. Trading performance against deployability makes objectives hard to design, penalty-based safety is brittle outside the training distribution, plain RL is not competent at long-horizon play and physical inductive biases matter. The winning entry planned contacts and trajectories with optimisation and tracked them with constrained quadratic programming, and the strongest learning-based entries combined skills through hand-designed state machines. The best single end-to-end policy placed second in the tournament after 100 million steps of experience from ten parallel environments \citep{orsula2024airhockey}.
+
+% TL;DR: The bitter lesson suggests the 2023 conclusions reflect limited experience. Testing this needs a fast simulator, deployability inside the objective and varied opponents.
+The bitter lesson suggests a different reading \citep{sutton2019bitter}. General methods that scale with computation tend to overtake methods that build in human knowledge once enough computation is available. We hypothesise that the 2023 conclusions reflect how little experience the learning-based entries could afford rather than a limit of learning itself. Testing this hypothesis requires three things the 2023 entries lacked, namely a simulator fast enough to supply billions of steps, an objective in which deployability is part of the task rather than a hand-tuned penalty and opponents varied enough to stand in for an unknown tournament.
+
+% TL;DR: Safe RL charges exploration, but in simulation exploration is free, and only the deployed policy must obey the rules.
+Deployability in the objective raises a question that safe RL has not asked. Safe RL grew out of learning on real systems, where every action of the learner happens in the world, so its methods charge the policy that explores. In simulation a violation during exploration breaks nothing. Only the policy that reaches the real robot must obey the rules. Charging exploration is then not merely unnecessary but harmful. Hard constraints such as a 2\,cm band leave little room for exploration noise, so the exploring policy may be unable to meet a budget that the deployed policy meets with ease, and the price that enforces it grows without bound.
+
+% TL;DR: We build all three and keep the agent free of air hockey knowledge.
+We build all three. We port the official simulator to Warp and JAX so that physics, controller, policy and learner run in one compiled program on one GPU. We cast deployability as a constrained Markov decision process whose cost is the challenge's own penalty and enforce a penalty budget on the deployed policy alone with a single learned price, leaving exploration free. We train one end-to-end policy by population-based self-play \citep{lanctot2017psro} with a privileged critic \citep{pinto2018asymmetric} and a recurrent memory that carries what the agent learns about its opponent across the points of a match. The agent knows nothing about air hockey beyond the rules of the game and the units of its own actions.
+
+% TL;DR: Five contributions.
+We make five contributions.
+\begin{itemize}
+\item We port the official simulator to a compiled GPU program that matches it to about one part in ten thousand and runs 5.5 to 7.7 times faster, and we release it with the agent.
+\item We formulate deployability as a budget with a learned price and introduce a per-step cost that provably bounds the challenge's penalty and, unlike the exact penalty, gives a learning signal from the first step.
+\item We introduce target-constrained optimisation, which constrains only the deployed policy and lets the exploring policy break the rules for free, and we prove that constraining the exploring policy instead can be infeasible under hard constraints and that charging only the deployed policy is sound only if its reward also belongs to the deployed policy.
+\item We train an end-to-end agent by population-based self-play with in-context memory that \pending{reaches the deployable category and wins X of Y matches against the official baselines}.
+\item We describe what emerges as experience grows, from the first touch of the puck to \pending{rallies, defence and bank shots}, and where learning still fails.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+% TL;DR: Prior air hockey work relies on planning, constraint manifolds or hierarchies. We use none of them.
+\paragraph{Robot air hockey}
+\citet{liu2021planning} plan fast hitting motions for the KUKA air hockey platform with optimisation, and \citet{liu2021atacom} make RL safe on the same platform by acting in the tangent space of the constraint manifold. The 2023 entries span model predictive control, hierarchical combinations of learned skills and a single model-based agent \citep{liu2024retrospective, orsula2024airhockey}. Our agent uses no planner, no inverse kinematics and no safety layer.
+
+% TL;DR: GPU simulation made massive experience cheap. We also compile the controller and learner with the physics.
+\paragraph{Massively parallel simulation}
+GPU simulators make locomotion policies trainable in minutes \citep{makoviychuk2021isaac, rudin2022walk}. MuJoCo \citep{todorov2012mujoco} now runs on GPUs through MuJoCo Warp \citep{mujocowarp}, which the challenge adopts. We place the robot's controller and the learner in the same compiled program as the physics.
+
+% TL;DR: Constrained RL prices costs with Lagrange multipliers or terminates on violations. We price the challenge's own penalty and avoid termination in a zero-sum game.
+\paragraph{Constrained RL}
+Constrained Markov decision processes maximise return under bounds on expected costs \citep{altman1999cmdp}. Lagrangian methods turn each bound into a learned price on its cost \citep{ray2019safety, stooke2020pid}, and the relaxation has no duality gap \citep{paternain2019duality}. Legged locomotion combines constraints with massively parallel training through Lagrangian methods \citep{kim2023constraints, lee2023evaluation} or by terminating episodes on violations \citep{chanesane2024cat}. We price the challenge's own penalty and argue that termination fails in a zero-sum game.
+
+% TL;DR: Competition and populations produce complex behaviour. PSRO and leagues give principled opponent mixtures.
+\paragraph{Self-play and populations}
+Competition between learning agents produces complex behaviour without hand-designed curricula \citep{bansal2018emergent, baker2020emergent}. Policy-space response oracles (PSRO) train best responses against a meta-strategy over a growing population \citep{lanctot2017psro}, and league training at scale reached grandmaster level in StarCraft II \citep{vinyals2019alphastar}.
+
+% TL;DR: Recurrent policies adapt in context. We use this to adapt to the opponent within a match.
+\paragraph{In-context adaptation}
+Recurrent policies trained across many tasks learn to adapt within an episode without gradient updates \citep{duan2016rl2, wang2016learning}. We adapt to the opponent within a match with a minimal gated recurrent unit (minGRU) that trains with a parallel scan \citep{feng2024mingru}.
+
+\section{The Air Hockey Challenge}
+\label{sec:challenge}
+
+% TL;DR: The robot, its controller and what each player observes.
+Each player is a seven-joint KUKA iiwa arm whose end effector holds a mallet above a table 1.948 m long and 1.038 m wide. The agent acts at 50 Hz by sending a desired position and velocity for every joint. The official controller interpolates these commands with cubic polynomials and tracks them at 1 kHz with a proportional-derivative law and an inverse-dynamics feedforward term. Each robot observes 23 numbers in its own frame, namely the puck's position, yaw and velocities, its own joint positions and filtered joint velocities and the opponent's mallet position.
+
+% TL;DR: Goals, faults and serves.
+A goal scores a point. A fault occurs when the puck stays in one half for 15 seconds, and every third fault of a robot gives its opponent a point. After each goal and fault the puck is served again, and a match lasts \pending{match length}.
+
+% TL;DR: The deployability score and how teams are ranked.
+The deployability score charges penalty points per block of 500 steps, once for each type of constraint broken anywhere in the block. Moving the end effector more than 2 cm from its desired height or off the table costs 3 points, lowering the elbow or wrist below 25 cm costs 3, exceeding 95 percent of a joint position limit costs 2 and exceeding 95 percent of a joint velocity limit costs 1. A step that takes longer than 20 ms to compute adds further penalty. Teams are ranked by deployability category first and by tournament score second.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{A compiled simulator}
+\label{sec:simulator}
+
+% TL;DR: The official simulator spends most of its time outside the physics.
+The official simulator steps MuJoCo Warp physics on the GPU but runs the controller in PyTorch between the 20 physics substeps of every control step. Each substep launches about a hundred small tensor operations and two full forward passes of a separate arm model for the inverse dynamics. The Python loop between substeps also prevents capturing a control step as a single CUDA graph, so more than 80 percent of a control step goes to work around the physics.
+
+% TL;DR: We keep the physics and port everything around it into one captured graph called from JAX.
+We keep the physics and port everything around it. Warp kernels implement the cubic planner, the safety limiter, the control law and the joint velocity filter with one thread per arm. A recursive Newton--Euler kernel replaces the two forward passes and computes the arm's inverse dynamics from the official arm model. We capture all 20 substeps as one CUDA graph and call it from JAX through Warp's foreign function interface \citep{macklin2022warp}, so the simulator runs inside the same compiled training loop as the policy and the learner. The rules of the game, the observations and the constraint checks are JAX functions of the simulator state.
+
+% TL;DR: The port loads the official models and constants, so it follows their updates.
+The port loads the compiled MuJoCo models and every controller constant from the official package rather than copying them. Changes to the robot model or the controller gains therefore reach the port automatically, and a parity test against a pinned version of the official simulator catches changes to the control logic.
+
+\begin{table}[t]
+\centering
+\caption{Control steps per second of the environment alone on one RTX 5080. We did not run the official simulator at 8192 environments.}
+\label{tab:speed}
+\begin{tabular}{rrrr}
+\toprule
+Environments & Official & Port & Speed-up \\
+\midrule
+1024 & 16\,597 & 127\,960 & 7.7 \\
+4096 & 55\,369 & 306\,908 & 5.5 \\
+8192 & --- & 386\,593 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The game as the objective}
+\label{sec:objective}
+
+% TL;DR: The reward is the score.
+Each point is an episode. A robot receives $+1$ when it scores and $-1$ when it concedes, so the game is zero-sum. A fault costs the faulting robot a third of a point, which matches in expectation the rule that every third fault concedes a point.
+
+% TL;DR: The score alone is too sparse, so we add potential-based shaping that preserves the game's equilibria.
+The score alone is too sparse to learn from. Under random actions the arm rarely touches the puck and every point ends in a fault. We add potential-based shaping \citep{ng1999shaping}
+\begin{equation}
+F(s, s') = \gamma \Phi(s') - \Phi(s), \qquad \Phi(s) = -\lVert p - g \rVert - \lVert m - p \rVert,
+\label{eq:shaping}
+\end{equation}
+where $p$ is the puck's position, $g$ the centre of the opponent's goal and $m$ the robot's own mallet, all in the robot's own frame. Potential-based shaping leaves the optimal policies of a single agent unchanged \citep{ng1999shaping} and the Nash equilibria of a game unchanged \citep{devlin2011multiagent} as long as $\Phi$ vanishes at terminal states and the shaping uses the learner's discount factor $\gamma$.
+
+\subsection{Deployability as a budget}
+\label{sec:budget}
+
+% TL;DR: Deployability is a constraint on average cost, not a reward term.
+We treat deployability as a constraint rather than as a term of the reward. Given a cost $c(s) \ge 0$, the agent maximises its return $J_r(\pi)$ subject to a budget $b$ on its average cost per step
+\begin{equation}
+\max_\pi J_r(\pi) \quad \text{s.t.} \quad J_c(\pi) = \lim_{T \to \infty} \frac{1}{T} \, \mathbb{E}_\pi \sum_{t=0}^{T-1} c(s_t) \le b.
+\label{eq:cmdp}
+\end{equation}
+
+% TL;DR: We use PPO-Lagrangian as a general algorithm wrapper with its own cost critic.
+We solve \cref{eq:cmdp} with the Lagrangian method in the form of PPO-Lagrangian \citep{ray2019safety}. A price $\lambda \ge 0$ replaces the bound. A separate critic learns the discounted cost, and the advantage the policy follows becomes
+\begin{equation}
+A = \frac{A_r - \lambda A_c}{1 + \lambda},
+\label{eq:advantage}
+\end{equation}
+where $A_r$ and $A_c$ are the generalised advantages of reward and cost. Dividing by $1 + \lambda$ keeps the scale of the advantage bounded however high the price climbs. After every rollout the price follows the mean cost $\bar c$ over all parallel environments
+\begin{equation}
+\lambda \leftarrow \max\bigl(0, \lambda + \eta \, (\bar c - b)\bigr).
+\label{eq:price}
+\end{equation}
+The price rises while the agents overspend and falls to zero once they stay within budget. Constrained Markov decision processes have no duality gap \citep{paternain2019duality}, so the relaxation loses nothing in principle, although primal--dual learning can oscillate around its solution \citep{stooke2020pid}. We implement the method as a wrapper around the learning algorithm rather than the environment. The reward critic then learns the game return alone and never chases a moving price, and the same wrapper applies to any advantage-based learner and any environment that reports a cost.
+
+% TL;DR: The exact per-block cost gives no learning signal.
+The challenge's exact cost charges each type of constraint once per block of 500 steps. This cost gives almost no learning signal. Avoiding one violation saves nothing when another follows within the same block, so only a policy that respects every constraint for an entire block benefits, hundreds of steps beyond the horizon that the discount factor sees.
+
+% TL;DR: We charge every violating step and prove that this bounds the challenge's penalty.
+We instead charge every step on which a constraint is broken,
+\begin{equation}
+c(s_t) = \sum_k w_k \, \mathbb{1}\bigl[g_k(s_t) > 0\bigr],
+\label{eq:cost}
+\end{equation}
+where $g_k$ are the constraint functions of the challenge and $w_k$ their penalty points.
+
+\begin{proposition}
+\label{prop:bound}
+For any block $B$ of consecutive steps, the challenge's penalty $P(B) = \sum_k w_k \, \mathbb{1}[\exists t \in B \;\, g_k(s_t) > 0]$ satisfies $P(B) \le \sum_{t \in B} c(s_t)$. Under the stationary distribution of a policy with $J_c(\pi) \le b$, the expected penalty of a block is therefore at most $\lvert B \rvert \, b$.
+\end{proposition}
+
+\begin{IEEEproof}
+Every type $k$ of constraint broken in $B$ is broken on at least one step of $B$, and that step contributes $w_k$ to the sum. Taking expectations gives $\mathbb{E}[P(B)] \le \lvert B \rvert J_c(\pi) \le \lvert B \rvert \, b$.
+\end{IEEEproof}
+
+% TL;DR: The per-step cost is conservative but tight near the budget.
+The per-step cost is conservative. It also charges how long a violation lasts, which the challenge ignores, so the agent may avoid brief excursions that the score would tolerate. The gap is small near the budget, where violations are rare and short. We use the 2023 threshold for the deployable category of 0.5 points per block and set $b = 0.001$ points per step \pending{update to the 2027 threshold}.
+
+% TL;DR: Terminating on violations invites deliberate fouls in a zero-sum game.
+Ending the episode on a violation is a popular alternative in locomotion \citep{chanesane2024cat}, where termination forfeits positive future reward. In a zero-sum game the future can be worth less than nothing. A robot about to concede would learn to break a constraint on purpose and end the point early. A price on the violation removes this incentive, as \cref{sec:ablations} confirms \pending{escape-by-fouling ablation}.
+
+\subsection{Constraining the deployed policy}
+\label{sec:target}
+
+% TL;DR: Learners train one policy and deploy another, and the rules judge only the deployed one.
+Almost every learner trains one policy and deploys another. A behaviour policy $\beta$ collects the experience and a target policy $\pi$ is deployed. DQN explores $\varepsilon$-greedily and deploys the greedy policy \citep{mnih2015dqn}, TD3 adds noise to a deterministic actor \citep{fujimoto2018td3}, SAC samples from a Gaussian and is evaluated at its mean \citep{haarnoja2018sac}, and evolution strategies perturb parameters and deploy their mean. The challenge judges only $\pi$, and in simulation a violation during exploration harms nothing. We therefore constrain the target and leave the behaviour free, which we call target-constrained optimisation (TCO)
+\begin{equation}
+\max_\pi \; J_r(\pi) \quad \text{s.t.} \quad J_c(\pi) \le b .
+\label{eq:tco}
+\end{equation}
+This is the deployment problem itself. The behaviour policy enters only through the data from which $J_r(\pi)$ and $J_c(\pi)$ are estimated.
+
+% TL;DR: Standard practice constrains the behaviour policy instead.
+Standard practice constrains the behaviour instead and solves
+\begin{equation}
+\max_\beta \; J_r(\beta) \quad \text{s.t.} \quad J_c(\beta) \le b
+\label{eq:behaviour}
+\end{equation}
+before switching the noise off at deployment. C-PG analyses exactly this practice and bounds the loss of the deployed policy by a term proportional to the noise level and to a Lipschitz constant of the cost in the actions \citep{montenegro2025cpg,montenegro2024deterministic}. The off-policy Lagrangian methods of OmniSafe charge the actor through the cost critic of its deterministic action but update the price with the episode cost of the noisy training rollouts \citep{ji2024omnisafe}, so their price also enforces \cref{eq:behaviour}. D-PGPD optimises a deterministic policy directly and explores only through the noise of the environment \citep{rozada2025dpgpd}.
+
+% TL;DR: We analyse the deterministic target with Gaussian exploration.
+We analyse the most common case. The target is deterministic, $\pi \colon \mathcal{S} \to \mathcal{A}$, and the behaviour adds Gaussian noise of scale $\sigma$, $\beta_\sigma(\cdot \mid s) = \pi(s) + \sigma \varepsilon$ with $\varepsilon \sim \mathcal{N}(0, I)$. Costs and rewards are bounded, and $J_c$ is the average cost per step of \cref{eq:cmdp}.
+
+% TL;DR: With hard constraints, exploration alone can exceed the budget, and the price then diverges.
+Hard constraints are indicators. They are not Lipschitz in the action, so the bound of C-PG does not apply, and the gap between behaviour and target is governed by how far the noise reaches instead.
+
+\begin{proposition}
+\label{prop:infeasible}
+Let $\Pi$ be a class of deterministic targets and suppose there are $\rho, \delta, w > 0$ such that for every $\pi \in \Pi$ a fraction at least $\rho$ of the steps of $\beta_\sigma$ fall in states $s$ where every action $a$ with $\lVert a - \pi(s) \rVert \ge \delta$ costs $c(s, a) \ge w$. Then for every $\pi \in \Pi$
+\begin{equation}
+J_c(\beta_\sigma) \ge \kappa(\sigma) = \rho \, w \, \Pr\bigl[\lVert \varepsilon \rVert \ge \delta / \sigma\bigr].
+\label{eq:floor}
+\end{equation}
+If $b < \kappa(\sigma)$, \cref{eq:behaviour} is infeasible over $\Pi$, its dual function is unbounded, and projected dual ascent $\lambda_{k+1} = \max\bigl(0, \lambda_k + \eta (\hat J_k - b)\bigr)$ with unbiased cost estimates $\hat J_k$ satisfies $\mathbb{E}[\lambda_k] \ge \lambda_0 + k \eta \bigl(\kappa(\sigma) - b\bigr)$.
+\end{proposition}
+
+\begin{IEEEproof}
+In a state of the stated kind the behaviour plays an action at distance $\sigma \lVert \varepsilon \rVert$ from $\pi(s)$, so its expected cost there is at least $w \Pr[\sigma \lVert \varepsilon \rVert \ge \delta]$. Such states make up a fraction at least $\rho$ of the steps and costs are nonnegative, which gives \cref{eq:floor}. For any multiplier $\lambda$ and any $\pi \in \Pi$ the dual function satisfies $D(\lambda) \ge J_r(\beta_\sigma) - \lambda \bigl(J_c(\beta_\sigma) - b\bigr) \ge J_r(\beta_\sigma) + \lambda \bigl(\kappa(\sigma) - b\bigr)$, which grows without bound in $\lambda$ because $J_r$ is bounded. Finally $\max(0, x) \ge x$ gives $\lambda_{k+1} \ge \lambda_k + \eta (\hat J_k - b)$, and taking expectations with $\mathbb{E}[\hat J_k] \ge \kappa(\sigma)$ and summing over $k$ gives the last claim.
+\end{IEEEproof}
+
+% TL;DR: The deployment problem can be feasible with slack at the same time.
+The deployment problem can be feasible with slack at the same time. A target that keeps every constraint with margin $\delta$ has $J_c(\pi) = 0$, while its own exploration pays at least $\kappa(\sigma)$. The tail probability in \cref{eq:floor} vanishes only when $\sigma$ is small against $\delta$, and noise that small explores little. The 2\,cm band of the end effector is such a margin. A corollary covers the OmniSafe design. A price driven by the behaviour's cost diverges under the conditions of \cref{prop:infeasible} even when the actor is charged only for its target, because the price never sees $J_c(\pi)$.
+
+% TL;DR: Charging only the target is consistent only if the reward also belongs to the target.
+Charging the target is not enough on its own. The reward must belong to the target too.
+
+\begin{proposition}
+\label{prop:loophole}
+Consider one step with actions $a \in \mathbb{R}$, reward $r(a) = \min(\lvert a \rvert, 1)$, cost $c(a) = \lvert a \rvert$ and budget $b \in (0, 1)$. The deployment problem \cref{eq:tco} has value $b$. The mixed problem that maximises the behaviour's reward subject to the target's cost, $\max_{\mu, \sigma} \mathbb{E}\, r(\mu + \sigma \varepsilon)$ s.t. $c(\mu) \le b$, has value $1$, and every feasible mean including $\mu = 0$ attains it in the limit $\sigma \to \infty$.
+\end{proposition}
+
+\begin{IEEEproof}
+A deterministic action $a$ is feasible when $\lvert a \rvert \le b$, and its reward $\lvert a \rvert$ is at most $b$, attained at $a = b$. In the mixed problem every $\mu$ with $\lvert \mu \rvert \le b$ is feasible for every $\sigma$, and $\mathbb{E}\, r(\mu + \sigma \varepsilon) \ge \Pr\bigl[\lvert \mu + \sigma \varepsilon \rvert \ge 1\bigr] \to 1$ as $\sigma \to \infty$, while $r \le 1$ bounds the value from above.
+\end{IEEEproof}
+
+% TL;DR: The loophole is what we observed, and it rules out max-entropy rewards with target-only costs.
+The mixed problem earns its reward through the uncharged noise and leaves the deployed mean undetermined. Its value overstates what any deployable policy achieves by $1 - b$, and the mean $\mu = 0$ that it may return deploys a reward of zero. Maximum-entropy learners such as SAC optimise the reward of the behaviour, so pairing them with a cost on the target opens exactly this loophole. Value-based learners and deterministic actor-critics already evaluate the reward of the target, so for them TCO is consistent by construction. \Cref{sec:ablations} shows the loophole in air hockey, where the charged mean freezes while the noise keeps scoring \pending{loophole experiment}.
+
+% TL;DR: The target's cost is learned off-policy, and its Lagrangian has no duality gap.
+TCO needs the cost of a policy that does not collect the data. The cost critic of the target is the fixed point of
+\begin{equation}
+(\mathcal{T}^\pi Q)(s, a) = c(s, a) + \gamma \, \mathbb{E}_{s'}\bigl[Q\bigl(s', \pi(s')\bigr)\bigr],
+\label{eq:target-bellman}
+\end{equation}
+a $\gamma$-contraction in the supremum norm whose fixed point $Q^\pi_c$ does not depend on $\beta$. The behaviour only decides where the Bellman error is measured. Gaussian exploration gives every action a positive density, so a realisable critic that minimises the squared Bellman error under the behaviour's data recovers $Q^\pi_c$ on the states the behaviour visits. The actor pays $\lambda Q^\pi_c\bigl(s, \pi(s)\bigr)$. The price needs $J_c(\pi)$ rather than $J_c(\beta)$, and massively parallel simulation makes it cheap. A small fraction of the environments runs the target without noise, and its cost is an unbiased estimate of $J_c(\pi)$ for the price update of \cref{eq:price} \pending{fraction of probe environments}. Constrained problems over stochastic policies have no duality gap \citep{paternain2019duality}, and neither do problems over deterministic policies in continuous state and action spaces when the initial distribution has no atoms \citep{rozada2025dpgpd}. The serve of the puck is drawn from a continuous distribution, so the Lagrangian relaxation of \cref{eq:tco} loses nothing in principle.
+
+\subsection{The agent}
+\label{sec:agent}
+
+% TL;DR: The action is a joint velocity in units of its limit, unclipped, so saturation always costs.
+The policy outputs one number per joint, a commanded joint velocity in units of 90 percent of that joint's velocity limit. The position command advances by this velocity over one control step, so position and velocity commands always agree. We do not clip actions. The official controller saturates commands at the full velocity limit, above the 95 percent threshold of the constraint, so a saturated action always incurs cost and the agent learns its velocity limits from the budget like every other constraint. Clipping the actions hides this cost, and in our experiments the entropy bonus then widened the policy until it commanded only extreme velocities, as \cref{app:lessons} describes.
+
+% TL;DR: The critic sees privileged state that the deployed actor never needs.
+The actor observes only the 23 numbers the challenge provides. The critic also observes the opponent's joint positions and velocities, the agent's own mallet position, the fault clock, the progress through the current penalty block and the constraints the block has already charged \citep{pinto2018asymmetric}. The critic is used only in training, so the deployed policy needs nothing beyond the official observation.
+
+% TL;DR: Memory persists across points within a match so the agent can adapt to its opponent.
+The actor and the critic each use \pending{number} minGRU layers \citep{feng2024mingru}, which we train with a parallel scan written as a Pallas kernel. The memory resets at the start of a match but not at the end of a point, so the agent carries what it learns about its opponent from point to point while returns and advantages still end with each point.
+
+\subsection{Population training}
+\label{sec:population}
+
+% TL;DR: PSRO with prioritised fictitious self-play, then Nash, plus exploiters, all on the GPU.
+Self-play against a single copy teaches the agent to beat one opponent, and the tournament fields many. We therefore train against a growing population with PSRO \citep{lanctot2017psro}. A learner plays opponents that a meta-solver draws from the population according to the empirical payoff matrix, and the learner joins the population as a frozen member \pending{admission rule}. We start with prioritised fictitious self-play, which favours the opponents the learner beats least often \citep{vinyals2019alphastar}, and switch to the Nash meta-strategy once \pending{switching condition}. Exploiters that train against a single lineage add variety in the style of league training \citep{vinyals2019alphastar}. The whole population lives on the same GPU as the simulator and acts through the same compiled loop.
+
+\section{Experiments}
+\label{sec:experiments}
+
+% TL;DR: Training setup.
+We train with proximal policy optimisation (PPO) \citep{schulman2017ppo} and generalised advantage estimation \citep{schulman2016gae} in the JAX library boonta \pending{citation} on one NVIDIA RTX 5080. Each update collects 24 steps from 8192 environments, and \cref{tab:hyperparameters} lists all hyperparameters. We evaluate \pending{evaluation protocol, official evaluator, number of matches and seeds}.
+
+% TL;DR: Five questions.
+We ask five questions.
+\begin{enumerate}
+\item How fast and how faithful is the compiled simulator?
+\item Does the budget produce deployable policies, and which of its ingredients matter?
+\item What does the agent learn as experience grows?
+\item Do population training and memory generalise to unseen opponents?
+\item How does the agent compare with the official baselines and the approaches of 2023?
+\end{enumerate}
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Speed and fidelity}
+\label{sec:fidelity}
+
+% TL;DR: The port is 5.5 to 7.7 times faster and spends almost all its time in physics.
+\Cref{tab:speed} compares the speed of both simulators. At 4096 environments the port completes a control step in 13.4 ms, and MuJoCo Warp's physics step takes 12.6 ms of it, so the controller and the bridge to JAX add little. Training runs at about 395 thousand agent steps per second, which is 197 thousand environment steps or 66 minutes of play per second.
+
+% TL;DR: Agreement after one step and its likely cause.
+\Cref{tab:parity} compares one control step of both simulators from identical states and actions. Joint positions agree to within $10^{-4}$ rad and velocities to about one part in ten thousand. The difference exceeds the official simulator's own run-to-run spread by a factor of 5 to 240. We attribute it to the order of float32 operations in the controller, whose high gains amplify rounding, but we have not isolated the cause.
+
+% TL;DR: Outcome statistics agree over many points.
+Trajectories of the two simulators drift apart over tens of steps, as any two contact-rich simulations with different rounding do. Over many points the rates of goals, faults and other outcomes \pending{agree within X, table of outcome rates from both simulators}.
+
+\begin{table}[t]
+\centering
+\caption{Largest difference after one control step from identical states and actions. The official simulator is not deterministic, and its own run-to-run spread is shown for reference.}
+\label{tab:parity}
+\begin{tabular}{lcc}
+\toprule
+Quantity & Official vs.\ official & Port vs.\ official \\
+\midrule
+Joint position [rad] & --- & $< 10^{-4}$ \\
+Joint velocity [rad/s] & $2$--$8 \times 10^{-4}$ & $4.4 \times 10^{-3}$ \\
+Puck velocity [m/s] & $1 \times 10^{-5}$ & $2.4 \times 10^{-3}$ \\
+Inverse dynamics, relative & --- & $5 \times 10^{-6}$ \\
+Forward kinematics [m] & --- & $8 \times 10^{-7}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deployability as a budget}
+\label{sec:ablations}
+
+% TL;DR: The exact per-block cost fails, as predicted.
+The exact per-block cost fails as \cref{sec:budget} predicts. In a single run it taught the agent to keep its elbow and wrist high, cutting the blocks with link violations from 90 to about 2 percent. Every block still broke the end-effector band, the joint velocity limit and the joint position limit after 177 million agent steps, and the price kept rising.
+
+% TL;DR: The per-step budget brings the penalty under budget.
+\pending{With the per-step cost of \cref{eq:cost}, the penalty per block falls to X within Y steps and the price settles at Z. Curves over N seeds in a figure.}
+
+% TL;DR: Ablations.
+\Cref{tab:ablations} compares the budget with its alternatives. \pending{Fixed penalty weights trade deployability against score, termination on violations leads to deliberate fouls before conceding and the exact per-block cost learns too slowly.}
+
+\begin{table}[t]
+\centering
+\caption{Ways to enforce deployability. Penalty points per block of 500 steps and goals per point, mean over \pending{N} seeds.}
+\label{tab:ablations}
+\begin{tabular}{lccc}
+\toprule
+Objective & Penalty & Goals & Deliberate fouls \\
+\midrule
+Budget, per-step cost & \pending{} & \pending{} & \pending{} \\
+Budget, per-block cost & \pending{} & \pending{} & \pending{} \\
+Fixed penalty & \pending{} & \pending{} & \pending{} \\
+Termination & \pending{} & \pending{} & \pending{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What emerges with experience}
+\label{sec:emergence}
+
+% TL;DR: Behaviours appear in a sequence as experience grows.
+\pending{Timeline of emerging behaviour against agent steps, from the first touch and the first goal to rallies, defence and bank shots, with the goals and faults per point and the penalty per block.}
+
+\begin{figure}[t]
+\centering
+\placeholder{Figure. Behaviours as they emerge, and the learned value over end-effector height and joint position that shows a learned margin before each constraint.}
+\caption{\pending{Caption}}
+\label{fig:emergence}
+\end{figure}
+
+\subsection{Unseen opponents}
+\label{sec:opponents}
+
+% TL;DR: Population training and memory generalise to held-out opponents.
+\pending{Payoff matrix of the population. Win rate of feedforward and recurrent agents against held-out opponents as a function of the point within a match, showing in-context adaptation.}
+
+\subsection{Comparison}
+\label{sec:comparison}
+
+% TL;DR: Against the official baselines and in the tournament.
+\pending{Win rate and deployability penalty against the official PPO and classic baselines, qualifying score and tournament placement.}
+
+\section{Limitations}
+\label{sec:limitations}
+
+% TL;DR: The budget bounds expected penalty on the training distribution, not every violation.
+The budget bounds the expected penalty, not every violation, and only on the distribution the agent trained on. Population training and randomised observations widen this distribution, but an unusual enough opponent or sensor fault can still lead the agent into unsafe states. A safety filter would add a hard guarantee at the cost of the engineering this work avoids.
+
+% TL;DR: Simulation to reality and camera observations remain open.
+The real robot tracks commands less precisely than the simulator, and the finals observe the puck through a camera. \pending{Transfer results, or randomisation of observation noise, latency and tracking.} The 2027 thresholds for the deployability categories are not yet published, and we use the 2023 threshold.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+% TL;DR: Computation instead of engineering, and what it achieved.
+We revisited the conclusions of the 2023 challenge with computation instead of engineering. A compiled simulator, a budget on the challenge's own penalty and population training with memory \pending{produce a deployable end-to-end agent that result}. The rules of the game, enforced at scale, are enough.
+
+\section*{Code}
+% TL;DR: Release.
+\pending{Repository with the simulator port, the agent and the trained models.}
+
+\bibliographystyle{IEEEtranN}
+\bibliography{references}
+
+\appendices
+
+\section{Practical lessons}
+\label{app:lessons}
+
+% TL;DR: Running normalisation breaks on features that start constant.
+Running normalisation of observations breaks on features that stay constant at first. The puck's velocity and spin stay exactly constant until the first hit, so their running variance is near zero and the first contact produced inputs around $10^4$. PPO's approximate KL divergence reached 5850. Fixed physical scales for every observation brought it to 0.016.
+
+% TL;DR: Clipped Gaussian actions let the entropy bonus run away.
+Clipping Gaussian actions lets the entropy bonus run away. Once actions saturate, a wider Gaussian costs the agent nothing, and in one run the policy's entropy grew from 17 to 77 and its approximate KL divergence to 16.8 within 393 million agent steps. Unclipped actions whose saturation the budget charges avoid this.
+
+\section{Hyperparameters}
+
+\begin{table}[h]
+\centering
+\caption{Hyperparameters.}
+\label{tab:hyperparameters}
+\begin{tabular}{ll}
+\toprule
+Parameter & Value \\
+\midrule
+Environments & 8192 \\
+Steps per rollout & 24 \\
+Discount $\gamma$ & 0.99 \\
+GAE $\lambda$ & 0.95 \\
+PPO clip & 0.2 \\
+Minibatches, epochs & 4, 5 \\
+Entropy coefficient & 0.005 \\
+Value coefficient & 1.0 \\
+Learning rate & $3 \times 10^{-4}$ \\
+Gradient norm clip & 1.0 \\
+Network & 512, 256, 128 units, ELU \\
+Budget $b$ & 0.001 points per step \\
+Price rate $\eta$ & 0.01 per rollout \\
+Initial action noise & 0.1 \\
+Shaping weights & 1, 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
