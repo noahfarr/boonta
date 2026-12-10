@@ -116,7 +116,7 @@ class RecurrentPQN:
             td_error = (q_value - target_q_value) * (1.0 - trajectory.second.truncated)
             loss = 0.5 * (td_error**2).mean()
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 _, dist = self.network.apply(
                     params,
                     timesteps.obs,
@@ -124,12 +124,12 @@ class RecurrentPQN:
                     timesteps.reward,
                     timesteps.done,
                     carry=carry,
-                    temperature=1.0,
+                    temperature=temperature,
                 )
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=trajectory,
@@ -137,7 +137,7 @@ class RecurrentPQN:
                     q_values=q_values,
                     carry=carry,
                     variables=variables,
-                )
+                ))
             return loss, (variables, q_value)
 
         num_steps, num_envs = transitions.second.reward.shape

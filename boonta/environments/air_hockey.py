@@ -1,5 +1,8 @@
+import functools
+
 import jax
 import jax.numpy as jnp
+import lox
 import mujoco
 import numpy as np
 import warp as wp
@@ -316,6 +319,7 @@ class Simulator:
         from air_hockey_challenge.environments import position_control as control
 
         self._mjw = mjw
+        self.mj_model = model
         self.num_envs = num_envs
         self.device = wp.get_device(device)
 
@@ -447,6 +451,81 @@ HIT_WIDTH = 0.39105
 ROBOT_BASE_X = 1.51
 ROBOT_BASE_Z = -0.1
 MAX_PUCK_SPEED = 100.0
+MALLET_RADIUS = 0.04815
+EE_HEIGHT = 0.1645
+EE_TOLERANCE = 0.02
+LINK_HEIGHT = 0.25
+EE_X_LOWER = ROBOT_BASE_X - (TABLE_LENGTH / 2.0 - MALLET_RADIUS)
+EE_Y_UPPER = TABLE_WIDTH / 2.0 - MALLET_RADIUS
+BLOCK = 500
+PENALTY = jnp.array([2.0, 1.0, 3.0, 3.0])
+
+
+@functools.cache
+def _links():
+    from air_hockey_challenge.environments import position_control as control
+
+    def matrix(quaternion):
+        w, x, y, z = quaternion
+        return np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        )
+
+    positions = np.asarray(control.IIWA_BODY_POS, np.float32)
+    rotations = np.stack([matrix(q) for q in control.IIWA_BODY_QUAT]).astype(np.float32)
+    limits = (
+        np.asarray(control.IIWA_POSITION_LOWER, np.float32),
+        np.asarray(control.IIWA_POSITION_UPPER, np.float32),
+        np.asarray(control.IIWA_VELOCITY_LIMIT, np.float32),
+    )
+    return positions, rotations, limits
+
+
+def kinematics(q: Array) -> tuple[Array, Array, Array]:
+    positions, rotations, _ = _links()
+    position = jnp.zeros((*q.shape[:-1], 3), q.dtype)
+    rotation = jnp.broadcast_to(jnp.eye(3, dtype=q.dtype), (*q.shape[:-1], 3, 3))
+    origins = []
+    for joint in range(NUM_JOINTS):
+        position = position + rotation @ positions[joint + 2]
+        rotation = rotation @ rotations[joint + 2]
+        origins.append(position)
+        angle = q[..., joint]
+        cos, sin, zero, one = jnp.cos(angle), jnp.sin(angle), jnp.zeros_like(angle), jnp.ones_like(angle)
+        spin = jnp.stack([cos, -sin, zero, sin, cos, zero, zero, zero, one], axis=-1).reshape(*angle.shape, 3, 3)
+        rotation = rotation @ spin
+    end = position + rotation @ positions[9]
+    return end, origins[3], origins[6]
+
+
+def constraints(q: Array, dq: Array) -> Array:
+    _, _, (lower, upper, velocity) = _links()
+    end, elbow, wrist = kinematics(q)
+    joint_position = jnp.any((q > 0.95 * upper) | (q < 0.95 * lower), axis=-1)
+    joint_velocity = jnp.any(jnp.abs(dq) > 0.95 * velocity, axis=-1)
+    x, y, z = end[..., 0], end[..., 1], end[..., 2]
+    effector = (x < EE_X_LOWER) | (jnp.abs(y) > EE_Y_UPPER) | (jnp.abs(z - EE_HEIGHT) > EE_TOLERANCE)
+    link = (elbow[..., 2] < LINK_HEIGHT) | (wrist[..., 2] < LINK_HEIGHT)
+    return jnp.stack([joint_position, joint_velocity, effector, link], axis=-1)
+
+
+def excess(q: Array, dq: Array) -> Array:
+    _, _, (lower, upper, velocity) = _links()
+    end, elbow, wrist = kinematics(q)
+    joint_position = jnp.max(
+        jnp.maximum(q - 0.95 * upper, 0.95 * lower - q) / (0.05 * jnp.abs(upper)), axis=-1
+    )
+    joint_velocity = jnp.max((jnp.abs(dq) - 0.95 * velocity) / (0.05 * velocity), axis=-1)
+    x, y, z = end[..., 0], end[..., 1], end[..., 2]
+    effector = jnp.maximum(
+        jnp.maximum(EE_X_LOWER - x, jnp.abs(y) - EE_Y_UPPER), jnp.abs(z - EE_HEIGHT) - EE_TOLERANCE
+    ) / EE_TOLERANCE
+    link = (LINK_HEIGHT - jnp.minimum(elbow[..., 2], wrist[..., 2])) / (0.1 * LINK_HEIGHT)
+    return jnp.maximum(jnp.stack([joint_position, joint_velocity, effector, link], axis=-1), 0.0)
 
 
 def _timeout_steps(side_timeout: float = 15.0) -> int:
@@ -478,16 +557,20 @@ class AirHockeyState:
     faults: Array
     score: Array
     steps: Array
+    block: Array
+    violated: Array
 
 
 class AirHockey(Environment):
     num_agents = 2
 
-    def __init__(self, simulator: Simulator, default_qpos: np.ndarray, horizon: int):
+    def __init__(self, simulator: Simulator, default_qpos: np.ndarray, horizon: int, every_fault: bool = False):
         from warp.jax_experimental.ffi import GraphMode, jax_callable
 
         self.num_envs = simulator.num_envs
+        self._mj_model = simulator.mj_model
         self._horizon = horizon
+        self._every_fault = every_fault
         self._timeout = _timeout_steps()
         self._default_qpos = jnp.asarray(default_qpos, jnp.float32)
         self._joints = jnp.asarray(simulator.joint_adr.numpy())
@@ -588,6 +671,8 @@ class AirHockey(Environment):
             faults=jnp.where(initialized[:, None], state.faults, 0),
             score=jnp.where(initialized[:, None], state.score, 0),
             steps=jnp.zeros_like(state.steps),
+            block=jnp.where(initialized, state.block, 0),
+            violated=state.violated & initialized[:, None, None],
         )
         state = jax.tree.map(
             lambda new, old: jnp.where(reset.reshape(-1, *[1] * (new.ndim - 1)), new, old), fresh, state
@@ -624,6 +709,34 @@ class AirHockey(Environment):
         )
         return jnp.stack([first, second], axis=1)
 
+    def _info(self, state: AirHockeyState, cost: Array) -> dict:
+        x, y = state.qpos[:, 18], state.qpos[:, 19]
+        ee1, ee2 = state.ee[:, 0], state.ee[:, 1]
+        puck = jnp.stack([jnp.stack([x + ROBOT_BASE_X, y], -1), jnp.stack([ROBOT_BASE_X - x, -y], -1)], axis=1)
+        mallet = jnp.stack(
+            [
+                jnp.stack([ee1[:, 0] + ROBOT_BASE_X, ee1[:, 1], ee1[:, 2] - ROBOT_BASE_Z], -1),
+                jnp.stack([ROBOT_BASE_X - ee2[:, 0], -ee2[:, 1], ee2[:, 2] - ROBOT_BASE_Z], -1),
+            ],
+            axis=1,
+        )
+        joints = state.qpos[:, self._joints]
+        own = jnp.stack([state.previous_side == -1.0, state.previous_side == 1.0], axis=-1)
+        clock = jnp.where(own, 1.0, -1.0) * (state.timer / self._timeout)[:, None]
+        progress = jnp.broadcast_to((state.block / BLOCK)[:, None], clock.shape)
+        privileged = jnp.concatenate(
+            [
+                joints[:, ::-1],
+                state.filtered_vel[:, ::-1],
+                mallet,
+                clock[..., None],
+                progress[..., None],
+                state.violated.astype(jnp.float32),
+            ],
+            axis=-1,
+        )
+        return {"puck": puck, "mallet": mallet[..., :2], "cost": cost, "privileged": privileged}
+
     def _referee(self, state: AirHockeyState) -> tuple[AirHockeyState, Array, Array]:
         puck_pos, puck_vel = state.qpos[:, self._puck], state.qvel[:, self._puck]
         x, y, _ = puck_pos.T
@@ -646,11 +759,20 @@ class AirHockey(Environment):
         excessive = jnp.linalg.norm(puck_vel, axis=-1) > MAX_PUCK_SPEED
         terminated = goal | boundary | excessive | stuck | timeout
         points = (score - state.score).astype(jnp.float32)
+        if self._every_fault:
+            points = goals.astype(jnp.float32) + fault[:, ::-1].astype(jnp.float32) / 3.0
         reward = jnp.stack([points[:, 0] - points[:, 1], points[:, 1] - points[:, 0]], axis=-1)
         state = state.replace(
             timer=timer, previous_side=previous_side, start_side=start_side, faults=faults, score=score
         )
-        return state, reward, terminated
+        outcome = {
+            "goal": goal,
+            "fault": timeout,
+            "stuck": stuck & ~timeout,
+            "out": boundary & ~goal & ~timeout,
+            "speeding": excessive & ~boundary & ~timeout,
+        }
+        return state, reward, terminated, outcome
 
     def init(self, key: Key) -> tuple[AirHockeyState, Timestep]:
         n = self.num_envs
@@ -675,6 +797,8 @@ class AirHockey(Environment):
             faults=zeros(2, dtype=jnp.int32),
             score=zeros(2, dtype=jnp.int32),
             steps=zeros(dtype=jnp.int32),
+            block=zeros(dtype=jnp.int32),
+            violated=zeros(2, 4, dtype=bool),
         )
         everyone = jnp.ones(n, bool)
         state = self._serve(key, state, everyone, ~everyone)
@@ -685,7 +809,7 @@ class AirHockey(Environment):
             reward=jnp.zeros((n, self.num_agents), jnp.float32),
             terminated=~flags,
             truncated=flags,
-            info={},
+            info=self._info(state, jnp.zeros((n, self.num_agents))),
         )
         return state, timestep
 
@@ -728,9 +852,30 @@ class AirHockey(Environment):
             ee=ee,
             steps=state.steps + 1,
         )
-        state, reward, terminated = self._referee(state)
+        state, reward, terminated, outcome = self._referee(state)
+        violation = constraints(state.qpos[:, self._joints], state.filtered_vel)
+        overshoot = excess(state.qpos[:, self._joints], state.filtered_vel)
+        cost = jnp.sum(violation * PENALTY * (1.0 + jnp.log1p(overshoot)), axis=-1)
+        violated = state.violated | violation
+        block = state.block + 1
+        closed = block >= BLOCK
+        penalty = jnp.sum(violated * PENALTY, axis=-1)
+        lox.log(
+            {
+                "air_hockey/penalty": jnp.where(closed[:, None], penalty, jnp.nan),
+                **{
+                    f"air_hockey/{name}": jnp.where(closed[:, None], violated[..., index], jnp.nan)
+                    for index, name in enumerate(("joint_position", "joint_velocity", "end_effector", "link"))
+                },
+            }
+        )
+        state = state.replace(
+            block=jnp.where(closed, 0, block),
+            violated=jnp.where(closed[:, None, None], False, violated),
+        )
         truncated = ~terminated & (state.steps >= self._horizon)
         done = terminated | truncated
+        lox.log({f"air_hockey/{name}": jnp.where(done, flag, jnp.nan) for name, flag in outcome.items()})
         state = self._serve(key, state, done, jnp.ones(n, bool))
         per_agent = lambda flag: jnp.broadcast_to(flag[:, None], (n, self.num_agents))
         return state, Timestep(
@@ -739,7 +884,7 @@ class AirHockey(Environment):
             reward=reward,
             terminated=per_agent(terminated),
             truncated=per_agent(truncated),
-            info={},
+            info=self._info(state, cost),
         )
 
     def observation_space(self) -> Space:
@@ -751,8 +896,31 @@ class AirHockey(Environment):
     def time_limit(self) -> int:
         return self._horizon
 
+    def render(self, state, height: int = 480, width: int = 640, distance: float = 3.6, elevation: float = -45.0, azimuth: float = 90.0) -> np.ndarray:
+        state = getattr(state, "unwrapped", state)
+        renderer, data = _renderer(self._mj_model, height, width)
+        data.qpos[:] = np.asarray(state.qpos, np.float64)
+        data.qvel[:] = 0.0
+        mujoco.mj_forward(self._mj_model, data)
+        renderer.update_scene(data, camera=_camera(distance, elevation, azimuth))
+        return renderer.render()
 
-def make(env_id: str = "tournament", num_envs: int = 1, device: str = "cuda:0", horizon: int = 1500, nconmax: int = 16, njmax: int = 64):
+
+@functools.cache
+def _renderer(model: mujoco.MjModel, height: int, width: int) -> tuple[mujoco.Renderer, mujoco.MjData]:
+    return mujoco.Renderer(model, height=height, width=width), mujoco.MjData(model)
+
+
+def _camera(distance: float, elevation: float, azimuth: float) -> mujoco.MjvCamera:
+    camera = mujoco.MjvCamera()
+    camera.lookat[:] = (0.0, 0.0, 0.0)
+    camera.distance = distance
+    camera.elevation = elevation
+    camera.azimuth = azimuth
+    return camera
+
+
+def make(env_id: str = "tournament", num_envs: int = 1, device: str = "cuda:0", horizon: int = 1500, every_fault: bool = False, nconmax: int = 16, njmax: int = 64):
     from air_hockey_challenge.framework import make_challenge_env
 
     if env_id != "tournament":
@@ -765,4 +933,5 @@ def make(env_id: str = "tournament", num_envs: int = 1, device: str = "cuda:0", 
     simulator.capture()
     default_qpos = base.scene["air_hockey"].data.default_joint_pos[0].cpu().numpy()
     reference.close()
-    return Batched(AirHockey(simulator, default_qpos, horizon), num_envs=num_envs)
+    return Batched(AirHockey(simulator, default_qpos, horizon, every_fault), num_envs=num_envs)
+

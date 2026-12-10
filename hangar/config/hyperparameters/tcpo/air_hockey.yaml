@@ -1,0 +1,28 @@
+# @package _global_
+
+algorithm:
+  num_minibatches: 64
+  update_epochs: 4
+  vmin: -3.0
+  vmax: 3.0
+  num_bins: 151
+  cost_vmax: 100.0
+  price_rate: 0.01
+
+podracer:
+  config:
+    num_steps: 24
+
+num_steps: 400_000_000
+
+width: 512
+noise: 0.1
+action_scale: 1.0
+action_rate: 0.1
+
+shaping:
+  goal: 1.0
+  reach: 1.0
+
+budget:
+  points: 0.5

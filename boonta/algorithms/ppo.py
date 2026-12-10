@@ -120,21 +120,21 @@ class PPO:
                 + self.cfg.value_coefficient * critic_loss
             )
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 dist, _ = self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, transitions.first.obs, temperature=temperature
                 )
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
                     value=value,
                     variables=variables,
-                )
+                ))
             return loss, (
                 variables,
                 actor_loss,

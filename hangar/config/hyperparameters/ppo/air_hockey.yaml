@@ -19,4 +19,16 @@ optimizer:
   lr: 3.0e-4
   max_grad_norm: 1.0
 
-num_steps: 20_000_000
+num_steps: 400_000_000
+
+shaping:
+  goal: 0.0
+  reach: 0.0
+
+noise: 0.01
+action_scale: 1.0
+action_rate: 1.0
+budget:
+  points: 0.5
+  rate: 0.01
+  initial_price: 1.0

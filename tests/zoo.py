@@ -19,6 +19,8 @@ from boonta.algorithms.recurrent_ppo import RecurrentPPO, RecurrentPPOConfig
 from boonta.algorithms.recurrent_pqn import RecurrentPQN, RecurrentPQNConfig
 from boonta.algorithms.recurrent_sac import RecurrentSAC, RecurrentSACConfig
 from boonta.algorithms.reppo import REPPO, REPPOConfig
+from boonta.algorithms.tcpo import TCPO, TCPOConfig
+from boonta.algorithms.wrappers import TCO
 from boonta.algorithms.sac import SAC, SACConfig
 from boonta.buffers import make_blockwise_buffer
 from boonta.environments.wrappers import (Group,
@@ -192,6 +194,34 @@ def offline(algorithm, environment, dataset, batch_shape, num_envs=16):
     return quadinaros.make(
         config, algorithm, wrap(environment, num_envs), dataset
     )
+
+
+def charged(
+    podracer=online,
+    cost=lambda transitions: jnp.zeros_like(transitions.second.reward),
+    budget=0.1,
+    target_temperature=0.0,
+):
+    def make(algorithm, environment, *args, **kwargs):
+        algorithm = TCO(
+            algorithm,
+            cost=cost,
+            budget=budget,
+            price_optimizer=optax.sign_sgd(0.5),
+            target_temperature=target_temperature,
+            value_network=nn.Sequential([encoder(), nn.Dense(1)]),
+            advantage_network=Network(
+                feature_extractor=FeatureExtractor(
+                    observation_extractor=Identity(), action_extractor=Identity()
+                ),
+                head=nn.Sequential([nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu, nn.Dense(1)]),
+            ),
+            optimizer=adam(),
+            update_epochs=4,
+        )
+        return podracer(algorithm, environment, *args, **kwargs)
+
+    return make
 
 
 def ppo(
@@ -386,6 +416,62 @@ def reppo(
         alpha_optimizer=optimizer or optax.adam(1e-3),
         lagrangian_optimizer=optimizer or optax.adam(1e-3),
         auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
+
+
+def tcpo(
+    environment,
+    num_envs=32,
+    num_steps=16,
+    podracer=online,
+    optimizer=None,
+    cost=lambda transitions: jnp.zeros_like(transitions.second.reward),
+    budget=0.1,
+    target_temperature=0.0,
+):
+    def critic(num_bins):
+        return Network(
+            feature_extractor=FeatureExtractor(
+                observation_extractor=Identity(), action_extractor=Identity()
+            ),
+            head=nn.Sequential(
+                [nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu, nn.Dense(num_bins)]
+            ),
+        )
+
+    algorithm = TCPO(
+        cfg=TCPOConfig(
+            num_minibatches=4,
+            update_epochs=4,
+            gamma=0.99,
+            td_lambda=0.95,
+            target_kl=0.1,
+            target_entropy_scale=0.5,
+            num_kl_samples=4,
+            vmin=-1.0,
+            vmax=2.0,
+            num_bins=31,
+            action_dim=action_dim(environment),
+            cost_vmax=200.0,
+            budget=budget,
+            price_rate=0.5,
+        ),
+        actor=Network(
+            feature_extractor=encoder(),
+            head=SquashedGaussian(nn.Dense(2 * action_dim(environment))),
+        ),
+        critic=critic(31),
+        alpha=Parameter(),
+        lagrangian=Parameter(),
+        actor_optimizer=optimizer or optax.adam(1e-3),
+        critic_optimizer=optimizer or optax.adam(1e-3),
+        alpha_optimizer=optimizer or optax.adam(1e-3),
+        lagrangian_optimizer=optimizer or optax.adam(1e-3),
+        cost_critic=critic(31),
+        cost_critic_optimizer=optimizer or optax.adam(1e-3),
+        cost=cost,
+        target_temperature=target_temperature,
     )
     return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
 

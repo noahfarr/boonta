@@ -112,7 +112,7 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
 
     def record(params, apply, transitions, dist, variables, **kwargs):
         received.append({"params", "apply", "transitions", "dist", "variables", *kwargs})
-        replayed.append(apply(params).log_prob(transitions.second.action).shape)
+        replayed.append(apply(params, temperature=1.0).log_prob(transitions.second.action).shape)
         assert set(variables["intermediates"]) == {"features"}
         return 0.0
 

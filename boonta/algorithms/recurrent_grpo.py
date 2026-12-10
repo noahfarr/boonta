@@ -148,7 +148,7 @@ class RecurrentGRPO:
 
             loss = actor_loss + self.cfg.kl_coefficient * reference_kl
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 _, dist = self.network.apply(
                     params,
                     timesteps.obs,
@@ -156,19 +156,19 @@ class RecurrentGRPO:
                     timesteps.reward,
                     timesteps.done,
                     carry=carry,
-                    temperature=1.0,
+                    temperature=temperature,
                 )
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=trajectory,
                     dist=dist,
                     carry=carry,
                     variables=variables,
-                )
+                ))
             return loss, (
                 variables,
                 actor_loss,

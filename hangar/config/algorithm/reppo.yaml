@@ -8,6 +8,7 @@ algorithm:
   td_lambda: 0.95
   target_kl: 0.1
   target_entropy_scale: 0.5
+  critic_entropy_scale: 1.0
   num_kl_samples: 16
   vmin: 0.0
   vmax: 150.0

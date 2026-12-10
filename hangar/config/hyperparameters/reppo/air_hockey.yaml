@@ -1,0 +1,43 @@
+# @package _global_
+
+algorithm:
+  num_minibatches: 12
+  update_epochs: 2
+  vmin: -4.0
+  vmax: 8.0
+  num_bins: 301
+  target_entropy_scale: 3.0
+  critic_entropy_scale: 0.0
+
+optimizer:
+  alpha_lr: 3e-3
+
+podracer:
+  config:
+    num_steps: 24
+
+environment:
+  num_envs: 8192
+  kwargs:
+    every_fault: true
+
+num_steps: 200_000_000
+
+width: 512
+noise: 0.1
+action_scale: 1.0
+action_rate: 1.0
+relative: false
+repeat: 4
+
+shaping:
+  goal: 1.0
+  reach: 1.0
+
+tco:
+  constrained: false
+  points: 1.0
+  initial_price: 0.01
+  rate: 0.01
+  target_temperature: 0.0
+  update_epochs: 2

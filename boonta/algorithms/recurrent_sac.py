@@ -217,7 +217,7 @@ class RecurrentSAC:
             q_value = remove_feature_axis(q_value)
             loss = (alpha * log_prob - jnp.min(q_value, axis=0)).mean()
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 _, dist = self.actor.apply(
                     params,
                     timesteps.obs,
@@ -225,19 +225,19 @@ class RecurrentSAC:
                     timesteps.reward,
                     timesteps.done,
                     carry=carry,
-                    temperature=1.0,
+                    temperature=temperature,
                 )
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=trajectory,
                     dist=dist,
                     carry=carry,
                     variables=variables,
-                )
+                ))
             return loss, (variables, log_prob)
 
         def alpha_loss_fn(

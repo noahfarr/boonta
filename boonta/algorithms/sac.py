@@ -139,19 +139,19 @@ class SAC:
             )
             loss = (alpha * log_prob - jnp.min(q_value, axis=0)).mean()
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 return self.actor.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, transitions.first.obs, temperature=temperature
                 )
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
                     variables=variables,
-                )
+                ))
             return loss, (variables, log_prob)
 
         def alpha_loss_fn(

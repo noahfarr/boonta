@@ -4,6 +4,7 @@ from functools import partial
 
 import jax
 import jax.numpy as jnp
+import flax.linen as nn
 import numpy as np
 import optax
 import pytest
@@ -11,6 +12,7 @@ from jax.sharding import PartitionSpec as P
 
 import zoo
 from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
+from boonta.algorithms.wrappers import Lagrangian
 from boonta.algorithms.wrappers.population import Population
 from boonta.environments.wrappers import ChunkAction
 from boonta.utils import Timestep, Transition, remove_feature_axis
@@ -27,6 +29,10 @@ LEARNERS = [
     pytest.param(zoo.dqn, corridor, 400, id="dqn-corridor"),
     pytest.param(zoo.sac, reach, 1000, id="sac-reach"),
     pytest.param(zoo.reppo, reach, 300, id="reppo-reach"),
+    pytest.param(zoo.tcpo, reach, 300, id="tcpo-reach"),
+    pytest.param(lambda env: zoo.ppo(env, podracer=zoo.charged()), reach, 100, id="tco-ppo-reach"),
+    pytest.param(lambda env: zoo.sac(env, podracer=zoo.charged(zoo.online)), reach, 1000, id="tco-sac-reach"),
+    pytest.param(lambda env: zoo.reppo(env, podracer=zoo.charged()), reach, 300, id="tco-reppo-reach"),
     pytest.param(zoo.recurrent_ppo, recall, 100, id="recurrent_ppo-recall"),
     pytest.param(zoo.recurrent_grpo, recall, 100, id="recurrent_grpo-recall"),
     pytest.param(zoo.recurrent_pqn, recall, 100, id="recurrent_pqn-recall"),
@@ -76,6 +82,51 @@ def test_learns(build, environment, num_updates):
 
     returns = np.asarray(logs["episode_statistics/episode_return"])
     assert np.nanmean(returns) >= environment.solved
+
+
+@pytest.mark.parametrize("budget, log_price", [(0.0, 1.5), (2.0, -1.5)], ids=["overspending", "within"])
+def test_lagrangian_raises_its_price_only_while_cost_exceeds_the_budget(budget, log_price):
+    def priced(algorithm, environment, num_envs, num_steps):
+        algorithm = Lagrangian(
+            algorithm,
+            cost=lambda transitions: jnp.ones_like(transitions.second.reward),
+            budget=budget,
+            price_optimizer=optax.sign_sgd(0.5),
+            critic_network=nn.Sequential([zoo.encoder(), nn.Dense(1)]),
+            optimizer=zoo.adam(),
+        )
+        return zoo.online(algorithm, environment, num_envs, num_steps)
+
+    podracer = zoo.ppo(corridor(), podracer=priced)
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 3)
+    podracer.close(state)
+    assert float(state.algorithm_state.log_price) == pytest.approx(log_price)
+
+
+@pytest.mark.parametrize("budget, rises", [(0.0, True), (2.0, False)], ids=["overspending", "within"])
+def test_tcpo_raises_its_price_only_while_the_deployed_policy_overspends(budget, rises):
+    podracer = zoo.tcpo(
+        reach(), cost=lambda transitions: jnp.ones_like(transitions.second.reward), budget=budget
+    )
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 20)
+    podracer.close(state)
+    assert (float(state.algorithm_state.price) > 0.0) == rises
+
+
+@pytest.mark.parametrize("budget, rises", [(0.0, True), (2.0, False)], ids=["overspending", "within"])
+def test_tco_raises_its_price_only_while_the_target_policy_overspends(budget, rises):
+    podracer = zoo.reppo(
+        reach(),
+        podracer=zoo.charged(
+            cost=lambda transitions: jnp.ones_like(transitions.second.reward), budget=budget
+        ),
+    )
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 20)
+    podracer.close(state)
+    assert (float(state.algorithm_state.log_price) > 0.0) == rises
 
 
 RECURRENT = [

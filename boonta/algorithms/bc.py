@@ -67,19 +67,19 @@ class BC:
             entropy = jnp.mean(dist.entropy())
             loss = nll - self.cfg.entropy_coefficient * entropy
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, transitions.first.obs, temperature=temperature
                 )
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
                     variables=variables,
-                )
+                ))
             return loss, (variables, nll, entropy)
 
         (loss, (variables, nll, entropy)), grads = jax.value_and_grad(

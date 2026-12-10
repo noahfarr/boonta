@@ -27,6 +27,7 @@ class REPPOConfig:
     vmax: float
     num_bins: int
     action_dim: int
+    critic_entropy_scale: float = 1.0
 
     @property
     def support(self):
@@ -130,7 +131,7 @@ class REPPO:
                 alpha = jnp.exp(self.alpha.apply(state.alpha_params))
                 soft_reward = timestep.reward - self.cfg.gamma * (
                     1.0 - timestep.terminated
-                ) * alpha * next_log_prob
+                ) * self.cfg.critic_entropy_scale * alpha * next_log_prob
                 return soft_reward, next_value
 
             num_steps, *_ = transitions.second.reward.shape
@@ -199,25 +200,30 @@ class REPPO:
             actor_log_prob = dist.log_prob(target_actions).mean(axis=0)
             kl = target_log_prob - actor_log_prob
 
-            pathwise_loss = alpha * log_prob - q_value
+            def apply(params: PyTree, temperature: float) -> PyTree:
+                return self.actor.apply(
+                    params, transitions.first.obs, temperature=temperature
+                )
+
+            auxiliary = sum(
+                (
+                    auxiliary_loss(
+                        params=params,
+                        apply=apply,
+                        transitions=transitions,
+                        dist=dist,
+                        variables=variables,
+                    )
+                    for auxiliary_loss in self.auxiliary_losses
+                ),
+                0.0,
+            )
+
+            pathwise_loss = alpha * log_prob - q_value + auxiliary
             kl_loss = kl * lagrangian
             actor_loss = jnp.where(kl < self.cfg.target_kl, pathwise_loss, kl_loss)
 
             loss = actor_loss.mean()
-
-            def apply(params: PyTree) -> PyTree:
-                return self.actor.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
-
-            for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
-                    params=params,
-                    apply=apply,
-                    transitions=transitions,
-                    dist=dist,
-                    variables=variables,
-                )
             return loss, (variables, log_prob, kl)
 
         def alpha_loss_fn(
@@ -240,7 +246,7 @@ class REPPO:
             loss = -(log_lagrangian * (kl - self.cfg.target_kl)).mean()
             return loss, variables
 
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs, *_ = transitions.second.reward.shape
         batch_size = num_steps * num_envs
 
         state = state.replace(actor_target_params=state.params)

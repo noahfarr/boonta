@@ -16,6 +16,7 @@ from .recurrent_pqn import RecurrentPQN
 from .recurrent_sac import RecurrentSAC
 from .reppo import REPPO
 from .sac import SAC
+from .tcpo import TCPO
 
 __all__ = [
     "BC",
@@ -29,6 +30,7 @@ __all__ = [
     "PQN",
     "REPPO",
     "SAC",
+    "TCPO",
     "Algorithm",
     "Anchor",
     "RecurrentBC",

@@ -100,7 +100,7 @@ class RecurrentBC:
             entropy = jnp.sum(dist.entropy() * weight) / total
             loss = nll - self.cfg.entropy_coefficient * entropy
 
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 _, dist = self.network.apply(
                     params,
                     timesteps.obs,
@@ -108,19 +108,19 @@ class RecurrentBC:
                     timesteps.reward,
                     timesteps.done,
                     carry=carry,
-                    temperature=1.0,
+                    temperature=temperature,
                 )
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
                     carry=carry,
                     variables=variables,
-                )
+                ))
             return loss, (variables, nll, entropy)
 
         (loss, (variables, nll, entropy)), grads = jax.value_and_grad(

@@ -91,20 +91,20 @@ class PQN:
             target_q_value = transitions.aux["target_q_value"]
             td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
             loss = 0.5 * (td_error**2).mean()
-            def apply(params: PyTree) -> PyTree:
+            def apply(params: PyTree, temperature: float) -> PyTree:
                 return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, transitions.first.obs, temperature=temperature
                 )
 
             for auxiliary_loss in self.auxiliary_losses:
-                loss = loss + auxiliary_loss(
+                loss = loss + jnp.mean(auxiliary_loss(
                     params=params,
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
                     q_values=q_values,
                     variables=variables,
-                )
+                ))
             return loss, (variables, q_value)
 
         num_steps, num_envs = transitions.second.reward.shape

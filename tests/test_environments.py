@@ -61,7 +61,7 @@ STACKS = [
     pytest.param(lambda: Vectorize(StickyAction(Dial()), NUM_ENVS), id="sticky_action"),
     pytest.param(lambda: Vectorize(ChunkAction(Dial(), 3), NUM_ENVS), id="chunk_action"),
     pytest.param(lambda: Vectorize(TimeAwareObservation(Dial(), 100), NUM_ENVS), id="time_aware_observation"),
-    pytest.param(lambda: Vectorize(PBRS(Dial(), jnp.sum, gamma=0.9), NUM_ENVS), id="pbrs"),
+    pytest.param(lambda: Vectorize(PBRS(Dial(), lambda timestep: jnp.sum(timestep.obs), gamma=0.9), NUM_ENVS), id="pbrs"),
     pytest.param(lambda: Vectorize(Reasoning(Dial(), num_tokens=2), NUM_ENVS), id="reasoning"),
     pytest.param(lambda: NormalizeObservation(Vectorize(Dial(), NUM_ENVS)), id="normalize_observation"),
     pytest.param(lambda: NormalizeReward(Vectorize(Dial(), NUM_ENVS)), id="normalize_reward"),
@@ -438,7 +438,7 @@ def test_time_aware_observations_count_up_and_restart_with_the_episode():
 
 def test_pbrs_adds_the_discounted_change_in_potential():
     gamma = 0.9
-    environment = PBRS(Dial(), lambda obs: obs[0], gamma=gamma)
+    environment = PBRS(Dial(), lambda timestep: timestep.obs[0], gamma=gamma)
     state, _ = environment.init(jax.random.key(0))
     _, timesteps = play(environment, state, [jnp.int32(0)] * 3)
     np.testing.assert_allclose(
