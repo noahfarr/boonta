@@ -24,7 +24,7 @@ from boonta.artisans import Checkpoint, Render, Transcript, Video
 from boonta.podracers import anakin
 from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint
 from dummies import corridor
-from hangar.brief import brief, debrief
+from hangar.debrief import debrief
 
 NUM_ENVS, NUM_STEPS = 8, 4
 online = partial(zoo.online, devices=2)
@@ -380,33 +380,6 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(rece
     assert SHOW_CURSOR in process.stdout.read()
 
 
-def test_brief_lists_the_run_settings_but_not_hydra_loggers_or_artisans(capsys):
-    cfg = OmegaConf.create(
-        {
-            "seed": 0,
-            "algorithm": {"gamma": 0.99, "lr": 0.0003},
-            "hydra": {"job_name": "launch"},
-            "loggers": {"wandb": {"project": "elsewhere"}},
-            "artisans": {"checkpoint": {"interval": 7777}},
-        }
-    )
-
-    brief(cfg)
-
-    printed = capsys.readouterr().out
-    for shown in ("seed", "algorithm", "gamma", "0.99", "lr"):
-        assert shown in printed
-    for hidden in ("job_name", "launch", "project", "elsewhere", "interval", "7777"):
-        assert hidden not in printed
-
-
-def test_brief_prints_only_the_settings(capsys):
-    brief(OmegaConf.create({"seed": 0}))
-
-    printed = capsys.readouterr().out.splitlines()
-    assert [line.split("┃")[1].strip() for line in printed if "┃" in line] == ["setting"]
-
-
 class Layout:
     def __init__(self, array):
         self.array = array
@@ -488,7 +461,7 @@ TRAINED_WITH = [
 
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
-    debrief(OmegaConf.create({"metric": "training/return"}), run_dir, overrides, 1_000, 0.0, 30.0)
+    debrief(run_dir, overrides)
     *_, command = capsys.readouterr().out.strip().splitlines()
     return command.strip()
 
@@ -508,24 +481,21 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
     assert command == f"boonta evaluate 'checkpoint={tmp_path}/with space' 'network.sizes=[1,2]'"
 
 
-def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(capsys, tmp_path):
+def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
-    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
+    debrief(tmp_path, TRAINED_WITH)
 
-    printed = capsys.readouterr().out
-    for shown in ("20,000,000", "training/return", "3.5", "1:06:40"):
-        assert shown in printed
-    assert f"boonta evaluate checkpoint={tmp_path} algorithm=ippo" in printed
+    printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert printed[0] == "evaluate this run with"
+    assert printed[1].strip().startswith(f"boonta evaluate checkpoint={tmp_path} algorithm=ippo")
+    assert len(printed) == 2
 
 
-def test_debrief_says_so_when_no_checkpoint_was_saved(capsys, tmp_path):
-    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
+def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
+    debrief(tmp_path, TRAINED_WITH)
 
-    printed = capsys.readouterr().out
-    assert "no checkpoint saved" in printed and "n/a" in printed
-    assert "boonta evaluate" not in printed
-    assert "logger=[dashboard,orbax] artisan=checkpoint" in printed
+    assert capsys.readouterr().out == ""
 
 
 def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(monkeypatch):
