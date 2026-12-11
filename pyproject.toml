@@ -193,7 +193,7 @@ explicit = true
 [tool.uv.sources]
 bluffjax = { git = "https://github.com/AryamanReddi99/bluffjax" }
 carbs = { git = "https://github.com/imbue-ai/carbs.git" }
-hydra-slurmpilot-launcher = { git = "ssh://git@github.com/noahfarr/hydra-slurmpilot-launcher.git" }
+hydra-slurmpilot-launcher = { git = "https://github.com/noahfarr/hydra-slurmpilot-launcher.git" }
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
 jaxued = { git = "https://github.com/DramaCow/jaxued", rev = "0f8f1284677375b889e4f13a32c9617cd009f8c4" }
