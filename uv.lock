@@ -1520,7 +1520,7 @@ requires-dist = [
     { name = "jumanji", marker = "extra == 'jumanji'" },
     { name = "kinetix-env", marker = "extra == 'kinetix'" },
     { name = "libero", marker = "extra == 'libero'", git = "https://github.com/Lifelong-Robot-Learning/LIBERO" },
-    { name = "lox", git = "https://github.com/huterguier/lox" },
+    { name = "lox", git = "https://github.com/huterguier/lox?rev=054160aaa156fcb833c6e49fbf520f609b4e5a7a" },
     { name = "mapox", marker = "extra == 'mapox'", git = "https://github.com/gabe00122/mapox" },
     { name = "minari", extras = ["hdf5"], marker = "extra == 'minari'", specifier = ">=0.5.3" },
     { name = "minatar", marker = "extra == 'minatar'", specifier = ">=1.0.15" },
@@ -8128,7 +8128,7 @@ wheels = [
 [[package]]
 name = "lox"
 version = "0.3.2"
-source = { git = "https://github.com/huterguier/lox#cb7dc207bf981e7ebe189e6b3cb433135b77ef45" }
+source = { git = "https://github.com/huterguier/lox?rev=054160aaa156fcb833c6e49fbf520f609b4e5a7a#054160aaa156fcb833c6e49fbf520f609b4e5a7a" }
 dependencies = [
     { name = "jax", marker = "sys_platform == 'darwin' or sys_platform == 'linux' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
     { name = "jax", marker = "sys_platform == 'darwin' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },

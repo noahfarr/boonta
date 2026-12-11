@@ -173,7 +173,7 @@ isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
 jaxued = { git = "https://github.com/DramaCow/jaxued", rev = "0f8f1284677375b889e4f13a32c9617cd009f8c4" }
 libero = { git = "https://github.com/Lifelong-Robot-Learning/LIBERO" }
-lox = { git = "https://github.com/huterguier/lox" }
+lox = { git = "https://github.com/huterguier/lox", rev = "054160aaa156fcb833c6e49fbf520f609b4e5a7a" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
 performax = { git = "https://github.com/noahfarr/performax", rev = "f22adf27970a4bfff51d364e757e47be6b0a62ee" }
 pynes = { git = "ssh://git@github.com/noahfarr/pynes.git", rev = "150735eb55be0b0e46da226ff308cfde8fc875ac" }
