@@ -123,7 +123,7 @@ class FlowGRPO:
         action, (latents, log_probs) = jax.lax.scan(
             denoise, x, (jnp.stack(keys), times[:-1], times[1:])
         )
-        latents = jnp.concatenate([x[None], latents])
+        latents = jnp.concatenate([jnp.expand_dims(x, 0), latents])
         return (
             state,
             carry,
