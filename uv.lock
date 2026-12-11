@@ -3878,7 +3878,7 @@ wheels = [
 [[package]]
 name = "hydra-slurmpilot-launcher"
 version = "0.1.0"
-source = { git = "https://github.com/noahfarr/hydra-slurmpilot-launcher.git#84a4fd9a37c7347cbd2c1bf56f54702adea409e3" }
+source = { git = "https://github.com/noahfarr/hydra-slurmpilot-launcher.git#158d5334fe1039ee7b9e00a84cacdabf42eb24a6" }
 dependencies = [
     { name = "hydra-core" },
     { name = "slurmpilot" },
