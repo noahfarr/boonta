@@ -140,12 +140,6 @@ recipe(
             },
             "num_steps": 131_000_000,
         },
-        "isaaclab/locomotion/anymal_c_flat": {
-            "num_steps": 30_000_000,
-        },
-        "isaaclab/locomotion/anymal_c_rough": {
-            "num_steps": 147_000_000,
-        },
         "isaaclab/manipulation/franka_cabinet": {
             "algorithm": {
                 "entropy_coefficient": 0.001,
@@ -190,15 +184,6 @@ recipe(
                 "learning_rate": 0.0005,
             },
             "num_steps": 655_000_000,
-        },
-        "isaaclab/multirotor/quadcopter": {
-            "algorithm": {
-                "entropy_coefficient": 0.0,
-            },
-            "recipe": {
-                "learning_rate": 0.0005,
-            },
-            "num_steps": 20_000_000,
         },
     },
 )
