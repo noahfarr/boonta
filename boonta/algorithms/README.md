@@ -169,9 +169,7 @@ official formulas number for number:
 - every Dense kernel gets a mirrored low-rank direction σ A Bᵀ / √rank, every
   parameter with at most one axis (biases, norm scales) a mirrored full-rank
   Gaussian one, and every other parameter (embeddings, convolutions) none;
-- fitness is centred over the population, or within groups of
-  `algorithm.group_size` members, and divided by the population's
-  √(var + 1e-5);
+- fitness is centred over the population and divided by √(var + 1e-5);
 - the optimizer receives −√N times the mean over members of score times
   direction.
 

@@ -28,7 +28,6 @@ class EGGROLLConfig:
     sigma: float = 0.05
     temperature: float = 0.0
     noise_reuse: int = 1
-    group_size: int = 0
 
     def __post_init__(self):
         if self.population_size < 2 or self.population_size % 2:
@@ -37,8 +36,6 @@ class EGGROLLConfig:
             raise ValueError("EGGROLL requires positive rank and finite positive sigma")
         if self.noise_reuse < 0:
             raise ValueError("EGGROLL noise_reuse must be non-negative")
-        if self.group_size < 0 or (self.group_size and self.population_size % self.group_size):
-            raise ValueError("EGGROLL group_size must be zero or divide population_size")
 
 
 @struct.dataclass(frozen=True)
@@ -136,9 +133,7 @@ class EGGROLL:
         )
         returns = jnp.where(alive, rewards, 0).sum(axis=0)
         fitness = returns.reshape(self.cfg.population_size, -1).mean(axis=1)
-        groups = fitness.reshape(-1, self.cfg.group_size or self.cfg.population_size)
-        scores = (groups - groups.mean(axis=-1, keepdims=True)).ravel()
-        scores = scores / jnp.sqrt(fitness.var() + 1e-5)
+        scores = (fitness - fitness.mean()) / jnp.sqrt(fitness.var() + 1e-5)
         weights = (
             -self.cfg.sigma * (scores[::2] - scores[1::2]) / math.sqrt(self.cfg.population_size)
         )

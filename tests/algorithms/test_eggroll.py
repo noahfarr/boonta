@@ -132,9 +132,8 @@ def test_each_member_plays_the_official_perturbed_weights(network, features):
         np.testing.assert_allclose(outputs[pair, side], expected, atol=1e-5)
 
 
-@pytest.mark.parametrize("group_size", [0, 2])
-def test_update_matches_the_official_eggroll_update(group_size):
-    cfg = EGGROLLConfig(population_size=4, rank=2, sigma=0.2, group_size=group_size)
+def test_update_matches_the_official_eggroll_update():
+    cfg = EGGROLLConfig(population_size=4, rank=2, sigma=0.2)
     algorithm = EGGROLL(cfg, Categorical(mlp((3, 2))), optax.sgd(0.5))
     obs = jnp.arange(24, dtype=jnp.float32).reshape(8, 3) / 24
     state, _ = algorithm.init(jax.random.key(0), Timestep(obs=obs, reward=jnp.zeros(8)))
@@ -151,10 +150,9 @@ def test_update_matches_the_official_eggroll_update(group_size):
         state, jax.random.key(1), Transition(second=second)
     )
 
-    # official: scores centred over the population or within groups, divided by
-    # the population's sqrt(var + 1e-5); gradient -sqrt(N) * mean_i(z_i * noise_i)
-    groups = raw.reshape(-1, group_size or 4)
-    z = (groups - groups.mean(-1, keepdims=True)).ravel() / jnp.sqrt(raw.var() + 1e-5)
+    # official: scores centred and divided by sqrt(var + 1e-5);
+    # gradient -sqrt(N) * mean_i(z_i * noise_i)
+    z = (raw - raw.mean()) / jnp.sqrt(raw.var() + 1e-5)
     in_ndims = {layer.path: layer.in_ndim for layer in state.layers}
     members = _official(state.params, state.noise_key, in_ndims, 2, cfg.rank, cfg.sigma)
     noises = [jax.tree.map(jnp.subtract, m, state.params) for m in members]
