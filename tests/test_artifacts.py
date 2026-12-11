@@ -456,6 +456,8 @@ TRAINED_WITH = [
     "seed=3",
     "num_steps=1_000",
     "hydra/launcher=submitit",
+    "curriculum=plr",
+    "curriculum.replay_probability=0.8",
 ]
 
 

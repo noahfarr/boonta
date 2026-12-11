@@ -13,6 +13,7 @@ DROPPED_OVERRIDES = (
     "num_processes",
     "checkpoint",
     "metric",
+    "curriculum",
     "hydra",
 )
 
