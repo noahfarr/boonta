@@ -3,7 +3,7 @@ name = "boonta"
 version = "0.1.0"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "distrax>=0.1.9",
     "flashbax>=0.1.3",
@@ -29,7 +29,7 @@ benchmark = [
     "wandb>=0.28.0",
 ]
 bluffjax = [
-    "bluffjax; python_full_version >= '3.12'",
+    "bluffjax",
 ]
 brax = [
     "brax",
@@ -60,12 +60,14 @@ huggingface = [
     "tokenizers>=0.20",
 ]
 isaaclab = [
-    "isaaclab[isaacsim]==2.3.2.post1; python_full_version < '3.12' and sys_platform == 'linux'",
-    "torch==2.7.0; python_full_version < '3.12' and sys_platform == 'linux'",
-    "torchvision==0.22.0; python_full_version < '3.12' and sys_platform == 'linux'",
+    "isaaclab[isaacsim]==3.0.0; python_full_version < '3.13' and sys_platform == 'linux'",
+    "torch==2.11.0; python_full_version < '3.13' and sys_platform == 'linux'",
+    "torchvision==0.26.0; python_full_version < '3.13' and sys_platform == 'linux'",
+    "opencv-python-headless-noffmpeg==4.14.0.94rc3; python_full_version < '3.13' and sys_platform == 'linux'",
+    "tinyobjloader==2.0.0rc13; python_full_version < '3.13' and sys_platform == 'linux'",
 ]
 isaaclab-arena = [
-    "isaaclab-arena; python_full_version >= '3.12' and python_full_version < '3.13'",
+    "isaaclab-arena; python_full_version < '3.13'",
 ]
 jaxmarl = [
     "jaxmarl",
@@ -104,8 +106,8 @@ pynes = [
     "pynes",
 ]
 slurm = [
-    "slurmpilot; python_full_version >= '3.12'",
-    "hydra-slurmpilot-launcher; python_full_version >= '3.12'",
+    "slurmpilot",
+    "hydra-slurmpilot-launcher",
 ]
 trueskill = [
     "trueskill>=0.4.5",
@@ -135,6 +137,10 @@ conflicts = [
       { extra = "jaxtari" },
       { extra = "isaaclab" },
     ],
+    [
+      { extra = "isaaclab" },
+      { group = "sweep" },
+    ],
 ]
 override-dependencies = [
     "jax[cpu]>=0.10.2,<0.11; sys_platform == 'darwin'",
@@ -149,11 +155,13 @@ override-dependencies = [
     "huggingface-hub>=1.24.0",
     "click>=8.1.7",
     "nvidia-cudnn-cu12>=9.8; sys_platform == 'linux'",
+    "urllib3>=2.8.0",
 ]
 
 [[tool.uv.index]]
 name = "nvidia"
 url = "https://pypi.nvidia.com"
+explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cu128"
@@ -173,16 +181,17 @@ isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
 jaxued = { git = "https://github.com/DramaCow/jaxued", rev = "0f8f1284677375b889e4f13a32c9617cd009f8c4" }
 libero = { git = "https://github.com/Lifelong-Robot-Learning/LIBERO" }
-lox = { git = "https://github.com/huterguier/lox", rev = "054160aaa156fcb833c6e49fbf520f609b4e5a7a" }
+lox = { git = "https://github.com/huterguier/lox", rev = "7549cdf67848fc75d10eaf513b8b5413d1cb569f" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
 performax = { git = "https://github.com/noahfarr/performax", rev = "f22adf27970a4bfff51d364e757e47be6b0a62ee" }
 pynes = { git = "ssh://git@github.com/noahfarr/pynes.git", rev = "150735eb55be0b0e46da226ff308cfde8fc875ac" }
 slurmpilot = { git = "https://github.com/noahfarr/slurmpilot.git", branch = "feat/spignore" }
 torch = [
-    { index = "pytorch-cu128", marker = "python_full_version < '3.12'" },
-    { index = "pytorch-cpu", marker = "python_full_version >= '3.12'" },
+    { index = "pytorch-cu128", extra = "isaaclab" },
+    { index = "pytorch-cpu", group = "sweep" },
 ]
-torchvision = [{ index = "pytorch-cu128", marker = "python_full_version < '3.12'" }]
+torchvision = [{ index = "pytorch-cu128", extra = "isaaclab" }]
+opencv-python-headless-noffmpeg = [{ index = "nvidia", extra = "isaaclab" }]
 
 [project.entry-points.submitit]
 executor = "hydra_plugins.hydra_determined_launcher.launcher:DeterminedExecutor"
@@ -219,5 +228,5 @@ sweep = [
     "hydra-submitit-launcher>=1.2",
     "pyyaml>=6.0",
     "submitit>=1.5",
-    "torch; python_full_version >= '3.12'",
+    "torch",
 ]
