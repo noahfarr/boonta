@@ -23,6 +23,7 @@ LEARNERS = [
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
     pytest.param(zoo.mmd, corridor, 100, id="mmd-corridor"),
     pytest.param(zoo.grpo, corridor, 100, id="grpo-corridor"),
+    pytest.param(zoo.flow_grpo, reach, 300, id="flow_grpo-reach"),
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),
     pytest.param(zoo.dqn, corridor, 400, id="dqn-corridor"),
     pytest.param(zoo.sac, reach, 1000, id="sac-reach"),
@@ -210,6 +211,7 @@ DATA_PARALLEL = [
     pytest.param(zoo.ppo, corridor, 3, id="ppo"),
     pytest.param(zoo.mmd, corridor, 3, id="mmd"),
     pytest.param(zoo.grpo, corridor, 3, id="grpo"),
+    pytest.param(zoo.flow_grpo, reach, 3, id="flow_grpo"),
     pytest.param(zoo.pqn, corridor, 3, id="pqn"),
     pytest.param(zoo.reppo, reach, 3, id="reppo"),
     pytest.param(zoo.recurrent_ppo, recall, 3, id="recurrent_ppo"),
@@ -344,6 +346,10 @@ def log_prob_gap(transitions, dist, **kwargs):
     return jnp.abs(dist.log_prob(transitions.second.action) - transitions.aux["log_prob"])
 
 
+def denoising_log_prob_gap(log_prob, old_log_prob, **kwargs):
+    return jnp.abs(log_prob - old_log_prob)
+
+
 def q_value_gap(transitions, q_values, **kwargs):
     return jnp.abs(q_values - transitions.aux["q_values"])
 
@@ -374,6 +380,7 @@ REPLAYERS = [
     pytest.param(zoo.ppo, corridor, log_prob_gap, id="ppo"),
     pytest.param(zoo.mmd, corridor, log_prob_gap, id="mmd"),
     pytest.param(zoo.grpo, corridor, log_prob_gap, id="grpo"),
+    pytest.param(zoo.flow_grpo, reach, denoising_log_prob_gap, id="flow_grpo"),
     pytest.param(zoo.pqn, corridor, q_value_gap, id="pqn"),
     pytest.param(zoo.recurrent_ppo, recall, log_prob_gap, id="recurrent_ppo"),
     pytest.param(zoo.recurrent_grpo, recall, log_prob_gap, id="recurrent_grpo"),

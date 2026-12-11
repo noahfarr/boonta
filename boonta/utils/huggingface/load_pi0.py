@@ -93,11 +93,18 @@ def table(num_layers: int) -> dict:
 
 
 def template(
-    stack, image_size: int, proprioception_dim: int, language_length: int
+    stack,
+    image_size: int,
+    proprioception_dim: int,
+    language_length: int,
+    num_cameras: int,
 ) -> dict:
     key = jax.random.key(0)
     obs = {
-        "image": jax.ShapeDtypeStruct((1, image_size, image_size, 3), jnp.float32),
+        "image": jax.ShapeDtypeStruct(
+            (1, num_cameras, image_size, image_size, 3), jnp.float32
+        ),
+        "image_mask": jax.ShapeDtypeStruct((1, num_cameras), jnp.bool_),
         "language": jax.ShapeDtypeStruct((1, language_length), jnp.int32),
         "language_mask": jax.ShapeDtypeStruct((1, language_length), jnp.bool_),
         "proprioception": jax.ShapeDtypeStruct((1, proprioception_dim), jnp.float32),
@@ -115,6 +122,7 @@ def load_pi0(
     image_size: int,
     proprioception_dim: int,
     language_length: int,
+    num_cameras: int,
 ) -> dict:
     sources = table(stack.num_layers)
 
@@ -124,7 +132,9 @@ def load_pi0(
         weight = transform(jnp.asarray(state[source]), target.shape)
         return weight.astype(target.dtype)
 
-    full_template = template(stack, image_size, proprioception_dim, language_length)
+    full_template = template(
+        stack, image_size, proprioception_dim, language_length, num_cameras
+    )
     rest_template = {k: v for k, v in full_template.items() if k != "vision"}
 
     params = dict(jax.tree_util.tree_map_with_path(leaf, rest_template))

@@ -30,7 +30,9 @@ class JointSelfAttention(nn.Module):
     param_dtype: Dtype = jnp.float32
 
     @nn.compact
-    def __call__(self, xs: tuple[Array, ...], mask: Array) -> tuple[Array, ...]:
+    def __call__(
+        self, xs: tuple[Array, ...], mask: Array, positions: Array
+    ) -> tuple[Array, ...]:
         projection = partial(
             nn.DenseGeneral,
             use_bias=False,
@@ -66,7 +68,6 @@ class JointSelfAttention(nn.Module):
         key = jnp.concatenate(keys, axis=1)
         value = jnp.concatenate(values, axis=1)
 
-        positions = jnp.arange(query.shape[1])
         query, key, _ = rotary_positional_embedding(
             query, key, positions, positions, max_wavelength=self.max_wavelength
         )
@@ -125,11 +126,13 @@ class PI0Layer(nn.Module):
     param_dtype: Dtype = jnp.float32
 
     @nn.compact
-    def __call__(self, xs: tuple[Array, ...], mask: Array) -> tuple[Array, ...]:
+    def __call__(
+        self, xs: tuple[Array, ...], mask: Array, positions: Array
+    ) -> tuple[Array, ...]:
         rms_norm = partial(nn.RMSNorm, dtype=self.dtype, param_dtype=self.param_dtype)
 
         skip = xs
-        normed = tuple(
+        attention_inputs = tuple(
             rms_norm(name=f"attention_norm_{i}")(x) for i, x in enumerate(xs)
         )
 
@@ -142,7 +145,7 @@ class PI0Layer(nn.Module):
             dtype=self.dtype,
             param_dtype=self.param_dtype,
             name="attention",
-        )(normed, mask)
+        )(attention_inputs, mask, positions)
 
         xs = tuple(x + y for x, y in zip(skip, ys, strict=True))
 
@@ -189,11 +192,18 @@ class PI0(nn.Module):
         vlm, action_expert = self.experts
         dense = partial(nn.Dense, dtype=self.dtype, param_dtype=self.param_dtype)
 
-        batch_size, *_ = image.shape
+        batch_size, num_cameras, *image_shape = image.shape
         _, image_embeddings = self.vision(
-            None, image, jnp.zeros((batch_size,), dtype=bool)
+            None,
+            image.reshape(batch_size * num_cameras, *image_shape),
+            jnp.zeros((batch_size * num_cameras,), dtype=bool),
         )
         image_embeddings = dense(vlm.features, name="image_embedding")(image_embeddings)
+        _, num_patches_per_camera, _ = image_embeddings.shape
+        image_embeddings = image_embeddings.reshape(
+            batch_size, num_cameras * num_patches_per_camera, vlm.features
+        )
+        image_mask = jnp.repeat(obs["image_mask"], num_patches_per_camera, axis=1)
         language_embeddings = nn.Embed(
             self.vocab_size,
             vlm.features,
@@ -201,6 +211,9 @@ class PI0(nn.Module):
             param_dtype=self.param_dtype,
             name="language_embedding",
         )(language)
+        language_embeddings = language_embeddings * jnp.sqrt(vlm.features).astype(
+            language_embeddings.dtype
+        )
         prefix_embeddings = jnp.concatenate(
             [image_embeddings, language_embeddings], axis=1
         )
@@ -248,13 +261,14 @@ class PI0(nn.Module):
         )
         input_mask = jnp.concatenate(
             [
-                jnp.ones((batch_size, num_patches), dtype=bool),
+                image_mask,
                 language_mask,
                 jnp.ones((batch_size, 1 + action_horizon), dtype=bool),
             ],
             axis=1,
         )
         mask = joint_attention_mask(input_mask, segment_starts)
+        positions = jnp.cumsum(input_mask, axis=1) - 1
 
         xs = (
             prefix_embeddings,
@@ -270,7 +284,7 @@ class PI0(nn.Module):
                 dtype=self.dtype,
                 param_dtype=self.param_dtype,
                 name=f"layers_{i}",
-            )(xs, mask)
+            )(xs, mask, positions)
 
         rms_norm = partial(nn.RMSNorm, dtype=self.dtype, param_dtype=self.param_dtype)
         _, actions = tuple(

@@ -1,0 +1,13 @@
+# @package _global_
+
+algorithm:
+  _target_: boonta.algorithms.flow_grpo.FlowGRPOConfig
+  group_size: 24
+  num_minibatches: 4
+  update_epochs: 1
+  clip_coefficient: 0.0001
+  kl_coefficient: 0.04
+  gamma: 1.0
+  num_denoising_steps: 10
+  noise_level: 0.7
+  advantage_clip: 5.0

@@ -85,9 +85,7 @@ kinetix = [
     "kinetix-env",
 ]
 libero = [
-    "libero",
-    "robosuite==1.4.1",
-    "bddl",
+    "hf-libero>=0.1.6,<0.2; sys_platform == 'linux'",
 ]
 mapox = [
     "mapox",
@@ -125,6 +123,22 @@ xland-minigrid = [
 [tool.uv]
 conflicts = [
     [
+      { extra = "libero" },
+      { extra = "brax" },
+    ],
+    [
+      { extra = "libero" },
+      { extra = "mujoco-playground" },
+    ],
+    [
+      { extra = "libero" },
+      { extra = "isaaclab" },
+    ],
+    [
+      { extra = "libero" },
+      { extra = "isaaclab-arena" },
+    ],
+    [
       { extra = "slurm" },
       { extra = "isaaclab" },
       { extra = "isaaclab-arena" },
@@ -142,6 +156,10 @@ conflicts = [
       { group = "sweep" },
     ],
 ]
+constraint-dependencies = [
+    "mujoco>=3.3",
+    "mujoco-mjx<4",
+]
 override-dependencies = [
     "jax[cpu]>=0.10.2,<0.11; sys_platform == 'darwin'",
     "jax[cuda12]>=0.10.2,<0.11; sys_platform == 'linux'",
@@ -150,7 +168,6 @@ override-dependencies = [
     "scipy>=1.14",
     "brax>=0.13",
     "jax2d>=1.0.2",
-    "mujoco>=3.3",
     "numpy>=2.0",
     "huggingface-hub>=1.24.0",
     "click>=8.1.7",
@@ -180,7 +197,6 @@ hydra-slurmpilot-launcher = { git = "ssh://git@github.com/noahfarr/hydra-slurmpi
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
 jaxued = { git = "https://github.com/DramaCow/jaxued", rev = "0f8f1284677375b889e4f13a32c9617cd009f8c4" }
-libero = { git = "https://github.com/Lifelong-Robot-Learning/LIBERO" }
 lox = { git = "https://github.com/huterguier/lox", rev = "7549cdf67848fc75d10eaf513b8b5413d1cb569f" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
 performax = { git = "https://github.com/noahfarr/performax", rev = "f22adf27970a4bfff51d364e757e47be6b0a62ee" }

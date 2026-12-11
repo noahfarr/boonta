@@ -4,14 +4,9 @@ environment:
   namespace: libero
   suite: ???
   env_id: 0
-  horizon: 300
   kwargs:
     task_suite_name: ${environment.suite}
     image_size: 224
     num_envs: ${environment.num_envs}
-
-algorithm:
-  action_horizon: 50
-
-dataloader:
-  path: ???
+    group_size: 1
+    chunk_size: 1
