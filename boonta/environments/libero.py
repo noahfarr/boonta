@@ -48,6 +48,7 @@ class Libero(Environment):
         image_size: int = 224,
         num_settle_steps: int = 10,
         max_episode_steps: int | None = None,
+        chunk_size: int = 1,
     ):
         from libero.libero import benchmark, get_libero_path
 
@@ -64,6 +65,7 @@ class Libero(Environment):
         self.image_size = image_size
         self.num_settle_steps = num_settle_steps
         self.max_episode_steps = max_episode_steps or MAX_EPISODE_STEPS[task_suite_name]
+        self.chunk_size = chunk_size
         self.simulators = []
 
         self.image_shape = jax.ShapeDtypeStruct(
@@ -75,7 +77,7 @@ class Libero(Environment):
         self.flags_shape = jax.ShapeDtypeStruct((num_envs,), jnp.bool_)
 
     def time_limit(self) -> int:
-        return self.max_episode_steps
+        return -(-self.max_episode_steps // self.chunk_size)
 
     def extract_obs(self, obs):
         image = np.stack([obs[camera][::-1, ::-1] for camera in CAMERAS])
@@ -119,11 +121,16 @@ class Libero(Environment):
 
     def advance(self, actions, seeds, time):
         observations, rewards, terminations, truncations = [], [], [], []
-        for index, (action, seed) in enumerate(zip(actions, seeds)):
+        for index, (chunk, seed) in enumerate(zip(actions, seeds)):
             simulator = self.simulator(index)
-            obs, reward, done, _ = simulator.step(np.asarray(action, np.float32))
-            terminated = bool(done) or bool(simulator.check_success())
-            truncated = not terminated and time[index] >= self.max_episode_steps
+            reward, terminated, truncated = 0.0, False, False
+            for offset, action in enumerate(chunk):
+                obs, step_reward, done, _ = simulator.step(np.asarray(action, np.float32))
+                reward += step_reward
+                terminated = bool(done) or bool(simulator.check_success())
+                truncated = not terminated and time[index] + offset + 1 >= self.max_episode_steps
+                if terminated or truncated:
+                    break
             observation = self.extract_obs(obs)
             if terminated or truncated:
                 observation = self.reset(index, seed)
@@ -153,7 +160,7 @@ class Libero(Environment):
         flags = jnp.zeros((self.num_envs,), bool)
         return LiberoState(jnp.zeros((self.num_envs,), jnp.int32)), Timestep(
             obs={"image": image, "proprioception": proprioception},
-            action=jnp.zeros((self.num_envs, ACTION_DIM), jnp.float32),
+            action=jnp.zeros((self.num_envs, *self.action_space().shape), jnp.float32),
             reward=jnp.zeros((self.num_envs,), jnp.float32),
             terminated=~flags,
             truncated=flags,
@@ -163,7 +170,6 @@ class Libero(Environment):
     def step(
         self, key: Key, state: LiberoState, action: Array
     ) -> tuple[LiberoState, Timestep]:
-        time = state.time + 1
         image, proprioception, reward, terminated, truncated = io_callback(
             self.advance,
             (
@@ -175,9 +181,9 @@ class Libero(Environment):
             ),
             action,
             self.seeds(key),
-            time,
+            state.time,
         )
-        time = jnp.where(terminated | truncated, 0, time)
+        time = jnp.where(terminated | truncated, 0, state.time + self.chunk_size)
         return LiberoState(time), Timestep(
             obs={"image": image, "proprioception": proprioception},
             action=action,
@@ -188,7 +194,9 @@ class Libero(Environment):
         )
 
     def action_space(self) -> Space:
-        return Space(shape=(ACTION_DIM,), dtype=jnp.float32, low=-1.0, high=1.0)
+        return Space(
+            shape=(self.chunk_size, ACTION_DIM), dtype=jnp.float32, low=-1.0, high=1.0
+        )
 
     def observation_space(self) -> dict[str, Space]:
         return {
@@ -215,6 +223,7 @@ def make(
     image_size: int = 224,
     num_settle_steps: int = 10,
     max_episode_steps: int | None = None,
+    chunk_size: int = 1,
     **kwargs,
 ) -> Batched:
     env = Libero(
@@ -225,5 +234,6 @@ def make(
         image_size=image_size,
         num_settle_steps=num_settle_steps,
         max_episode_steps=max_episode_steps,
+        chunk_size=chunk_size,
     )
     return Batched(env, num_envs=num_envs)
