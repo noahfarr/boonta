@@ -29,7 +29,7 @@ from boonta.utils import PyTree
 
 WIDTH = 80
 SPEEDS = (
-    ("Training", "training/SPS"),
+    ("Training", "monitor/SPS"),
     ("Environment", "environment/SPS"),
     ("Rollout", "rollout/SPS"),
     ("Update", "update/SPS"),
@@ -37,8 +37,8 @@ SPEEDS = (
 HEADER_GROUPS = ("monitor", "gpu", "cpu", "summary")
 SPEED_GROUPS = ("environment", "rollout", "update")
 EPISODE_GROUP = "training"
-PODRACER = "🏎️"
-TRACK = 18
+PODRACER = "=≡◖"
+TRACK = 20
 
 
 def _uncover() -> None:
@@ -187,8 +187,8 @@ class DashboardLogger:
             parts[0] += f"/{abbreviate(self.total_timesteps)}"
         if self.epoch():
             parts.append(f"epoch {self.epoch()}")
-        if "training/SPS" in self.metrics:
-            parts.append(f"{abbreviate(self.metrics['training/SPS'])} SPS")
+        if "monitor/SPS" in self.metrics:
+            parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
         parts += [f"{name} {number(value)}" for name, value in self.episode_statistics()[:2]]
         parts.append(f"{timedelta(seconds=int(time.monotonic() - self.start))} elapsed")
         return " · ".join(parts)
@@ -210,15 +210,16 @@ class DashboardLogger:
 
     def header(self) -> Table:
         self.frame += 1
-        position = (TRACK - 1) - self.frame % TRACK
-        track = RichText(" " * position + PODRACER + " " * (TRACK - 1 - position))
+        span = TRACK - len(PODRACER)
+        position = span - self.frame % (span + 1)
+        track = RichText(" " * position + PODRACER + " " * (span - position), style="yellow")
         usage = RichText()
         for label, key, scale, unit in (
             ("GPU", "gpu/utilization", 100, "%"),
             ("VRAM", "gpu/memory_consumption", 1, "G"),
             ("RAM", "cpu/memory_consumption", 1, "G"),
         ):
-            if key in self.metrics:
+            if key in self.metrics and (label != "VRAM" or "gpu/utilization" in self.metrics):
                 usage.append(f"  {label} ", style="cyan")
                 usage.append_text(cell(f"{self.metrics[key] * scale:.0f}{unit}" if unit == "%" else f"{self.metrics[key]:.1f}{unit}"))
         grid = Table.grid(expand=True)
