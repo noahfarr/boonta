@@ -13,9 +13,18 @@ from boonta.utils import Array, Key, Timestep
 from .environment import Environment
 from .spaces import Space
 
-PROPRIOCEPTION_KEYS = ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos")
-PROPRIOCEPTION_DIM = 3 + 4 + 2
+CAMERAS = ("agentview_image", "robot0_eye_in_hand_image")
+PROPRIOCEPTION_DIM = 3 + 3 + 2
 ACTION_DIM = 7
+NO_OP = np.array([0, 0, 0, 0, 0, 0, -1], dtype=np.float32)
+
+
+def axis_angle(quaternion):
+    w = np.clip(quaternion[3], -1.0, 1.0)
+    sine = np.sqrt(max(1.0 - w * w, 0.0))
+    if sine < 1e-10:
+        return np.zeros(3, np.float32)
+    return quaternion[:3] * 2.0 * np.arccos(w) / sine
 
 
 @struct.dataclass
@@ -29,7 +38,8 @@ class Libero(Environment):
         task_suite_name: str,
         task_id: int,
         num_envs: int = 1,
-        image_size: int = 128,
+        image_size: int = 224,
+        num_settle_steps: int = 10,
     ):
         from libero.libero import benchmark, get_libero_path
 
@@ -42,19 +52,28 @@ class Libero(Environment):
         self.init_states = task_suite.get_task_init_states(task_id)
         self.image_size = image_size
         self.num_envs = num_envs
+        self.num_settle_steps = num_settle_steps
         self.simulators = {}
         self.lock = threading.Lock()
         self.slots = itertools.count()
 
-        self.image_shape = jax.ShapeDtypeStruct((image_size, image_size, 3), jnp.uint8)
+        self.image_shape = jax.ShapeDtypeStruct(
+            (len(CAMERAS), image_size, image_size, 3), jnp.uint8
+        )
         self.proprioception_shape = jax.ShapeDtypeStruct(
             (PROPRIOCEPTION_DIM,), jnp.float32
         )
 
     def extract_obs(self, obs):
-        image = np.ascontiguousarray(obs["agentview_image"][::-1])
+        image = np.ascontiguousarray(
+            np.stack([obs[camera][::-1, ::-1] for camera in CAMERAS])
+        )
         proprioception = np.concatenate(
-            [obs[key] for key in PROPRIOCEPTION_KEYS]
+            [
+                obs["robot0_eef_pos"],
+                axis_angle(obs["robot0_eef_quat"]),
+                obs["robot0_gripper_qpos"],
+            ]
         ).astype(np.float32)
         return image, proprioception
 
@@ -73,7 +92,10 @@ class Libero(Environment):
         sim.seed(int(seed))
         sim.reset()
         init_state = self.init_states[int(seed) % len(self.init_states)]
-        return sim.set_init_state(init_state)
+        obs = sim.set_init_state(init_state)
+        for _ in range(self.num_settle_steps):
+            obs, *_ = sim.step(NO_OP)
+        return obs
 
     def init(
         self, key: Key
@@ -155,7 +177,7 @@ class Libero(Environment):
     def observation_space(self) -> dict[str, Space]:
         return {
             "image": Space(
-                shape=(self.image_size, self.image_size, 3),
+                shape=(len(CAMERAS), self.image_size, self.image_size, 3),
                 dtype=jnp.uint8,
                 low=0,
                 high=255,
@@ -173,7 +195,8 @@ def make(
     env_id,
     task_suite_name: str,
     num_envs: int = 1,
-    image_size: int = 128,
+    image_size: int = 224,
+    num_settle_steps: int = 10,
     **kwargs,
 ):
     env = Libero(
@@ -181,5 +204,6 @@ def make(
         task_id=int(env_id),
         num_envs=num_envs,
         image_size=image_size,
+        num_settle_steps=num_settle_steps,
     )
     return env
