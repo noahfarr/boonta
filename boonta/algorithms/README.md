@@ -161,16 +161,42 @@ Run one case with
 ## EGGROLL
 
 [EGGROLL](https://arxiv.org/abs/2511.16652) trains a policy by scoring
-perturbed weights on rollouts. Each update is one generation. The state keeps
-the generation's `noise_key`, from which `step` draws the mirrored low-rank
-perturbations and `update` redraws them; `update` then stores its own key as the
-next generation's. Fitness is the first episode of each rollout, so EGGROLL
-needs every rollout to start fresh episodes: wrap the environment in
+perturbed weights on rollouts. Each update is one generation. It follows the
+official implementation ([HyperscaleES](https://github.com/ESHyperscale/HyperscaleES),
+`noiser/eggroll.py`), and its tests check members and updates against the
+official formulas number for number:
+
+- every Dense kernel gets a mirrored low-rank direction σ A Bᵀ / √rank, every
+  parameter with at most one axis (biases, norm scales) a mirrored full-rank
+  Gaussian one, and every other parameter (embeddings, convolutions) none;
+- fitness is centred over the population, or within groups of
+  `algorithm.group_size` members, and divided by the population's
+  √(var + 1e-5);
+- the optimizer receives −√N times the mean over members of score times
+  direction.
+
+The state keeps a fixed `noise_key` and counts generations; the directions of
+generation g come from epoch g // `algorithm.noise_reuse`, so the default of 1
+draws new directions every generation and 0, the official default, reuses the
+first ones forever. `algorithm.freeze_nonlora` leaves the full-rank parameters
+fixed. Fitness is the first episode of each rollout, so EGGROLL needs every
+rollout to start fresh episodes: wrap the environment in
 `Group(num_steps=<rollout length>)` after its auto-reset, as the recipe does.
 
-The network is the policy, as for every algorithm: a head such as `Categorical`
-or `SquashedGaussian` around a `LowRankPerturbedMLP`, whose dense layers share
-one projection and add each pair's perturbation as two low-rank projections.
+The network is the policy, as for every algorithm, and can be any Flax module:
+EGGROLL perturbs it from outside. At `init` it traces the network once and
+finds every `nn.Dense` and `nn.DenseGeneral` it calls, by where their
+parameters live; `algorithm.include` and `algorithm.exclude` are regular
+expressions over parameter paths, such as `exclude: adaLN`, that narrow what
+is perturbed. Each population member then runs the network under
+`nn.intercept_methods`, which adds its pair's low-rank direction to every such
+call, with its full-rank directions added to the parameters. Members run under
+`vmap`, so each sees an ordinary batch and the network may reshape or double
+it, as classifier-free guidance does. To fine-tune, pass pretrained weights as
+`EGGROLL(params=...)`. Kernels stacked by `nn.scan` or `nn.vmap` over params
+are refused for now. The perturbations themselves live in
+`boonta.networks.perturbations`.
+
 EGGROLL samples the head at `algorithm.temperature`, so the default of 0 plays
 the deterministic policy and 1 a stochastic one. The podracer's temperature
 scales both the policy temperature and the perturbation, so evaluation at
