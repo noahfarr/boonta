@@ -21,7 +21,7 @@ def recipe(
     hyperparameters: dict | None = None,
     curricula: dict | None = None,
     groups: dict | None = None,
-    search_space: str | None = None,
+    search_space: dict | None = None,
 ):
     def environments(prefix):
         found = [prefix] if (ENVIRONMENTS / f"{prefix}.yaml").exists() else []
@@ -50,8 +50,6 @@ def recipe(
     curricula = {"default": {}, **(curricula or {})}
     defaults = [{"/podracer": podracer}]
     defaults += [{f"/{group}": option} for group, option in (groups or {}).items()]
-    if search_space is not None:
-        defaults.append({"/search_space": search_space})
 
     for prefix in prefixes:
         for path in environments(prefix):
@@ -73,6 +71,8 @@ def recipe(
                     ),
                     **values,
                 }
+                if search_space is not None:
+                    node["search_space"] = search_space
                 store(
                     node,
                     group=f"recipe/{algorithm}/{path}",
