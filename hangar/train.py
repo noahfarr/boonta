@@ -66,7 +66,7 @@ def main(cfg):
     )
 
     if jax.process_index() == 0:
-        brief(cfg, state)
+        brief(cfg)
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)
 

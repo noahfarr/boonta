@@ -380,44 +380,6 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(rece
     assert SHOW_CURSOR in process.stdout.read()
 
 
-@struct.dataclass
-class CriticState:
-    step: jnp.ndarray
-    params: dict
-    critic_params: dict
-    target_critic_params: dict
-    optimizer_state: dict
-
-
-def variables(width):
-    return {"params": {"Dense_0": {"kernel": jnp.zeros((width, width))}}}
-
-
-def critic_state():
-    return CriticState(
-        step=jnp.array(0),
-        params=variables(2),
-        critic_params=variables(3),
-        target_critic_params=variables(3),
-        optimizer_state={"mu": jnp.zeros((100,))},
-    )
-
-
-@pytest.mark.parametrize(
-    "wrap",
-    [lambda state: state, lambda state: SimpleNamespace(algorithm_state=state)],
-    ids=["algorithm_state", "podracer_state"],
-)
-def test_brief_counts_every_network(capsys, wrap):
-    brief(OmegaConf.create({"seed": 0}), wrap(critic_state()))
-
-    printed = capsys.readouterr().out.splitlines()
-    headers = [line.split("┃")[1].strip() for line in printed if "┃" in line]
-    totals = [line.split("│")[3].strip() for line in printed if "│ total" in line]
-    assert headers == ["module", "critic_params", "target_critic_params", "setting"]
-    assert totals == ["4", "9", "9"]
-
-
 def test_brief_lists_the_run_settings_but_not_hydra_loggers_or_artisans(capsys):
     cfg = OmegaConf.create(
         {
@@ -429,13 +391,20 @@ def test_brief_lists_the_run_settings_but_not_hydra_loggers_or_artisans(capsys):
         }
     )
 
-    brief(cfg, critic_state())
+    brief(cfg)
 
     printed = capsys.readouterr().out
     for shown in ("seed", "algorithm", "gamma", "0.99", "lr"):
         assert shown in printed
     for hidden in ("job_name", "launch", "project", "elsewhere", "interval", "7777"):
         assert hidden not in printed
+
+
+def test_brief_prints_only_the_settings(capsys):
+    brief(OmegaConf.create({"seed": 0}))
+
+    printed = capsys.readouterr().out.splitlines()
+    assert [line.split("┃")[1].strip() for line in printed if "┃" in line] == ["setting"]
 
 
 class Layout:

@@ -4,7 +4,6 @@ import shlex
 import shutil
 from pathlib import Path
 
-import jax
 import numpy as np
 from omegaconf import DictConfig, OmegaConf
 
@@ -22,80 +21,6 @@ DROPPED_OVERRIDES = (
     "metric",
     "hydra",
 )
-
-
-def shapes(params) -> list[tuple[str, tuple[int, ...], int]]:
-    rows = []
-    for path, leaf in jax.tree_util.tree_flatten_with_path(params)[0]:
-        name = "/".join(str(getattr(key, "key", key)) for key in path)
-        rows.append((name.removeprefix("params/"), np.shape(leaf), np.size(leaf)))
-    return rows
-
-
-def nodes(rows) -> list[tuple[int, str, str, int]]:
-    totals, order = {}, []
-    for name, shape, size in rows:
-        parts = name.split("/")
-        for depth in range(len(parts)):
-            path = "/".join(parts[: depth + 1])
-            if path not in totals:
-                totals[path] = 0
-                order.append(path)
-            totals[path] += size
-
-    leaves = {name: str(shape) for name, shape, _ in rows}
-    children = {}
-    for path in order:
-        parent = path.rsplit("/", 1)[0] if "/" in path else ""
-        children.setdefault(parent, []).append(path)
-
-    cache = {}
-
-    def signature(path: str) -> tuple:
-        if path not in cache:
-            cache[path] = tuple(
-                sorted(
-                    (other[len(path) :], leaves.get(other, ""), totals[other])
-                    for other in totals
-                    if other == path or other.startswith(f"{path}/")
-                )
-            )
-        return cache[path]
-
-    def replica(left: str, right: str) -> bool:
-        stem = left.split("/")[-1].rstrip("0123456789")
-        return stem == right.split("/")[-1].rstrip("0123456789") and (
-            signature(left) == signature(right)
-        )
-
-    rendered = []
-
-    def walk(path: str, depth: int, repeat: int) -> None:
-        label, kids = path.split("/")[-1], children.get(path, [])
-        while len(kids) == 1 and path not in leaves:
-            path = kids[0]
-            label = f"{label}/{path.split('/')[-1]}"
-            kids = children.get(path, [])
-        if repeat > 1:
-            label = f"{label}  ×{repeat}"
-        rendered.append((depth, label, leaves.get(path, ""), totals[path] * repeat))
-
-        index = 0
-        while index < len(kids):
-            same = 1
-            while index + same < len(kids) and replica(kids[index], kids[index + same]):
-                same += 1
-            walk(kids[index], depth + 1, same)
-            index += same
-
-    roots, index = children.get("", []), 0
-    while index < len(roots):
-        same = 1
-        while index + same < len(roots) and replica(roots[index], roots[index + same]):
-            same += 1
-        walk(roots[index], 0, same)
-        index += same
-    return rendered
 
 
 def span(widths) -> int:
@@ -147,23 +72,6 @@ def panel(head, body, footer, aligned, minimum: int = 0) -> list[str]:
     return lines
 
 
-def table(rows, title="module"):
-    body = [
-        (f"{'  ' * depth}{name}", shape, f"{size:,}")
-        for depth, name, shape, size in nodes(rows)
-    ]
-    total = sum(size for _, _, size in rows)
-    return (title, "shape", "params"), body, ("total", "", f"{total:,}"), {1, 2}
-
-
-def networks(algorithm_state) -> dict:
-    held = {"module": getattr(algorithm_state, "params", algorithm_state)}
-    for name, value in getattr(algorithm_state, "__dict__", {}).items():
-        if name.endswith("_params"):
-            held[name] = value
-    return held
-
-
 def flatten(cfg, prefix: str = "") -> list[tuple[str, str]]:
     rows = []
     for key, value in cfg.items():
@@ -208,19 +116,10 @@ def settings(rows) -> list[str]:
     return ("setting", "value"), body, None, set()
 
 
-def brief(cfg, state) -> None:
-    algorithm_state = getattr(state, "algorithm_state", state)
-    sections = [
-        table(shapes(params), title)
-        for title, params in networks(algorithm_state).items()
-    ]
-    sections.append(settings(prune(flatten(cfg))))
-    width = max(span(sizes(head, body, footer)) for head, body, footer, _ in sections)
-    width = max(width, shutil.get_terminal_size().columns)
-    lines = [""]
-    for head, body, footer, aligned in sections:
-        lines.extend(panel(head, body, footer, aligned, width))
-        lines.append("")
+def brief(cfg) -> None:
+    head, body, footer, aligned = settings(prune(flatten(cfg)))
+    width = max(span(sizes(head, body, footer)), shutil.get_terminal_size().columns)
+    lines = ["", *panel(head, body, footer, aligned, width), ""]
     print("\n".join(lines), flush=True)
 
 
