@@ -462,8 +462,8 @@ TRAINED_WITH = [
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
     debrief(run_dir, overrides)
-    *_, command = capsys.readouterr().out.strip().splitlines()
-    return command.strip()
+    *_, command = capsys.readouterr().out.strip().split("\n\n")
+    return " ".join(part.strip() for part in command.split("\\\n"))
 
 
 def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_trains(capsys, tmp_path):
@@ -487,9 +487,12 @@ def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
     debrief(tmp_path, TRAINED_WITH)
 
     printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
-    assert printed[0] == "evaluate this run with"
-    assert printed[1].strip().startswith(f"boonta evaluate checkpoint={tmp_path} algorithm=ippo")
-    assert len(printed) == 2
+    assert printed[0] == "Evaluate this run with:"
+    assert [line.strip(" \\") for line in printed[1:4]] == [
+        "boonta evaluate",
+        f"checkpoint={tmp_path}",
+        "algorithm=ippo",
+    ]
 
 
 def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
