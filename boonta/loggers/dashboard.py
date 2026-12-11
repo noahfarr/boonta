@@ -1,9 +1,10 @@
 """A live terminal dashboard for a training run.
 
 Its layout follows the terminal dashboard of PufferLib
-(https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
-speed and its losses side by side, the episode statistics below, dimmed units,
-and a single line when the terminal is too narrow. Its colors are boonta's own. When output is not a
+(https://github.com/PufferAI/PufferLib): one fixed-width box with the run and
+its speed side by side, then every logged group, all shown the same way,
+dimmed labels and units, and a single line when the terminal is too narrow.
+It is monochrome. When output is not a
 terminal, it prints one plain line per epoch instead.
 """
 
@@ -35,24 +36,26 @@ SPEEDS = (
     ("Rollout", "rollout/SPS"),
     ("Update", "update/SPS"),
 )
-HEADER_GROUPS = ("monitor", "gpu", "cpu", "summary")
-SPEED_GROUPS = ("environment", "rollout", "update")
-EPISODE_GROUP = "training"
-# boonta's palette, from the website's docs/site.css. Values use the
-# terminal's own color, so the dashboard reads on light and dark terminals.
+USAGE = (
+    ("GPU", "gpu/utilization"),
+    ("VRAM", "gpu/memory_consumption"),
+    ("RAM", "cpu/memory_consumption"),
+)
+COMPILE = "monitor/compilation_time"
+# Monochrome, in the terminal's own colors, so it reads on light and dark
+# terminals: bold headings, dimmed labels and units, plain values.
 THEME = Theme(
     {
-        "boonta.name": "bold rgb(198,108,58)",
+        "boonta.name": "bold",
         "boonta.heading": "bold",
-        "boonta.group": "bold rgb(162,162,42)",
-        "boonta.label": "rgb(150,143,136)",
-        "boonta.unit": "rgb(110,104,98)",
-        "boonta.border": "rgb(90,90,90)",
-        "progress.elapsed": "rgb(150,143,136)",
-        "progress.remaining": "rgb(150,143,136)",
-        "bar.complete": "rgb(198,108,58)",
-        "bar.finished": "rgb(72,160,72)",
-        "bar.back": "rgb(64,59,55)",
+        "boonta.label": "dim",
+        "boonta.unit": "bright_black",
+        "boonta.border": "bright_black",
+        "progress.elapsed": "dim",
+        "progress.remaining": "dim",
+        "bar.complete": "default",
+        "bar.finished": "default",
+        "bar.back": "bright_black",
     }
 )
 
@@ -100,7 +103,7 @@ class DashboardLogger:
         refresh_per_second=10,
         summary=None,
         num_epochs=None,
-        max_rows=10,
+        max_rows=8,
         **kwargs,
     ):
         if jax.process_index() != 0:
@@ -204,36 +207,31 @@ class DashboardLogger:
             parts.append(f"epoch {self.epoch()}")
         if "monitor/SPS" in self.metrics:
             parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
-        parts += [f"{name} {number(value)}" for name, value in self.episode_statistics()[:2]]
+        groups = self.groups()
+        if groups:
+            parts += [f"{name} {number(value)}" for name, value in next(iter(groups.values()))[:2]]
         parts.append(f"{timedelta(seconds=int(time.monotonic() - self.start))} elapsed")
         return " · ".join(parts)
 
-    def episode_statistics(self) -> list[tuple[str, float]]:
-        return [
-            (key.split("/", 1)[1], value)
-            for key, value in self.metrics.items()
-            if key.startswith(f"{EPISODE_GROUP}/") and not key.endswith("/SPS")
-        ]
-
-    def losses(self) -> list[tuple[str, float]]:
-        hidden = (*HEADER_GROUPS, *SPEED_GROUPS, EPISODE_GROUP)
-        return [
-            (key, value)
-            for key, value in self.metrics.items()
-            if "/" in key and key.split("/", 1)[0] not in hidden
-        ]
+    def groups(self) -> dict[str, list[tuple[str, float]]]:
+        """Every logged group, in logged order, without the keys the header,
+        the run and the speed columns already show."""
+        shown = {key for _, key in (*SPEEDS, *USAGE)} | {COMPILE}
+        groups = {}
+        for key, value in self.metrics.items():
+            if key in shown or "/" not in key or key.startswith("summary/"):
+                continue
+            group, name = key.split("/", 1)
+            groups.setdefault(group, []).append((name, value))
+        return groups
 
     def header(self) -> Table:
         usage = RichText()
-        for label, key, scale, unit in (
-            ("GPU", "gpu/utilization", 100, "%"),
-            ("VRAM", "gpu/memory_consumption", 1, "G"),
-            ("RAM", "cpu/memory_consumption", 1, "G"),
-        ):
+        for label, key in USAGE:
             if key in self.metrics and (label != "VRAM" or "gpu/utilization" in self.metrics):
-                value = self.metrics[key] * scale
+                value = self.metrics[key]
                 usage.append(f"  {label} ", style="boonta.label")
-                usage.append_text(cell(f"{value:.0f}{unit}" if unit == "%" else f"{value:.1f}{unit}"))
+                usage.append_text(cell(f"{100 * value:.0f}%" if label == "GPU" else f"{value:.1f}G"))
         grid = Table.grid(expand=True)
         grid.add_column(justify="left")
         grid.add_column(justify="right")
@@ -247,44 +245,51 @@ class DashboardLogger:
         if self.epoch():
             run.append(("Epoch", self.epoch()))
         speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
-        if "monitor/compilation_time" in self.metrics:
-            speed.append(("Compile", f"{self.metrics['monitor/compilation_time']:.0f}s"))
-        losses = []
-        for key, value in self.losses():
-            group, name = key.split("/", 1)
-            if not losses or losses[-1][2] != group:
-                losses.append((group, "", group))
-            losses.append((f"  {name}", number(value), group))
-        if len(losses) > self.max_rows:
-            losses = [*losses[: self.max_rows - 1], (f"+{len(losses) - self.max_rows + 1} more", "", "")]
-        losses = [(label, value) for label, value, _ in losses]
+        if COMPILE in self.metrics:
+            speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
 
         grid = Table.grid(padding=(0, 1), expand=True)
-        for width, justify in ((11, "left"), (14, "right"), (11, "left"), (6, "right"), (18, "left"), (8, "right")):
+        for width, justify in ((12, "left"), (17, "right"), (3, "left"), (12, "left"), (8, "right"), (20, "left")):
             grid.add_column(width=width, justify=justify)
-        heads = [("Run", ""), ("Speed", "SPS"), ("Losses", "")]
-        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="boonta.heading"), RichText(unit, style="boonta.unit"))))
-        for index in range(max(len(run), len(speed), len(losses))):
+        grid.add_row(
+            RichText("Run", style="boonta.heading"), "", "",
+            RichText("Speed", style="boonta.heading"), RichText("SPS", style="boonta.unit"), "",
+        )
+        for index in range(max(len(run), len(speed))):
             row = []
-            for entries in (run, speed, losses):
+            for entries in (run, speed):
                 label, value = entries[index] if index < len(entries) else ("", "")
-                heading = entries is losses and label and not label.startswith(("  ", "+"))
-                row += [RichText(label, style="boonta.group" if heading else "boonta.label"), cell(value)]
+                row += [RichText(label, style="boonta.label"), cell(value), ""]
             grid.add_row(*row)
         return grid
 
-    def statistics(self) -> Table:
+    def group_table(self, name: str, entries: list[tuple[str, float]]) -> Table:
         grid = Table.grid(padding=(0, 1), expand=True)
-        for width, justify in ((24, "left"), (10, "right"), (24, "left"), (10, "right")):
-            grid.add_column(width=width, justify=justify)
-        grid.add_row(RichText("Episodes", style="boonta.heading"), "", "", "")
-        entries = self.episode_statistics()[: 2 * self.max_rows]
-        for index in range(0, len(entries), 2):
-            row = []
-            for name, value in entries[index : index + 2]:
-                row += [RichText(name, style="boonta.label"), cell(number(value))]
-            grid.add_row(*row)
+        grid.add_column(ratio=1, justify="left")
+        grid.add_column(width=10, justify="right")
+        grid.add_row(RichText(name, style="boonta.heading"), "")
+        if len(entries) > self.max_rows:
+            hidden = len(entries) - self.max_rows + 1
+            entries = entries[: self.max_rows - 1]
+        else:
+            hidden = 0
+        for label, value in entries:
+            grid.add_row(RichText(label, style="boonta.label", overflow="ellipsis", no_wrap=True), cell(number(value)))
+        if hidden:
+            grid.add_row(RichText(f"+{hidden} more", style="boonta.unit"), "")
         return grid
+
+    def group_tables(self) -> list:
+        groups = list(self.groups().items())
+        rows = []
+        for index in range(0, len(groups), 2):
+            row = Table.grid(padding=(0, 2), expand=True)
+            row.add_column(ratio=1)
+            row.add_column(ratio=1)
+            pair = [self.group_table(name, entries) for name, entries in groups[index : index + 2]]
+            row.add_row(*pair, *([""] * (2 - len(pair))))
+            rows += ["", row]
+        return rows
 
     def generations_table(self) -> Table:
         grid = Table.grid(padding=(0, 1), expand=True)
@@ -299,9 +304,7 @@ class DashboardLogger:
             line = RichText(self.line(), no_wrap=True)
             line.truncate(self.console.width, overflow="ellipsis")
             return line
-        parts = [self.header(), "", self.columns()]
-        if self.episode_statistics():
-            parts += ["", self.statistics()]
+        parts = [self.header(), "", self.columns(), *self.group_tables()]
         if self.generations:
             parts += ["", self.generations_table()]
         parts += ["", self.progress]
