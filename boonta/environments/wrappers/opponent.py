@@ -3,6 +3,7 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import Array, Key, PyTree, Timestep
 
@@ -11,7 +12,7 @@ from .wrapper import Wrapper, WrapperState
 
 @struct.dataclass
 class OpponentState(WrapperState):
-    params: PyTree = struct.field(metadata={"axis": None})
+    params: PyTree = struct.field(metadata={"partition_spec": P()})
     carry: PyTree
     joint: Timestep
 

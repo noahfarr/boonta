@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import struct
+from jax.sharding import PartitionSpec as P
 from omegaconf import OmegaConf
 
 import zoo
@@ -21,7 +22,7 @@ from boonta.artisans import Checkpointer
 from boonta.loggers import FileLogger, OrbaxLogger
 from boonta.artisans import Checkpoint, Render, Transcript, Video
 from boonta.podracers import anakin
-from boonta.utils import load_checkpoint, mesh, resolve_checkpoint, sharded
+from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint
 from dummies import corridor
 from hangar.brief import brief, debrief
 
@@ -289,7 +290,8 @@ class Count:
 
 def race(step, environment):
     algorithm = SimpleNamespace(step=step, init=lambda key, timestep: (Count(jnp.array(0)), None))
-    podracer = anakin.Anakin(anakin.AnakinConfig(num_steps=1, mesh=mesh(1)), algorithm, environment)
+    jax.set_mesh(mesh(1))
+    podracer = anakin.Anakin(anakin.AnakinConfig(rollout_length=1), algorithm, environment)
     return podracer, podracer.init(jax.random.key(1))
 
 
@@ -463,13 +465,13 @@ jax.tree_util.register_pytree_with_keys(
 )
 
 
-def test_sharded_keeps_fields_that_are_not_pytree_children():
+def test_get_partition_spec_keeps_fields_that_are_not_pytree_children():
     node = Packed(values=jnp.zeros((4, 2)), layout=np.arange(3))
 
-    axes = sharded(node, "data")
-    roundtrip = jax.tree.map(lambda axis: axis, axes)
+    specs = get_partition_spec(node, P("data"))
+    roundtrip = jax.tree.map(lambda spec: spec, specs)
 
-    assert roundtrip.values == "data"
+    assert roundtrip.values == P("data")
     np.testing.assert_array_equal(roundtrip.layout, np.arange(3))
 
 
@@ -480,14 +482,14 @@ class Weights:
 
 @struct.dataclass
 class Seat:
-    carry: jax.Array = struct.field(metadata={"axis": "data"})
-    opponents: jax.Array = struct.field(metadata={"axis": None})
+    carry: jax.Array = struct.field(metadata={"partition_spec": P("data")})
+    opponents: jax.Array = struct.field(metadata={"partition_spec": P()})
     weights: Weights
     step: jax.Array
 
 
-@pytest.mark.parametrize("root", [False, "data"], ids=["replicated", "sharded"])
-def test_sharded_follows_a_fields_axis_and_inherits_its_parents_otherwise(root):
+@pytest.mark.parametrize("root", [P(), P("data")], ids=["replicated", "sharded"])
+def test_get_partition_spec_follows_a_fields_spec_and_inherits_its_parents_otherwise(root):
     seat = Seat(
         carry=jnp.zeros((4, 2)),
         opponents=jnp.zeros((3, 2)),
@@ -495,12 +497,12 @@ def test_sharded_follows_a_fields_axis_and_inherits_its_parents_otherwise(root):
         step=jnp.array(0),
     )
 
-    axes = sharded(seat, root)
+    specs = get_partition_spec(seat, root)
 
-    assert axes.carry == "data"
-    assert axes.opponents is None
-    assert axes.weights.kernel == root
-    assert axes.step is False
+    assert specs.carry == P("data")
+    assert specs.opponents == P()
+    assert specs.weights.kernel == root
+    assert specs.step == P()
 
 
 TRAINED_WITH = [
@@ -517,7 +519,7 @@ TRAINED_WITH = [
 
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
-    debrief(OmegaConf.create({"score": "training/return"}), run_dir, overrides, 1_000, 0.0, 30.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), run_dir, overrides, 1_000, 0.0, 30.0)
     *_, command = capsys.readouterr().out.strip().splitlines()
     return command.strip()
 
@@ -540,7 +542,7 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
 def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
-    debrief(OmegaConf.create({"score": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
 
     printed = capsys.readouterr().out
     for shown in ("20,000,000", "training/return", "3.5", "1:06:40", "saved"):
@@ -549,7 +551,7 @@ def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(
 
 
 def test_debrief_says_so_when_no_checkpoint_was_saved(capsys, tmp_path):
-    debrief(OmegaConf.create({"score": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
 
     printed = capsys.readouterr().out
     assert "not saved" in printed and "n/a" in printed

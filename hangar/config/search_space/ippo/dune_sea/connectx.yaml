@@ -11,7 +11,7 @@ environment.num_envs:
   max: 65536
   center: 16384
   scale: 8.33
-podracer.config.num_steps:
+podracer.config.rollout_length:
   distribution: uniform_pow2
   min: 2
   max: 32
@@ -29,25 +29,25 @@ algorithm.update_epochs:
   max: 8
   center: 6
   scale: 8.33
-network.features:
+recipe.features:
   distribution: uniform_pow2
   min: 64
   max: 1024
   center: 512
   scale: 5.0
-network.layers:
+recipe.layers:
   distribution: int_uniform
   min: 1
   max: 4
   center: 2
   scale: 3.33
-optimizer.lr:
+recipe.learning_rate:
   distribution: log_normal
   min: 1e-5
   max: 3e-3
   center: 1.46e-3
   scale: 3.61
-optimizer.max_grad_norm:
+recipe.max_grad_norm:
   distribution: log_normal
   min: 0.05
   max: 5.0

@@ -1,58 +1,46 @@
 import dataclasses
 
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
-from jax.sharding import Mesh
+from jax.sharding import AxisType, Mesh
+from jax.sharding import PartitionSpec as P
 
 
-def mesh(count: int, start: int = 0) -> Mesh:
-    devices = jax.devices()[start : start + count]
-    assert len(devices) == count, (
-        f"requested devices [{start}:{start + count}) but only "
+def mesh(num_devices: int, offset: int = 0, model: int = 1) -> Mesh:
+    devices = jax.devices()[offset : offset + num_devices]
+    assert len(devices) == num_devices, (
+        f"requested devices [{offset}:{offset + num_devices}) but only "
         f"{jax.device_count()} exist"
     )
-    return Mesh(devices, ("data",))
-
-
-def children(node):
-    paths, _ = jax.tree_util.tree_flatten_with_path(node, is_leaf=lambda v: v is not node)
-    names = {
-        key.name
-        for (key, *_), _ in paths
-        if isinstance(key, jax.tree_util.GetAttrKey)
-    }
-    return names or {f.name for f in dataclasses.fields(node)}
-
-
-def sharded(node, axis=False):
-    if dataclasses.is_dataclass(node) and not isinstance(node, type):
-        values = vars(node)
-        names = children(node)
-        return type(node)(**{
-            f.name: sharded(
-                values[f.name], f.metadata["axis"] if "axis" in f.metadata else axis
-            )
-            if f.name in names
-            else values[f.name]
-            for f in dataclasses.fields(node)
-        })
-    return jax.tree.map(
-        lambda v: sharded(v, axis)
-        if dataclasses.is_dataclass(v)
-        else (axis if jnp.ndim(v) else False),
-        node,
-        is_leaf=dataclasses.is_dataclass,
+    assert num_devices % model == 0, f"{num_devices} devices do not split into model={model}"
+    return jax.make_mesh(
+        (num_devices // model, model),
+        ("data", "model"),
+        axis_types=(AxisType.Explicit,) * 2,
+        devices=devices,
     )
 
 
-def vary(node):
-    def ensure(leaf, axis):
-        if not axis:
-            return leaf
-        if axis in jax.typeof(leaf).manual_axis_type.varying:
-            return leaf
-        return jax.lax.pcast(leaf, axis, to="varying")
+def get_partition_spec(tree, spec: P = P()):
+    def visit(node):
+        if isinstance(node, nn.Partitioned):
+            return node.get_partition_spec()
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            paths, _ = jax.tree_util.tree_flatten_with_path(node, is_leaf=lambda child: child is not node)
+            children = {key.name for (key, *_), _ in paths if isinstance(key, jax.tree_util.GetAttrKey)}
+            children = children or {field.name for field in dataclasses.fields(node)}
+            values = vars(node)
+            return type(node)(**{
+                field.name: get_partition_spec(values[field.name], field.metadata.get("partition_spec", spec))
+                if field.name in children
+                else values[field.name]
+                for field in dataclasses.fields(node)
+            })
+        return spec if jnp.ndim(node) else P()
 
-    return jax.tree.map(ensure, node, sharded(node))
-
-
+    return jax.tree.map(
+        visit,
+        tree,
+        is_leaf=lambda node: isinstance(node, nn.Partitioned) or dataclasses.is_dataclass(node),
+    )

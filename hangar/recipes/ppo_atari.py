@@ -9,7 +9,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
-from . import schedules
+from . import recipe
 
 
 def tower(outputs, dtype):
@@ -30,14 +30,21 @@ def tower(outputs, dtype):
     )
 
 
-def make(cfg):
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
     import ale_py
     import gymnasium
 
     gymnasium.register_envs(ale_py)
-    env = environments.make(**cfg.environment)
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    dtype = (cfg.get("network") or {}).get("dtype")
 
     network = Network(
         head=ActorCritic(
@@ -46,19 +53,53 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-    )
-
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(learning_rate, eps=cfg.optimizer.get("eps", 1e-8)),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "gymnasium/atari",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+        "gymnasium": {
+            "num_steps": 500_000,
+            "algorithm": {
+                "num_minibatches": 4,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 16,
+            },
+            "recipe": {
+                "learning_rate": 0.003,
+            },
+        },
+    },
+)

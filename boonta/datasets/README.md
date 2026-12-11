@@ -9,7 +9,7 @@ A dataset is a fixed set of recorded transitions that the [`quadinaros`](../podr
 | `sample(state, key, batch_shape)` | inside the jitted training scan | returns the next state and a batch as a `Transition` |
 | `close()` | at the end of the run | stops any background work |
 
-The state rides inside the podracer state and is split across devices along `data`. So mark the fields of a state dataclass with `metadata={"axis": "data"}`. `sample` must be pure JAX, because it runs inside `jax.jit`. `update` runs outside it, just before each `train` call's jitted scan, so one state lasts one epoch. Raising `num_epochs` refreshes it more often.
+The state rides inside the podracer state and is split across devices along the batch. So tag the fields of a state dataclass with `metadata={"partition_spec": P("data")}`. `sample` must be pure JAX, because it runs inside `jax.jit`. `update` runs outside it, just before each `train` call's jitted scan, so one state lasts one epoch. Raising `num_epochs` refreshes it more often.
 
 A batch is a `Transition(first, second)`, the same shape online algorithms see. `first` is the timestep acted on, with `first.terminated` set at episode starts. `second` holds the action taken, the reward and how the step ended.
 
@@ -28,7 +28,7 @@ namespace: minari
 dataset_id: mujoco/${environment.env_id}/expert-v0
 kwargs:
   pool_size: 0
-  num_devices: ${podracer.config.mesh.count}
+  num_devices: ${mesh.num_devices}
 ```
 
 `pool_size` decides how much is in memory.
@@ -49,7 +49,7 @@ Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `
    ```python
    @struct.dataclass(frozen=True)
    class EpisodesState:
-       transitions: Transition = struct.field(metadata={"axis": "data"})
+       transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
 
 
    class Episodes:
@@ -76,6 +76,6 @@ Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `
 
 2. Register a constructor in `registry` in [`__init__.py`](__init__.py). `datasets.make(namespace, dataset_id, kwargs=...)` calls it as `registry[namespace](dataset_id, **kwargs)`.
 
-3. Add a config file under [`hangar/config/dataset/`](../../hangar/config/dataset) with `namespace`, `dataset_id` and `kwargs`. A recipe builds it with `datasets.make(**cfg.dataset)` and returns it under the `dataset` key, as [`bc_mujoco.py`](../../hangar/recipes/bc_mujoco.py) does.
+3. Add a config file under [`hangar/config/dataset/`](../../hangar/config/dataset) with `namespace`, `dataset_id` and `kwargs`. A recipe takes `dataset` as an input and builds it with `datasets.make(**dataset)` and returns it under the `dataset` key, as [`bc_mujoco.py`](../../hangar/recipes/bc_mujoco.py) does.
 
 4. Test it in [`tests/test_datasets.py`](../../tests/test_datasets.py). Its tests write a small Minari dataset with `publish` from `tests/dummies.py` and run each check on a whole and a streamed source. The podracer side is in [`tests/test_podracers.py`](../../tests/test_podracers.py).

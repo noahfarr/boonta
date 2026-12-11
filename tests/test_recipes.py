@@ -1,6 +1,10 @@
 import ast
-import os
+import importlib
 import importlib.util
+import os
+import pkgutil
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +13,7 @@ import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
+from hydra.errors import ConfigCompositionException, InstantiationException, MissingConfigException
 from hydra.utils import instantiate
 
 from boonta.algorithms.wrappers import RND
@@ -17,7 +22,7 @@ from hangar import recipes
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
-SMALL = ["environment.num_envs=32", "++replay.capacity=1024"]
+SMALL = ["environment.num_envs=32", "++buffer.max_size=1024", "mesh.num_devices=1"]
 
 
 def installed(*modules):
@@ -130,9 +135,9 @@ def fineweb_dataset(directory):
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
         f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
-        "dataset.kwargs.length=16", "algorithm.batch_size=4", "network.vocab_size=32",
-        "cell.features=16", "num_layers=1", "cell.num_heads=2", "cell.context_length=16",
-        "network.dtype=float32", "optimizer.warmup_updates=1",
+        "dataset.kwargs.length=16", "algorithm.batch_size=4", "recipe.vocab_size=32",
+        "cell.features=16", "cell.num_layers=1", "cell.num_heads=2", "cell.context_length=16",
+        "dtype=float32",
     ]
 
 
@@ -219,18 +224,30 @@ def configure(algorithm, environment, *overrides):
 
 
 def shrink(cfg):
-    if "num_steps" in cfg.podracer.config:
-        cfg.podracer.config.num_steps = 4
+    if "rollout_length" in cfg.podracer.config:
+        cfg.podracer.config.rollout_length = 4
+    if "ratio" in (cfg.environment.get("auto_reset") or {}):
+        cfg.environment.auto_reset.ratio = cfg.environment.num_envs
     return cfg
 
 
 def test_every_recipe_has_a_smoke_case():
-    covered = set()
-    for algorithm, environment, *_ in CASES:
-        namespace = configure(algorithm, environment).environment.namespace
-        suite = configure(algorithm, environment).environment.get("suite", namespace)
-        covered.add(recipes.register.get((algorithm, namespace, suite)))
-    assert covered >= set(recipes.register.values())
+    covered = {configure(algorithm, environment).recipe._target_ for algorithm, environment, *_ in CASES}
+    served = {
+        f"{module.name}.make"
+        for module in pkgutil.iter_modules(recipes.__path__, f"{recipes.__name__}.")
+        if hasattr(importlib.import_module(module.name), "make")
+    }
+    assert covered >= served
+
+
+def test_a_combination_no_recipe_serves_fails_to_compose():
+    with pytest.raises(MissingConfigException, match="recipe/dqn/brax/mujoco/ant/default"):
+        configure("dqn", "brax/mujoco/ant")
+    with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
+        configure("dqn", MINATAR, "intrinsic_reward=rnd")
+    with pytest.raises(ConfigCompositionException, match="recipe.encodr"):
+        configure("ppo", MINATAR, "recipe.encodr=linear")
 
 
 APPLICATION = {"hangar", "hydra", "hydra_plugins", "omegaconf"}
@@ -251,25 +268,26 @@ def test_no_library_module_imports_the_application(path):
     assert crossings == []
 
 
-def test_hyperparameters_cascade_to_everything_below_them():
+def test_hyperparameters_cover_everything_below_their_path():
     assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
-    assert configure("ppo", "isaaclab/classic/ant").optimizer.lr == 5e-4
+    assert configure("ppo", "isaaclab/classic/ant").recipe.learning_rate == 5e-4
 
 
-def test_a_curriculum_takes_its_settings_from_the_hyperparameters_of_its_environment():
+def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     default = configure("ppo", "kinetix/kinetix")
     plr = configure("ppo", "kinetix/holdout_m", "curriculum=plr")
-    assert default.hydra.runtime.choices.hyperparameters == "ppo/kinetix"
-    assert plr.hydra.runtime.choices.hyperparameters == "ppo/kinetix/plr"
+    assert default.hydra.runtime.choices.recipe == "ppo/kinetix/kinetix/default"
+    assert plr.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/plr"
     assert plr.environment.num_envs == default.environment.num_envs
     assert plr.curriculum.generate_level._target_ == "boonta.environments.kinetix.level_sampler"
-    assert configure("ppo", MINATAR, "curriculum=plr").hydra.runtime.choices.hyperparameters == "ppo/gymnax/minatar"
+    with pytest.raises(MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"):
+        configure("ppo", MINATAR, "curriculum=plr")
     maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=plr")
-    assert maze.hydra.runtime.choices.hyperparameters == "recurrent_ppo/jaxued/maze/plr"
+    assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/plr"
     assert maze.environment.num_envs == configure("recurrent_ppo", "jaxued/maze").environment.num_envs
     cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=plr")
-    assert cartpole.hydra.runtime.choices.hyperparameters == "recurrent_ppo/jaxued/cartpole/plr"
+    assert cartpole.curriculum.replay_probability == 0.8
 
 
 @pytest.mark.parametrize("overrides, seed", [((), 0), (("hydra.job.num=3",), 3)])
@@ -291,7 +309,7 @@ def test_carbs_reads_the_search_space():
     swept = configure("ippo", "dune_sea/connectx", "hydra/sweeper=carbs")
     params = instantiate(swept.hydra.sweeper).search.params
     assert len(params) == 13
-    assert params["optimizer.lr"].center == 1.46e-3
+    assert params["recipe.learning_rate"].center == 1.46e-3
 
 
 @pytest.mark.parametrize(
@@ -309,6 +327,7 @@ def test_every_recipe_builds_and_runs_one_update(
     cfg = shrink(configure(algorithm, environment, *overrides))
     HydraConfig.instance().set_config(cfg)
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 1)
@@ -330,6 +349,7 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
     HydraConfig.instance().set_config(cfg)
     podracer = recipes.make(cfg)
     assert isinstance(podracer.algorithm, RND)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 1)
@@ -340,7 +360,7 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
 
 @pytest.mark.parametrize("algorithm", ["recurrent_ppo", "recurrent_grpo"])
 def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch):
-    cfg = configure(algorithm, "dune_sea/wordle", "network.repo_id=someone/else")
+    cfg = configure(algorithm, "dune_sea/wordle", "recipe.repo_id=someone/else")
     recipe = importlib.import_module(f"hangar.recipes.{algorithm}_wordle")
     loaded = []
 
@@ -349,53 +369,10 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
         raise LookupError(repo_id)
 
     monkeypatch.setattr(recipe, "load_config", refuse)
-    with pytest.raises(LookupError):
-        recipe.make(cfg)
+    with pytest.raises(InstantiationException, match="someone/else"):
+        instantiate(cfg.recipe)
     assert loaded == ["someone/else"]
 
-
-def test_every_recipe_takes_its_learning_rate_from_one_schedule():
-    copies = [
-        path.name
-        for path in (ROOT / "hangar/recipes").glob("*.py")
-        if path.name != "schedules.py" and "cosine_decay_schedule" in path.read_text()
-    ]
-    assert copies == []
-
-
-def test_an_annealed_learning_rate_decays_over_every_gradient_step():
-    from omegaconf import OmegaConf
-
-    from hangar.recipes.schedules import learning_rate
-
-    cfg = OmegaConf.create(
-        {
-            "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": True, "alpha": 0.25},
-            "algorithm": {"update_epochs": 2, "num_minibatches": 3},
-        }
-    )
-    schedule = learning_rate(cfg, batch_size=10)
-    np.testing.assert_allclose([schedule(0), schedule(60)], [1.0, 0.25])
-
-    cfg.optimizer.anneal = False
-    assert learning_rate(cfg, batch_size=10) == 1.0
-
-
-def test_a_linear_learning_rate_decays_to_zero_over_every_gradient_step():
-    from omegaconf import OmegaConf
-
-    from hangar.recipes.schedules import learning_rate
-
-    cfg = OmegaConf.create(
-        {
-            "num_steps": 100,
-            "optimizer": {"lr": 1.0, "anneal": "linear"},
-            "algorithm": {"update_epochs": 2, "num_minibatches": 3},
-        }
-    )
-    schedule = learning_rate(cfg, batch_size=10)
-    np.testing.assert_allclose([schedule(0), schedule(30), schedule(60)], [1.0, 0.5, 0.0])
 
 
 @pytest.mark.parametrize(
@@ -521,3 +498,11 @@ def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
 
     state, _ = podracer.evaluate(state, jax.random.key(2), 4)
     podracer.close(state)
+
+
+def test_importing_every_recipe_leaves_jax_uninitialised():
+    command = (
+        "import jax._src.xla_bridge as xla_bridge; from hangar import recipes; "
+        "assert not xla_bridge.backends_are_initialized()"
+    )
+    subprocess.run([sys.executable, "-c", command], check=True, cwd=ROOT)

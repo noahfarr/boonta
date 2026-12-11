@@ -3,6 +3,8 @@ from collections.abc import Callable, Mapping
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.sharding import PartitionSpec as P
+from jax.sharding import auto_axes
 
 from boonta.environments.wrappers import Vectorize
 from boonta.utils import Array, Key, PyTree
@@ -66,7 +68,7 @@ class Gauntlet:
             )
             return score, over
 
-        return jax.jit(play)
+        return jax.jit(auto_axes(play, out_sharding=P()))
 
     def craft(self, key, podracer, state, logs) -> Metrics:
         data = {}

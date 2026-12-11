@@ -8,14 +8,3 @@ algorithm:
   clip_coefficient: 0.2
   kl_coefficient: 0.04
   gamma: 1.0
-
-podracer:
-  config:
-    num_steps: 30
-
-environment:
-  num_envs: 128
-
-optimizer:
-  lr: 1e-5
-  max_grad_norm: 0.5

@@ -1,6 +1,7 @@
 import jax
 import jax.numpy as jnp
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import Array, Key, PyTree, Timestep, broadcast
 
@@ -9,10 +10,10 @@ from .wrapper import Wrapper, WrapperState
 
 @struct.dataclass
 class UEDState(WrapperState):
-    theta: PyTree = struct.field(metadata={"axis": None})
-    weights: Array = struct.field(metadata={"axis": None})
-    restarting: Array = struct.field(metadata={"axis": None})
-    assigned: Array = struct.field(metadata={"axis": None})
+    theta: PyTree = struct.field(metadata={"partition_spec": P()})
+    weights: Array = struct.field(metadata={"partition_spec": P()})
+    restarting: Array = struct.field(metadata={"partition_spec": P()})
+    assigned: Array = struct.field(metadata={"partition_spec": P()})
     upcoming: Array
     playing: Array
 

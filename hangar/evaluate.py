@@ -7,7 +7,7 @@ import numpy as np
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import resolvers  # noqa: F401
+from hangar import recipes
 
 
 @hydra.main(
@@ -18,9 +18,10 @@ from hangar import resolvers  # noqa: F401
 def main(cfg):
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint, resolve_checkpoint
-    from hangar import recipes
 
+    jax.set_mesh(None)
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
     environment = podracer.environment
     logger = MultiLogger(
         [
@@ -67,6 +68,7 @@ def main(cfg):
     finally:
         podracer.close(state)
         logger.finish()
+        jax.set_mesh(None)
 
 
 if __name__ == "__main__":

@@ -100,10 +100,7 @@ class TrackedLap(Lap):
 
 def benchmark(overrides, num_updates, seed):
     cfg = compose(overrides)
-    namespace = cfg.environment.namespace
-    suite = cfg.environment.get("suite", namespace)
-    name = HydraConfig.get().runtime.choices["algorithm"]
-    components = recipes.register[(name, namespace, suite)](cfg)
+    components = instantiate(cfg.recipe)
     components["algorithm"] = TrackedAlgorithm(components["algorithm"])
     if components.get("environment") is not None:
         components["environment"] = TrackedEnvironment(components["environment"])
@@ -113,7 +110,7 @@ def benchmark(overrides, num_updates, seed):
     algorithm, environment = podracer.algorithm, podracer.environment
 
     num_envs = podracer.environment.num_envs
-    num_steps = podracer.config.num_steps
+    num_steps = podracer.config.rollout_length
     num_agents = getattr(environment, "num_agents", 1)
     batch_size = num_envs * num_steps * num_agents
     space = environment.action_space()

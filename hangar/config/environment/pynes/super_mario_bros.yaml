@@ -1,7 +1,9 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
 namespace: pynes
-suite: super_mario_bros
 env_id: super_mario_bros
-num_envs: 1024
 kwargs:
   num_envs: ${environment.num_envs}
   rom: ${oc.env:BOONTA_SMB_ROM,null}

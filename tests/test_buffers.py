@@ -24,7 +24,7 @@ class Item:
 def build(make, get_start_flags=None):
     flags = {} if get_start_flags is None else {"get_start_flags": get_start_flags}
     return make(
-        max_length=ROWS * TIME,
+        max_size=ROWS * TIME,
         min_length=LENGTH,
         sample_batch_size=BATCH,
         sample_sequence_length=LENGTH,

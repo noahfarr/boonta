@@ -5,26 +5,27 @@ checkpoint: null
 
 num_epochs: 10
 
-score: training/episode_return
+metric: training/episode_return
 
 loggers: {}
 artisans: {}
 
+mesh:
+  _target_: boonta.utils.mesh
+  num_devices: ${device_count:}
+
 defaults:
+  - base
   - _self_
-  - podracer: anakin
   - algorithm: ppo
-  - environment/auto_reset: same_step
   - environment: gymnax/minatar/breakout
   - logger: 
       - dashboard
       - orbax
   - artisan: checkpoint
   - curriculum: default
-  - intrinsic_reward: null
-  - optional hyperparameters: ${cascade:hyperparameters,${algorithm},${environment},${curriculum}}
+  - recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best
-  - optional search_space: ${cascade:search_space,${algorithm},${environment}}
 
 hydra:
   run:

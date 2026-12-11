@@ -12,7 +12,7 @@ from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
                                           TransformReward)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
-from . import schedules
+from . import recipe
 
 
 class NatureCNN(nn.Module):
@@ -43,37 +43,48 @@ class Memory(nn.Module):
         return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
 
 
-def make(cfg):
-    dtype = (cfg.get("network") or {}).get("dtype")
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    cell,
+    stack,
+    podracer,
+    num_steps,
+    dtype,
+    learning_rate: float = 1e-3,
+    max_grad_norm: float = 0.5,
+    weight_decay: float = 0.0,
+    reward_scale: float = 1000.0,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
-    senses = NatureCNN if cfg.environment.kwargs.get("pixels", True) else Memory
+    senses = NatureCNN if environment.kwargs.pixels else Memory
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=senses(features=cfg.cell.features, dtype=dtype)
+            observation_extractor=senses(features=cell.features, dtype=dtype)
         ),
-        torso=instantiate(cfg.stack),
+        torso=instantiate(stack),
         head=ActorCritic(
             actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=dtype)),
             critic=nn.Dense(1, use_bias=False, dtype=dtype),
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-    )
+    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.contrib.muon(
-                learning_rate,
-                beta=cfg.optimizer.beta,
-                weight_decay=cfg.optimizer.weight_decay,
+                schedule,
+                weight_decay=weight_decay,
                 muon_weight_dimension_numbers=lambda params: jax.tree.map(
                     lambda p: MuonDimensionNumbers(-2, -1) if p.ndim >= 2 else None,
                     params,
@@ -82,8 +93,61 @@ def make(cfg):
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = LogInfo(env, keys=super_mario_bros.KEYS)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    env = TransformReward(env, fn=lambda reward: reward / cfg.reward_scale)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    env = TransformReward(env, fn=lambda reward: reward / reward_scale)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "pynes/super_mario_bros",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
+        "pynes/super_mario_bros": {
+            "num_steps": 50_000_000,
+            "environment": {
+                "num_envs": 4096,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 64,
+                },
+            },
+            "mesh": {
+                "num_devices": 1,
+            },
+            "cell": {
+                "features": 256,
+                "dtype": "bfloat16",
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 1,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.01,
+                "value_coefficient": 0.5,
+                "gamma": 0.99,
+                "gae_lambda": 0.95,
+                "normalize_advantage": True,
+            },
+            "dtype": "bfloat16",
+        },
+    },
+)

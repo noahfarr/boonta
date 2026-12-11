@@ -11,14 +11,21 @@ from boonta.environments.wrappers import (ClipAction, NormalizeObservation,
 from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
-from . import schedules
+from . import recipe
 
 
-def make(cfg):
-    dtype = (cfg.get("network") or {}).get("dtype")
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=FeatureExtractor(observation_extractor=Identity()),
@@ -32,21 +39,78 @@ def make(cfg):
         ),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(
-                schedules.learning_rate(
-                    cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-                ),
-                eps=cfg.optimizer.get("eps", 1e-8),
+                learning_rate,
             ),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    env = NormalizeReward(NormalizeObservation(ClipAction(env)), gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    env = NormalizeReward(NormalizeObservation(ClipAction(env)), gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    ["brax/mujoco", "mujoco_playground/dm_control_suite"],
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+        "brax": {
+            "num_steps": 50_000_000,
+            "algorithm": {
+                "gae_lambda": 0.95,
+                "num_minibatches": 32,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.0,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+        "mujoco_playground": {
+            "num_steps": 60_000_000,
+            "algorithm": {
+                "gamma": 0.995,
+                "gae_lambda": 0.95,
+                "num_minibatches": 32,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.0,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+    },
+)

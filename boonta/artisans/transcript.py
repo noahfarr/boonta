@@ -2,6 +2,9 @@ from functools import partial
 
 import jax
 import numpy as np
+from jax.sharding import PartitionSpec as P
+from jax.sharding import SingleDeviceSharding
+from jax.sharding import auto_axes
 
 from boonta.podracers.sebulba import SebulbaState
 from boonta.utils import load_tokenizer
@@ -38,10 +41,18 @@ class Transcript:
         if isinstance(state, SebulbaState):
             device, *_ = podracer.config.actor.devices.flat
             actor, *_ = state.actors
-            state, key = jax.device_put(
-                (actor.board(state.algorithm_state, state.pit_state), key), device
+            with jax.set_mesh(None):
+                state, key = jax.device_put(
+                    (actor.board(state.algorithm_state, state.pit_state), key),
+                    SingleDeviceSharding(device),
+                )
+                actions = np.asarray(jax.jit(partial(self.rollout, podracer))(state, key))
+        else:
+            actions = np.asarray(
+                jax.jit(auto_axes(partial(self.rollout, podracer), out_sharding=P()))(
+                    state, key
+                )
             )
-        actions = np.asarray(jax.jit(partial(self.rollout, podracer))(state, key))
         *_, num_envs = actions.shape
         transcript = "\n\n".join(
             f"{env}: {self._tokenizer.decode(actions[:, env].tolist())}"

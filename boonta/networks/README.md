@@ -45,18 +45,17 @@ Load-bearing details:
 
 ## Torsos, cells and stacks
 
-A recurrent model is built from three config groups in [`hangar/config/`](../../hangar/config).
+A recurrent model is built from two config groups in [`hangar/config/`](../../hangar/config), which a recipe that builds a stack offers:
 
 | Group | Is | Choices |
 | --- | --- | --- |
-| `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention` |
-| `torso` | runs a cell over a sequence | set by the cell: `rnn`, `ssm`, or `default` (the cell itself) |
+| `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat` |
 
-Each cell file picks its torso. `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan. `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan. `self_attention` is its own torso. For example:
+Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan, `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
-uv run boonta algorithm=recurrent_ppo cell=min_gru stack=highway num_layers=2
+uv run boonta train algorithm=recurrent_ppo cell=min_gru stack=highway stack.num_layers=2
 ```
 
 Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
@@ -74,7 +73,7 @@ Count the parameters when you build a stack. Every run prints them before traini
 
 `dtype` sets the compute dtype and `param_dtype` stays fp32. Use bf16 for anything that enters a matrix multiply and fp32 for anything accumulated or reduced.
 
-Every block that owns an `nn.Dense` must take `dtype` and `param_dtype` and pass them to it, as [`Highway`](blocks/highway.py) and [`MinGRUCell`](blocks/min_gru.py) do. Flax defaults to `dtype=None`, which runs in the fp32 parameter dtype. A block that forgets runs fp32 among bf16 blocks, with no error and no wrong numbers, only lost speed. Stack configs pass it on as `dtype: ${oc.select:network.dtype,null}`.
+Every block that owns an `nn.Dense` must take `dtype` and `param_dtype` and pass them to it, as [`Highway`](blocks/highway.py) and [`MinGRUCell`](blocks/min_gru.py) do. Flax defaults to `dtype=None`, which runs in the fp32 parameter dtype. A block that forgets runs fp32 among bf16 blocks, with no error and no wrong numbers, only lost speed. Stack configs pass on the run's top-level `dtype` as `dtype: ${dtype}`.
 
 Attention is the exception. `get_attention_implementation` in [`boonta/utils`](../utils/__init__.py) picks cuDNN attention in bf16 on an NVIDIA GPU of compute capability 8 or more when the head size fits, and XLA attention in fp32 everywhere else, whatever the module's dtype.
 
@@ -95,7 +94,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/` that names the torso it runs in.
+- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
 - **A torso or stack** subclasses `Block`. Export it in [`__init__.py`](__init__.py).
 
 Then test it.

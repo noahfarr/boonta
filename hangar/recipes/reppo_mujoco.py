@@ -10,11 +10,22 @@ from boonta.environments.wrappers import (NormalizeObservation,
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter
 
+from . import recipe
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    actor_learning_rate: float = 0.0003,
+    critic_learning_rate: float = 0.0003,
+    alpha_learning_rate: float = 0.0003,
+    lagrangian_learning_rate: float = 0.0003,
+):
+    env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -54,25 +65,55 @@ def make(cfg):
                 nn.Dense(512),
                 nn.RMSNorm(),
                 nn.swish,
-                nn.Dense(cfg.algorithm.num_bins),
+                nn.Dense(algorithm.num_bins),
             ]
         ),
     )
 
-    algorithm = REPPO(
-        cfg=instantiate(cfg.algorithm, action_dim=action_dim),
+    agent = REPPO(
+        cfg=instantiate(algorithm, action_dim=action_dim),
         actor=actor,
         critic=critic,
         alpha=Parameter(),
         lagrangian=Parameter(),
-        actor_optimizer=optax.adam(cfg.optimizer.actor_lr),
-        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
-        alpha_optimizer=optax.adam(cfg.optimizer.alpha_lr),
-        lagrangian_optimizer=optax.adam(cfg.optimizer.lagrangian_lr),
+        actor_optimizer=optax.adam(actor_learning_rate),
+        critic_optimizer=optax.adam(critic_learning_rate),
+        alpha_optimizer=optax.adam(alpha_learning_rate),
+        lagrangian_optimizer=optax.adam(lagrangian_learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = NormalizeObservation(env)
-    env = NormalizeReward(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    env = NormalizeReward(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "reppo",
+    "brax/mujoco",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 1024,
+            },
+        },
+        "brax": {
+            "num_steps": 50_000_000,
+            "podracer": {
+                "config": {
+                    "rollout_length": 32,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+    },
+)

@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import lox
 from flax import struct
+from jax.sharding import PartitionSpec as P
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.roster import Roster, RosterState
 from boonta.environments.wrappers import Opponent, OpponentState
@@ -220,7 +221,7 @@ def lineages(learners: list[Learner], pool: tuple[Member, ...]) -> tuple[str, ..
 @struct.dataclass(frozen=True)
 class LearnerState:
     opponent: Array
-    returns: Array = struct.field(metadata={"axis": "data"})
+    returns: Array = struct.field(metadata={"partition_spec": P("data")})
     resets: Array
 
 

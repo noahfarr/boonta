@@ -2,44 +2,88 @@
 
 A recipe turns a config into the parts of a run. It is the only place where the packages meet. Algorithms never import environments, environments never import networks, and podracers only call the methods of what they are given. A recipe builds an environment, a network, an optimizer and an algorithm, and hands them to a podracer.
 
-There is one file per algorithm and suite, named `<algorithm>_<suite>.py`, such as [`ppo_minatar.py`](ppo_minatar.py). Each file is plain and readable on its own. There is no shared helper layer.
+There is one file per algorithm and suite, named `<algorithm>_<suite>.py`, such as [`ppo_minatar.py`](ppo_minatar.py). Each file is plain and readable on its own: it builds its parts itself, and only its `recipe(...)` call goes through the helper in `__init__.py`.
 
 ## How a recipe is picked
 
-[`__init__.py`](__init__.py) holds `register`, a dict from `(algorithm, namespace, suite)` to a recipe's `make`:
+Each recipe module ends with a call to `recipe`, from [`__init__.py`](__init__.py), that says which algorithm and environments it serves:
 
 ```python
-("ppo", "gymnax", "minatar"): ppo_minatar.make,
+recipe(
+    make,
+    "ppo",
+    "gymnax/minatar",
+    groups={"intrinsic_reward": "none"},
+    search_space="ppo/gymnax/minatar",
+    hyperparameters={
+        "gymnax/minatar": {"num_steps": 20_000_000},
+    },
+)
 ```
 
-- `algorithm` is the Hydra group choice, the name you pass as `algorithm=ppo`. It is read from `HydraConfig`, not from the config body.
-- `namespace` and `suite` come from the environment config. `suite` defaults to `namespace`.
+`recipe` stores a config for every environment config under `gymnax/minatar` and every curriculum the recipe offers, at `recipe/<algorithm>/<environment>/<curriculum>`, such as `recipe/ppo/gymnax/minatar/breakout/default`. `train.yaml` selects it with
 
-`recipes.make(cfg)` looks up the recipe, calls it, and passes what it returns to the podracer:
+```yaml
+  - recipe: ${algorithm}/${environment}/${curriculum}
+```
+
+so `algorithm=ppo environment=gymnax/minatar/asterix` picks the PPO MinAtar recipe, and a pair no recipe serves fails while Hydra composes. `hangar.recipes` imports every module in this folder, so a new file needs no import anywhere. `environment` can be a list of paths, as in [`bc_mujoco.py`](bc_mujoco.py).
+
+The stored config sets `recipe._target_` to the module's `make`, plus every setting `hyperparameters` gives that environment. `recipes.make(cfg)` calls the recipe and passes what it returns to the podracer:
 
 ```python
 def make(cfg):
-    namespace = cfg.environment.namespace
-    suite = cfg.environment.get("suite", namespace)
-    name = HydraConfig.get().runtime.choices["algorithm"]
-    components = register[(name, namespace, suite)](cfg)
-    return instantiate(cfg.podracer)(**components)
+    return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
 ```
 
-## What make(cfg) returns
+## Inputs and knobs
+
+`make` takes only keyword arguments. One without a default is an input: the run's config key of the same name, such as `environment`, `algorithm`, `curriculum` or `num_steps`. One with a default is a knob:
+
+```python
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    intrinsic_reward,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+```
+
+The `recipe` node wires each input to its key, as `environment: ${environment}`, and passes it unbuilt, so the recipe decides what to instantiate. Because `algorithm` is the input holding the algorithm's settings, a recipe names the algorithm it builds `agent`. An input must be a key the run's config has; a recipe that reads `dataset` lists that group in `groups`.
+
+hydra-zen turns the knobs into typed fields of the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
+
+## Optimizers
+
+The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
+
+```python
+def make(*, environment, algorithm, curriculum, podracer, num_steps, dtype, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
+    ...
+    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
+```
+
+A recipe with one optimizer per network takes one rate per network, such as SAC's `actor_learning_rate`, `critic_learning_rate` and `alpha_learning_rate`. Sweeps and PBT tune these knobs, for example `recipe.learning_rate`, and per-environment values go under `"recipe"` in the hyperparameters. Trying another optimizer or schedule means editing the recipe.
+
+## What make returns
 
 A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, `pit` and `lap` are always there; `pit` and `lap` come from the curriculum. Any other key becomes a podracer argument, such as `dataset` for `quadinaros`. See [podracers](../../boonta/podracers/README.md).
 
 ## A recipe, step by step
 
-[`ppo_minatar.py`](ppo_minatar.py) is a whole recipe in 50 lines.
+[`ppo_minatar.py`](ppo_minatar.py) is a whole recipe.
 
-1. Build the environment from its config, then wrap it in the auto-reset its config chooses, which also vectorizes it. `environment/auto_reset` defaults to `same_step`.
+1. Build the environment from its config, then wrap it in the auto-reset its config chooses, which also vectorizes it. Each JAX environment config picks its `environment/auto_reset`, `same_step` for most.
 
    ```python
-   env = environments.make(**cfg.environment)
+   env = environments.make(**environment)
    num_actions = env.action_space().num_actions
-   env = instantiate(cfg.environment.auto_reset, env)
+   env = instantiate(environment.auto_reset, env)
    ```
 
 2. Build the network. The head is the policy, here a `Categorical` over the actions next to a value head.
@@ -65,15 +109,15 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    )
    ```
 
-3. Build the algorithm. `instantiate(cfg.algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from `cfg.optimizer`.
+3. Build the algorithm. `instantiate(algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
 
    ```python
-   algorithm = PPO(
-       cfg=instantiate(cfg.algorithm),
+   agent = PPO(
+       cfg=instantiate(algorithm),
        network=network,
        optimizer=optax.chain(
-           optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-           optax.adam(cfg.optimizer.lr),
+           optax.clip_by_global_norm(max_grad_norm),
+           optax.adam(learning_rate),
        ),
    )
    ```
@@ -81,40 +125,45 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 4. Apply the curriculum, then the wrappers that record or reshape what the agent experiences. The curriculum always gets a vectorized, auto-resetting environment and only wraps the outside, so the statistics see the levels it chose.
 
    ```python
-   algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-   env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-   return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+   agent, env, pit, lap = instantiate(curriculum)(agent, env)
+   env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+   return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
    ```
 
-A learning rate that anneals comes from `learning_rate(cfg, batch_size)` in [`schedules.py`](schedules.py). Recipes do not build their own cosine schedule; a test checks this.
 
 ## Add a recipe
 
-1. Copy the closest recipe to `<algorithm>_<suite>.py` and change what differs.
-2. Import it in [`__init__.py`](__init__.py) and add its `(algorithm, namespace, suite)` key to `register`. One recipe can serve several suites, as `ppo_isaac_lab.make` does.
-3. Add a smoke case to `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py):
+1. Copy the closest recipe to `<algorithm>_<suite>.py` and change what differs, including its `recipe(...)` call.
+2. Add a smoke case to `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py):
 
    ```python
    ("ppo", "gymnax/minatar/breakout", None, False),
    ```
 
-   The third field is a skip reason, such as `installed("brax")`, and the fourth builds a dataset for offline recipes. `test_every_recipe_builds_and_runs_one_update` builds the recipe with 32 environments and runs one update. `test_every_recipe_has_a_smoke_case` fails if a registered recipe has no case.
+   The third field is a skip reason, such as `installed("brax")`, and the fourth builds a dataset for offline recipes. `test_every_recipe_builds_and_runs_one_update` builds the recipe with 32 environments and runs one update. `test_every_recipe_has_a_smoke_case` fails if a recipe has no case.
 
 ## Hyperparameters
 
-`hangar/config/hyperparameters/<algorithm>/<environment path>.yaml` is applied on top of the algorithm, environment and curriculum configs. Each file starts with `# @package _global_`, so it can set any key. The `cascade` resolver in [`resolvers.py`](../resolvers.py) walks up the environment path until it finds a file, and falls back to `hyperparameters/<algorithm>.yaml`. With `environment=gymnax/minatar/breakout` it tries
+`hyperparameters` maps an environment path to the settings that environment needs. Each entry is `_global_`, so it can set any key: `num_steps`, `algorithm`, `environment`, `podracer`, and the recipe's own knobs under `recipe`, such as its learning rate. Every entry that covers the environment applies, from the broadest path down. With `environment=isaaclab/classic/ant`, [`ppo_isaac_lab.py`](ppo_isaac_lab.py) applies `"isaaclab"` and then `"isaaclab/classic/ant"` on top. `""` covers every environment the recipe serves, and holds what the recipe needs everywhere, such as the batch it collects, `environment.num_envs` and `podracer.config.rollout_length`. The algorithm config only holds the algorithm. `podracer=` in the `recipe(...)` call picks the podracer, `anakin` unless a recipe says otherwise, such as `"quadinaros"` for offline recipes; `podracer=sebulba` on the command line still picks another.
 
-1. `hyperparameters/ppo/gymnax/minatar/breakout.yaml`
-2. `hyperparameters/ppo/gymnax/minatar.yaml`
-3. `hyperparameters/ppo/gymnax.yaml`
-4. `hyperparameters/ppo.yaml`
+`curricula` does the same for a curriculum other than `default`, on top of `hyperparameters`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
 
-and uses the first that exists. Here it is the second, which sets `num_steps: 20_000_000` for every MinAtar game. A missing file is not an error.
+```python
+curricula={
+    "plr": {
+        "kinetix": {
+            "curriculum": {"generate_level": {"_target_": "boonta.environments.kinetix.level_sampler"}},
+        },
+    },
+},
+```
 
-Before each environment file it tries the same path with the curriculum appended, so `curriculum=plr` with `environment=kinetix/kinetix` finds `hyperparameters/ppo/kinetix/plr.yaml`. That file pulls in `hyperparameters/ppo/kinetix.yaml` through its defaults and sets what PLR needs on Kinetix, the level `generate_level` factory. A recipe never passes curriculum arguments: it calls `instantiate(cfg.curriculum)(algorithm, env)`, and Hydra builds the factories when the curriculum is instantiated. The default curriculum has no such files, so it resolves exactly as before.
+so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(curriculum)(agent, env)`, and Hydra builds the factories when the curriculum is instantiated.
+
+`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": "none"}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
 
 Run the recipe with
 
 ```bash
-uv run boonta algorithm=ppo environment=gymnax/minatar/breakout
+uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 ```

@@ -10,7 +10,9 @@ A podracer is the training loop. It owns the devices and the sharding, calls the
 | `close(state)` | frees the environment |
 | `batch_size` | the steps one update consumes |
 
-None of these methods return metrics. Components log with `lox.log`, and each podracer's `make` wraps `train` and `evaluate` with `lox.spool`, so the podracer it returns gives back `(state, logs)`.
+None of these methods return metrics. Components log with `lox.log`, and each podracer wraps `train` and `evaluate` with `lox.spool`, so both give back `(state, logs)`.
+
+Each compiled method is an ordinary `jax.jit`, with the podracer as a static argument (`@partial(jax.jit, static_argnums=0)`, which is why podracers are `@dataclass(eq=False)`), and `train` and `evaluate` stack `lox.spool` and `lox.strip` under it. Every output takes its layout from the `auto_axes` region its method ends with. On `anakin` that covers `init`, `train`, `evaluate` and `close`. `quadinaros` jits `fit` and `evaluate`, its `init` compiles `init_fn` with the dataset as an input split over `data`, and its `train` updates the dataset on the host before calling `fit`. `sebulba` jits `unroll`, `update` and `assess`, which its actors' threads and its learner call. `rollout` stays a plain method on every podracer, for an artisan that drives the loop itself, and `type(podracer).train.lower(podracer, ...)` shows a compiled program.
 
 ## Which one to use
 
@@ -26,7 +28,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 
 `batch_size` is the number of steps one update trains on.
 
-- `anakin`: `num_envs × num_steps × num_agents`.
+- `anakin`: `num_envs × rollout_length × num_agents`.
 - `sebulba`: the same, times the number of actor devices.
 - `quadinaros`: the product of `batch_shape`.
 
@@ -36,7 +38,21 @@ The podracer counts steps into `algorithm_state.step`. The online podracers add 
 
 ## Sharding
 
-Each podracer builds its shardings from the state's dataclass fields. A field marked `metadata={"axis": "data"}` is split along the mesh's `data` axis. On `anakin` and `quadinaros` the environment states and timesteps are always split this way, as are the recurrent carry, which the podracer owns, and the replay buffers the algorithm marks. Everything else, such as parameters, is replicated on every device. On `sebulba` each actor device keeps its own environments whole, and only the learner's state is sharded by these marks. The mesh comes from `boonta.utils.mesh(count, start)`, and the configs in [`hangar/config/podracer/`](../../hangar/config/podracer) build it over every device by default.
+The run owns the mesh. `boonta.utils.mesh(num_devices, offset, model=1)` builds one with explicit axes `("data", "model")`: `model` takes `model` devices for tensor parallelism and `data` takes the rest. `train.py` and `evaluate.py` build it from the top-level `mesh:` config, over every device by default (`mesh.model=2` reshapes it), and call `jax.set_mesh` after `recipes.make`. Components are built before the mesh is set, because an array created under an explicit mesh carries that mesh in its type into every region that later touches it.
+
+Every array's layout is part of its type, and it is declared in two places:
+
+- **Weights** are labelled by the network that owns them with Flax's `nn.with_partitioning(init, names)`, naming mesh axes. Qwen3 labels each kernel with both axes, such as `("data", "model")` for a column-parallel kernel and `("model", "data")` for the row-parallel one after it, so `data` is FSDP and `model` is tensor parallelism. `LoRA` carries its block's labels onto the frozen pretrained weights, quantized or not, and a recipe labels the embedding it builds. An unlabelled weight is replicated. Optimizer moments are built from the labelled parameters, so they take the same labels.
+- **Everything else** is a dataclass field tagged `struct.field(metadata={"partition_spec": P("data")})` when it holds one row per environment, or `P()` to keep it whole. A field without a tag inherits its parent's, and a scalar is always replicated. On `anakin` and `quadinaros` the timesteps, environment states and recurrent carry are split over `data` this way, as are the replay buffers an algorithm tags. The attention KV cache splits over `data` like the rest of the carry. An architecture that splits its attention over `model` passes `SelfAttention(carry_type=TensorParallelSelfAttentionCarry)`, as Qwen3 does, whose keys and values are tagged `P("data", None, "model", None)` and so also split heads over `model`. On `sebulba` each actor keeps its environments whole on its own device, and only the learner's state is sharded.
+
+`boonta.utils.get_partition_spec(tree)` reads both, like Flax's `nn.get_partition_spec` extended to the tags. Every podracer then follows one pattern:
+
+- `init` nests its body as `init_fn`, traces it with `jax.eval_shape` to read the layout, and runs it in a `jax.sharding.auto_axes` region with that layout, so each device builds only its own share. Two labelled 4096×4096 layers with Adam on a 2×2 mesh take 48 MiB per device this way instead of 192 MiB. The trace runs in an auto region too, because Flax's labels constrain the weights they create, and under explicit axes a constraint is an assertion.
+- `train` and `evaluate` run each update in an `auto_axes` region that returns the state in the layout its types carry, read once with `jax.typeof(leaf).sharding.spec`. Environments, algorithms and networks run in auto mode and know nothing about devices, and a scan's state cannot drift into a layout XLA chose.
+- `quadinaros` hands its dataset to `init` already split over `data`, so no device ever holds all of it.
+- `sebulba`'s actor threads run without a mesh, because `jax.set_mesh` holds per thread, so their arrays are placed with `SingleDeviceSharding`.
+
+A label that cannot split a dimension evenly fails in `init` with JAX's own error.
 
 ## pit and lap
 
@@ -48,13 +64,13 @@ A `pit` is a [`Pit`](podracer.py) with three methods, like an algorithm that act
 - `update(pit_state, key, transitions, algorithm_state)` learns from the rollout and returns the new pit state. It fires after every `algorithm.update`, with the transitions that update trained on and the updated algorithm state. It never touches the environment. On `quadinaros` the transitions are the sampled batch.
 - `pit(key, state)` acts: it reads `state.pit_state` and rewrites the environment, such as a curriculum choosing the next level or a league seating an opponent. It fires once per update, at `init`, after every `update`, and after `evaluate` restarts the environment. It never sees transitions. It may also rewrite `state.algorithm_state`, as the league does to restart a learner it just admitted. Since `evaluate` fires it again without an update in between, the call must give the same result when repeated.
 
-A `lap` is a [`Lap`](podracer.py): a pit without `update`. `init(key, state)` returns its state, which the podracer keeps in `state.lap_state`, and `lap(key, state)` fires after every environment step, and at `init` and `evaluate` just before `pit`. Use it for state the environment must see every step. It needs no `update` because it learns and acts in the same place: the call can read the latest timestep and rewrite `state.lap_state` itself. Both states are replicated unless their own dataclass fields mark an axis, so a lap that keeps one value per environment marks that field `metadata={"axis": "data"}`.
+A `lap` is a [`Lap`](podracer.py): a pit without `update`. `init(key, state)` returns its state, which the podracer keeps in `state.lap_state`, and `lap(key, state)` fires after every environment step, and at `init` and `evaluate` just before `pit`. Use it for state the environment must see every step. It needs no `update` because it learns and acts in the same place: the call can read the latest timestep and rewrite `state.lap_state` itself. Both states are replicated unless their own dataclass fields carry a tag, so a lap that keeps one value per environment tags that field `metadata={"partition_spec": P("data")}`.
 
 Each hook must fire in all those places. `evaluate` restarts the environment at its default settings, so a `pit` skipped there would evaluate a game training never played. A recipe passes the hooks by returning `pit` or `lap` in its dict. A [curriculum](../curricula/curriculum.py) supplies both: it takes `(algorithm, environment, **kwargs)` and returns `(algorithm, environment, pit, lap)`. [`tests/test_podracers.py`](../../tests/test_podracers.py) counts the calls on every podracer.
 
 ## anakin
 
-`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `num_steps` environment steps and then calls `algorithm.update`. Parameters are replicated and the environments are split across the mesh.
+`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `rollout_length` environment steps and then calls `algorithm.update`. The environments are split across the mesh, and parameters are replicated unless the network labels them.
 
 ## sebulba
 
@@ -64,10 +80,10 @@ The lag is fixed at one update. After every update the learner puts its `algorit
 
 The state is `SebulbaState(actors, algorithm_state, pit_state)`. `algorithm_state` and `pit_state` exist once, as the learner's. Each `ActorState` holds only the actor's timestep, environment state, recurrent carry and `lap_state`, and hands the learner the carry it started and ended each rollout on, so every actor keeps its own lap state across rollouts. `pit.update` runs on the learner after every update, and the learner sends the new `pit_state` to the actors along with `algorithm_state`, with the same lag. The `pit` call and `lap` run on the actor, and what they write into `algorithm_state` or `pit_state` is dropped after the rollout, except the step count. `evaluate` runs on the first actor. `sebulba` rejects `Population`, and so the league's `Roster`.
 
-The default config puts the learner and one actor on device 0. To give them separate GPUs, move the actor mesh:
+Actors and the learner run on separate devices, so acting never waits for a backward pass. The learner runs on the run's mesh, and each actor's environments are split across the learner's devices, so `num_envs` must divide by their number; `init` checks this. By default a quarter of the devices act and the rest learn, the 1:3 split the [Podracer paper](https://arxiv.org/abs/2104.06272) suggests for model-free agents: 2 GPUs give 1 actor and 1 learner device, 4 give 1 and 3, and 8 give 2 and 6. On one device both share it. To choose the devices yourself, set the actor and the run's mesh:
 
 ```bash
-uv run boonta podracer=sebulba podracer.config.actor.start=1
+uv run boonta podracer=sebulba podracer.config.actor.num_devices=2 mesh.offset=2 mesh.num_devices=2
 ```
 
 ## quadinaros
@@ -76,8 +92,8 @@ uv run boonta podracer=sebulba podracer.config.actor.start=1
 
 ## Several machines
 
-Set `num_processes` to the total number of processes and start one per GPU, for example with `srun --nodes=2 --ntasks-per-node=4 uv run boonta num_processes=8`. `main.py` then calls `jax.distributed.initialize`, and the default meshes of `anakin` and `quadinaros` span every device of every process. `sebulba` runs on one machine. See [`hangar/README.md`](../../hangar/README.md).
+Set `num_processes` to the total number of processes and start one per GPU, for example with `srun --nodes=2 --ntasks-per-node=4 uv run boonta num_processes=8`. `train.py` then calls `jax.distributed.initialize`, and the run's mesh spans every device of every process. `sebulba` runs on one machine. See [`hangar/README.md`](../../hangar/README.md).
 
 ## Add a podracer
 
-A new podracer implements the methods above and a `make(config, algorithm, environment, ..., pit, lap)` function, and gets a config file in `hangar/config/podracer/`. Add a builder like `on_anakin` to [`tests/test_podracers.py`](../../tests/test_podracers.py) and put it in `EVERY`, so the shared contract tests run on it.
+A new podracer is a `@dataclass(eq=False)` taking `(config, algorithm, environment, ..., pit, lap)` that implements the methods above, jits the ones that compile with the podracer as a static argument, and lays out its state as the others do: `init` through `get_partition_spec` and `auto_axes`, and each update through `auto_axes` with the layout the state's types carry. It gets a config file in `hangar/config/podracer/` whose `_target_` is the class.

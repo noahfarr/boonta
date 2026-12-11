@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 from flax import linen as nn
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import get_attention_implementation
 from boonta.utils.typing import Array, Dtype, Key
@@ -20,6 +21,12 @@ class SelfAttentionCarry:
     segment: Array
     position_offset: Array
     segment_offset: Array
+
+
+@struct.dataclass
+class TensorParallelSelfAttentionCarry(SelfAttentionCarry):
+    key: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
+    value: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
 
 
 def causal_attention_mask(
@@ -58,6 +65,7 @@ class SelfAttention(Block):
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
     bias_init: nn.initializers.Initializer = nn.initializers.zeros_init()
     out_kernel_init: nn.initializers.Initializer | None = None
+    carry_type: type[SelfAttentionCarry] = SelfAttentionCarry
 
     @nn.compact
     def __call__(
@@ -168,7 +176,7 @@ class SelfAttention(Block):
             name="output_projection",
         )(attention)
 
-        carry = SelfAttentionCarry(
+        carry = self.carry_type(
             key=key,
             value=value,
             position=position,
@@ -186,7 +194,7 @@ class SelfAttention(Block):
         context_length = self.context_length or sequence_length
         num_groups = self.num_groups or self.num_heads
         head_dim = self.head_dim or self.features // self.num_heads
-        return SelfAttentionCarry(
+        return self.carry_type(
             key=jnp.zeros(
                 (batch_size, context_length, num_groups, head_dim), dtype=self.dtype
             ),

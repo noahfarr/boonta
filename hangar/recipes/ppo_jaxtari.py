@@ -11,13 +11,22 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
-    dtype = (cfg.get("network") or {}).get("dtype")
     conv = partial(nn.Conv, padding="VALID", dtype=dtype)
 
     network = Network(
@@ -41,15 +50,53 @@ def make(cfg):
         head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "jaxtari",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+        "jaxtari": {
+            "num_steps": 100_000_000,
+            "algorithm": {
+                "num_minibatches": 32,
+                "update_epochs": 2,
+                "clip_coefficient": 0.1,
+                "entropy_coefficient": 0.01,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 32,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+            "dtype": "bfloat16",
+        },
+    },
+)

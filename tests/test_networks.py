@@ -13,7 +13,7 @@ from boonta.networks import (RNN, ActorCritic, Categorical, Chunk, Chunked, Epsi
                              llama, repeat)
 from boonta.networks.blocks.ssm import binary_operator
 from boonta.networks.kernels import get_scan_implementation
-from boonta.utils import get_attention_implementation
+from boonta.utils import ensemble, get_attention_implementation
 
 BATCH, LENGTH, CHUNK = 3, 8, 4
 KEY = jax.random.key(0)
@@ -124,6 +124,24 @@ def count(stack):
 def test_every_layer_of_a_stack_owns_its_weights(stack):
     one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
     assert two - one == three - two > 0
+
+
+def test_an_ensemble_gives_every_member_its_own_weights_and_its_keywords():
+    class Scaled(nn.Module):
+        @nn.compact
+        def __call__(self, x, temperature):
+            return nn.Dense(2)(x) / temperature
+
+    members = ensemble(
+        Scaled, variable_axes={"params": 0}, split_rngs={"params": True}, in_axes=None, axis_size=2
+    )()
+    x = jnp.ones((BATCH, 4))
+    params = members.init(KEY, x, temperature=1.0)
+    warm, cold = (members.apply(params, x, temperature=temperature) for temperature in (1.0, 0.5))
+    assert params["params"]["Dense_0"]["kernel"].shape == (2, 4, 2)
+    assert warm.shape == (2, BATCH, 2)
+    assert not jnp.allclose(warm[0], warm[1])
+    np.testing.assert_allclose(cold, 2 * warm)
 
 
 def reference(a, b, init):
@@ -475,3 +493,62 @@ def test_chunked_refuses_more_tokens_than_its_budget():
     params = model.init(jax.random.key(1), carry, TOKENS[:, :1], VALID[:, :1], DONE[:, :1])
     with pytest.raises(Exception, match="budget"):
         jax.block_until_ready(model.apply(params, carry, TOKENS, VALID, DONE))
+
+
+class Tokens(nn.Module):
+    embed: nn.Embed
+
+    @nn.compact
+    def __call__(self, obs, action=None, reward=None, done=None):
+        return self.embed(obs)
+
+
+@pytest.mark.parametrize("model", [1, 2], ids=["fsdp", "fsdp-and-tensor"])
+def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactly(model):
+    from jax.sharding import PartitionSpec as P
+    from jax.sharding import auto_axes
+    from boonta.networks import LoRA, Network, Qwen3, Unembed
+    from boonta.networks.pretrained import init_fn
+    from boonta.podracers.anakin import AnakinState
+    from boonta.utils import Timestep, get_partition_spec, mesh, quantize
+
+    qwen3 = Qwen3(features=32, num_layers=2, num_heads=4, num_groups=2, head_dim=8,
+                  hidden_dim=48, max_wavelength=10000.0, context_length=16)
+    x, done = jnp.zeros((2, 3, 32)), jnp.zeros((2, 3), bool)
+    base = nn.unbox(qwen3.init(jax.random.key(0), qwen3.initialize_carry(None, x.shape), x, done))["params"]
+    table = np.asarray(jax.random.normal(jax.random.key(1), (64, 32)))
+    embed = nn.Embed(64, 32, embedding_init=nn.with_partitioning(init_fn(table), ("model", "data")))
+    network = Network(
+        feature_extractor=Tokens(embed=embed),
+        torso=LoRA(block=qwen3, params=jax.tree.map(np.asarray, quantize(base)), rank=2),
+        head=Categorical(Unembed(embed=embed)),
+    )
+    obs = jax.random.randint(jax.random.key(2), (8, 3), 1, 64)
+    action, done = jnp.zeros((8, 3), jnp.int32), jnp.zeros((8, 3), bool)
+
+    def build(key):
+        carry = network.initialize_carry(key, (8, 3, 1))
+        params = network.init(key, obs, action, None, done, carry=carry, temperature=1.0)
+        return AnakinState(timestep=Timestep(obs=obs), environment_state=None, carry=carry, algorithm_state=params)
+
+    def logits(state):
+        _, dist = network.apply(state.algorithm_state, obs, action, None, done, carry=state.carry, temperature=1.0)
+        return dist.logits
+
+    replicated = jax.jit(lambda key: logits(nn.unbox(build(key))))(jax.random.key(3))
+    with jax.set_mesh(mesh(4, model=model)):
+        shapes = jax.eval_shape(auto_axes(build, out_sharding=P()), jax.random.key(3))
+        partition_spec = get_partition_spec(shapes)
+        state = jax.jit(auto_axes(lambda key: nn.unbox(build(key)), out_sharding=partition_spec))(jax.random.key(3))
+        sharded = jax.jit(auto_axes(logits, out_sharding=P()))(state)
+    data = 4 // model
+
+    query = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"]["attention"]["query"]["kernel"]
+    assert query.values.addressable_shards[0].data.shape == (32 // data, 4 // model, 8)
+    assert query.scale.addressable_shards[0].data.shape == (1, 1, 8)
+    down = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"]["swi_glu"]["down"]["kernel"]
+    assert down.values.addressable_shards[0].data.shape == (48 // model, 32 // data)
+    embedding = state.algorithm_state["params"]["feature_extractor"]["embed"]["embedding"]
+    assert embedding.addressable_shards[0].data.shape == (64 // model, 32 // data)
+    assert state.carry[0].key.addressable_shards[0].data.shape == (8 // data, 16, 2 // model, 8)
+    np.testing.assert_allclose(sharded, replicated, rtol=1e-5, atol=1e-5)

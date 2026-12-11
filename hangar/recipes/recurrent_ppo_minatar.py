@@ -1,54 +1,50 @@
 import flax.linen as nn
-import jax
 import jax.numpy as jnp
 import optax
-from optax.contrib._muon import MuonDimensionNumbers
 from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.algorithms.recurrent_ppo import RecurrentPPO
-from boonta.environments.wrappers import (FlattenObservation,
-                                          RecordEpisodeStatistics, StickyAction)
+from boonta.environments.wrappers import (RecordEpisodeStatistics, StickyAction)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
-from . import schedules
+from . import recipe
 
 
-def make(cfg):
-    linear = (cfg.get("network") or {}).get("encoder") == "linear"
-    dtype = (cfg.get("network") or {}).get("dtype")
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    cell,
+    stack,
+    dtype,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+    sticky_action_probability: float = 0.0,
+):
 
-    env = environments.make(**cfg.environment)
-    sticky = cfg.environment.get("sticky_action_prob", 0.0)
-    if sticky:
-        env = StickyAction(env, probability=sticky)
-    if linear:
-        env = FlattenObservation(env)
+    env = environments.make(**environment)
+    env = StickyAction(env, probability=sticky_action_probability)
     num_actions = env.action_space().num_actions
-    hidden_dim = cfg.cell.features
-    env = instantiate(cfg.environment.auto_reset, env)
+    hidden_dim = cell.features
+    env = instantiate(environment.auto_reset, env)
 
-    torso = instantiate(cfg.stack)
-
-    if linear:
-        encoder = [
-            lambda obs: obs.astype(jnp.float32),
-            nn.Dense(hidden_dim, dtype=dtype),
-        ]
-    else:
-        encoder = [
-            lambda obs: obs.astype(jnp.float32),
-            nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
-            nn.relu,
-            Flatten(start_dim=-3),
-            nn.Dense(hidden_dim, dtype=dtype),
-            nn.relu,
-        ]
+    torso = instantiate(stack)
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=nn.Sequential(encoder),
+            observation_extractor=nn.Sequential(
+                [
+                    lambda obs: obs.astype(jnp.float32),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
+                    nn.relu,
+                    Flatten(start_dim=-3),
+                    nn.Dense(hidden_dim, dtype=dtype),
+                    nn.relu,
+                ]
+            ),
         ),
         torso=torso,
         head=ActorCritic(
@@ -57,32 +53,49 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-    )
-
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.multi_transform(
-                {
-                    "muon": optax.contrib.muon(
-                        learning_rate,
-                        muon_weight_dimension_numbers=MuonDimensionNumbers(-2, -1),
-                    ),
-                    "adam": optax.adam(learning_rate),
-                },
-                lambda params: jax.tree.map(
-                    lambda p: "muon" if p.ndim >= 2 else "adam", params
-                ),
-            )
-            if cfg.optimizer.get("name") == "muon"
-            else optax.adam(learning_rate),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "gymnax/minatar",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
+        "gymnax/minatar": {
+            "num_steps": 10_000_000,
+            "environment": {
+                "num_envs": 512,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+        },
+    },
+)

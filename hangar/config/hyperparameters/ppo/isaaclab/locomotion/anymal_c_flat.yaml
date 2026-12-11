@@ -1,7 +1,0 @@
-# @package _global_
-
-defaults:
-  - ppo/isaaclab
-  - _self_
-
-num_steps: 30_000_000

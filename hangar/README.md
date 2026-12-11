@@ -1,6 +1,6 @@
 # hangar
 
-`hangar` turns a Hydra config into a training run. `train.py` asks `recipes.make` for a podracer built from the chosen algorithm and environment, trains it, and logs the results. `evaluate.py` builds the same podracer, loads a checkpoint into it and evaluates it.
+`hangar` turns a Hydra config into a training run. `train.py` asks `recipes.make` for a podracer built by the recipe that serves the chosen algorithm and environment, trains it, and logs the results. `evaluate.py` builds the same podracer, loads a checkpoint into it and evaluates it.
 
 ## Run
 
@@ -29,23 +29,24 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | --- | --- | --- |
 | `algorithm` | the files in `config/algorithm/` | `ppo` |
 | `environment` | paths under `config/environment/`, for example `gymnax/minatar/breakout` | `gymnax/minatar/breakout` |
-| `podracer` | `anakin` (on-policy), `sebulba` (actor/learner split), `quadinaros` (offline) | `anakin` |
+| `podracer` | `anakin` (on-policy), `sebulba` (actor/learner split), `quadinaros` (offline) | picked by the recipe: `anakin`, or `quadinaros` for the offline ones |
 | `logger` | `dashboard`, `file`, `wandb`, `orbax` | `dashboard` |
 | `artisan` | `checkpoint`, `render` (plays the first environment greedily each epoch and draws it as a GIF; needs an environment with `render`), `transcript` | none |
-| `torso`, `stack`, `cell` | recurrent network parts | set by the recurrent algorithms |
+| `cell`, `stack` | recurrent network parts | picked by the recipes that build a stack |
+| `environment/auto_reset` | `same_step`, `optimistic` | picked by each JAX environment config; environments that reset themselves have none |
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
-| `curriculum` | `default` | `default` |
+| `curriculum` | `default`, and `plr` where a recipe tunes it for the environment | `default` |
+| `intrinsic_reward` | `none`, `rnd`, on recipes that take it (PPO on MinAtar) | `none` |
 | `dataset` | offline datasets (`minari/mujoco/expert`, `kinetix/offline_m`, `kinetix/offline_s`); a Minari dataset with `dataset.kwargs.pool_size` above 0 streams random whole episodes in pools of that many transitions | none |
 | `scoring` | `best`, `final`, `mean`: how a run's returns become its score for a sweeper | `best` |
-| `search_space` | the sweepers' search spaces, `<algorithm>/<environment>` | picked like `hyperparameters` |
+| `search_space` | the sweepers' search spaces, `<algorithm>/<environment>` | picked by the recipe |
+| `recipe` | `<algorithm>/<environment>/<curriculum>`, stored by the recipes in Python | picked from `algorithm`, `environment` and `curriculum` |
 
 Loggers and artisans combine as lists, for example `logger=[file,wandb] artisan=[checkpoint]`. Saving checkpoints to disk takes both the `checkpoint` artisan and the `orbax` logger.
 
-`hyperparameters/<algorithm>/<environment>.yaml` is applied automatically, after the algorithm, environment and curriculum. When there is no file for the exact environment, the `cascade` resolver walks up the environment path until it finds one, and falls back to `hyperparameters/<algorithm>.yaml`. So `hyperparameters/ppo/gymnax/minatar.yaml` covers every MinAtar game. At each step it first tries `<environment>/<curriculum>.yaml`, which holds what a curriculum needs on that environment, such as the level sampler `hyperparameters/ppo/kinetix/plr.yaml` gives PLR.
-
 ## Recipes
 
-`recipes.make(cfg)` picks the recipe registered for `(algorithm, environment namespace, suite)` in `recipes/__init__.py`. The algorithm name is the group choice (`algorithm=...`), not a field of the config. A recipe returns the algorithm, the environment and any extra podracer arguments, and `make` hands them to the podracer. [`recipes/README.md`](recipes/README.md) shows how to write one.
+`train.yaml` picks the recipe with `recipe: ${algorithm}/${environment}/${curriculum}`. Each recipe module stores one such config, from Python, for every environment and curriculum it serves, holding its hyperparameters and its knobs. A combination no recipe serves fails while Hydra composes, for example `Could not find 'recipe/dqn/brax/mujoco/ant/default'`, and so does a group the recipe does not take, such as `intrinsic_reward=rnd` with DQN. Knobs of the recipe itself are set under `recipe`, such as `recipe.sticky_action_probability=0.25` for recurrent PPO on MinAtar, and Hydra checks their names and types. `recipes.make(cfg)` calls the recipe and hands what it returns to the podracer. [`recipes/README.md`](recipes/README.md) shows how to write one.
 
 ## Sweeps
 
@@ -56,7 +57,7 @@ uv run boonta train -m hydra/sweeper=carbs algorithm=ippo environment=dune_sea/c
 uv run boonta train -m algorithm=ippo environment=dune_sea/connectx seed=0,1,2
 ```
 
-The search space is `config/search_space/<algorithm>/<environment>.yaml`, looked up like the hyperparameters above, so `search_space/ippo/dune_sea/connectx.yaml` holds the ConnectX space. Each file starts with `# @package search_space` and holds only the parameters. Each parameter is a config key with a `distribution` (`uniform`, `int_uniform`, `uniform_pow2`, `log_normal`, `logit_normal`), a `min` and a `max`, and optionally a `center`, a `scale` and a `rounding_factor`. An algorithm-wide space goes in `search_space/<algorithm>.yaml`, and an environment's space builds on it by listing `/search_space/<algorithm>` before `_self_` in its defaults. Every run carries its space as plain data in the top-level `search_space` key, which only the CARBS sweeper reads: its `params` default to `${oc.select:search_space,null}`. Keys set under `hydra.sweeper.params` in a config are merged on top, and `++hydra.sweeper.params={...}` replaces the space.
+The search space is `config/search_space/<algorithm>/<environment>.yaml`, which the recipe names with `search_space=`, so the ConnectX recipe picks `search_space/ippo/dune_sea/connectx.yaml`. Each file starts with `# @package search_space` and holds only the parameters. Each parameter is a config key with a `distribution` (`uniform`, `int_uniform`, `uniform_pow2`, `log_normal`, `logit_normal`), a `min` and a `max`, and optionally a `center`, a `scale` and a `rounding_factor`. An algorithm-wide space goes in `search_space/<algorithm>.yaml`, and an environment's space builds on it by listing `/search_space/<algorithm>` before `_self_` in its defaults. Every run carries its space as plain data in the top-level `search_space` key, which only the CARBS sweeper reads: its `params` default to `${oc.select:search_space,null}`. Keys set under `hydra.sweeper.params` in a config are merged on top, and `++hydra.sweeper.params={...}` replaces the space.
 
 The sweeper is the `hydra_carbs_sweeper` plugin in `hydra_plugins/` at the repository root. It needs `carbs`, which, with the `submitit` launcher, comes from the `sweep` dependency group; the `slurmpilot` launcher comes from the `slurm` extra (`uv sync --extra hangar --extra slurm`). Its settings live under `hydra.sweeper`: `n_trials` (default 100), `n_jobs` (trials in flight at once, 1), `num_random_samples` (4), `resample_frequency` (5), `max_failure_rate` (1.0), `max_suggestion_cost`, `seed` (0), and `warm_start_from`, an earlier sweep directory or CARBS checkpoint to start from. It runs trials in worker threads. The default `dashboard` logger works there, but with `n_jobs` above 1 several dashboards draw over one terminal, so pick `logger=file` then.
 
@@ -99,7 +100,7 @@ Generation `g` of `G` sets each budget key to its full-run value times `(g + 1) 
 
 Hangar's `overrides` are `scoring=final`, `+artisan@artisans.checkpoint=checkpoint`, `+logger@loggers.orbax=orbax`, `++loggers.orbax.max_to_keep=1` and `++loggers.orbax.best=false`. So every run scores its last epoch and adds the `checkpoint` artisan and an `orbax` logger to whatever artisans and loggers it already has. The logger writes to its default `${hydra:runtime.output_dir}/checkpoints`, which is the run's own dir, and keeps only the latest checkpoint, the generation's last epoch. The next generation passes that run dir as `checkpoint=`, which resolves to `checkpoints/latest`. A command-line override of any key the sweeper sets is dropped from every job, and the budget keys take their full-run values from the command line. The checkpointer saves only `algorithm_state` by default, so a resumed run starts its environments afresh. On `anakin` with JAX environments, `++artisans.checkpoint.fields=[algorithm_state,environment_state,timestep]` also carries the environments, and adding `pit_state` carries a curriculum's own state, such as the league's pool and payoffs or PLR's level buffer. Sweep jobs are seeded by job number, so a member's generations still differ in their random keys. A member's fitness is the mean score of its seeds. The worst `fraction` of members, rounded up and at most half, each pick one of as many best members. A loser copies its pick when the gap in mean exceeds `threshold` pooled standard errors. A copier takes the winner's checkpoints seed by seed. It redraws each parameter from the space with probability `resample_probability`. Otherwise it multiplies a continuous or integer parameter by one of `factors` and clips it to `[min, max]`, and it moves a `uniform_pow2` parameter to the neighbouring power of two. Members that copy nothing keep their parameters. A member whose runs all scored nothing copies regardless of the gap. Selection and exploration follow Ray Tune's `PopulationBasedTraining` in synchronous mode. The seed-averaged gate, the clipping, rounding integers to the nearest value and the 1.25 factor are deliberate departures.
 
-Because members load each other's checkpoints, PBT can only change parameters that keep the shapes of the algorithm state: learning rates and loss coefficients, not `environment.num_envs`, `podracer.config.num_steps`, `replay.capacity` or anything under `network`, `cell`, `torso` or `stack`. The sweeper does not check this. A search over such a key fails in the second generation, when a member's checkpoint no longer fits its fresh state and the restore raises. Searching a budget key does nothing, since the sweeper sets those itself.
+Because members load each other's checkpoints, PBT can only change parameters that keep the shapes of the algorithm state: learning rates and loss coefficients, not `environment.num_envs`, `podracer.config.rollout_length`, `buffer.max_size` or anything under `cell` or `stack`. The sweeper does not check this. A search over such a key fails in the second generation, when a member's checkpoint no longer fits its fresh state and the restore raises. Searching a budget key does nothing, since the sweeper sets those itself.
 
 Settings live under `hydra.sweeper`:
 

@@ -1,14 +1,15 @@
 from dataclasses import dataclass, field
 from functools import partial
 
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import lox
 from boonta.algorithms import Algorithm
 from flax import struct
-from jax.sharding import Mesh, NamedSharding
 from jax.sharding import PartitionSpec as P
-from boonta.utils import Key, PyTree, Timestep, Transition, sharded
+from jax.sharding import auto_axes
+from boonta.utils import Key, PyTree, Timestep, Transition, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Lap, Pit
@@ -16,21 +17,20 @@ from .podracer import Lap, Pit
 
 @struct.dataclass(frozen=True)
 class AnakinConfig:
-    num_steps: int
-    mesh: Mesh = struct.field(pytree_node=False)
+    rollout_length: int
 
 
 @struct.dataclass(frozen=True)
 class AnakinState:
-    timestep: Timestep = struct.field(metadata={"axis": "data"})
-    environment_state: EnvState = struct.field(metadata={"axis": "data"})
-    carry: PyTree = struct.field(metadata={"axis": "data"})
+    timestep: Timestep = struct.field(metadata={"partition_spec": P("data")})
+    environment_state: EnvState = struct.field(metadata={"partition_spec": P("data")})
+    carry: PyTree = struct.field(metadata={"partition_spec": P("data")})
     algorithm_state: PyTree
     pit_state: PyTree = None
     lap_state: PyTree = None
 
 
-@dataclass
+@dataclass(eq=False)
 class Anakin:
     config: AnakinConfig
     algorithm: Algorithm
@@ -69,37 +69,46 @@ class Anakin:
         )
         return state, transition
 
+    @partial(jax.jit, static_argnums=0)
     def init(self, key: Key) -> AnakinState:
-        environment_key, algorithm_key, pit_key, lap_key = jax.random.split(key, 4)
-        pit_key, call_key = jax.random.split(pit_key)
-        lap_key, step_key = jax.random.split(lap_key)
-        environment_state, timestep = self.environment.init(environment_key)
-        algorithm_state, carry = self.algorithm.init(algorithm_key, timestep)
-        state = AnakinState(
-            timestep=timestep,
-            environment_state=environment_state,
-            carry=carry,
-            algorithm_state=algorithm_state,
-        )
-        state = state.replace(
-            pit_state=self.pit.init(pit_key, state),
-            lap_state=self.lap.init(lap_key, state),
-        )
-        return self.pit(call_key, self.lap(step_key, state))
+        def init_fn(key: Key) -> AnakinState:
+            environment_key, algorithm_key, pit_key, lap_key = jax.random.split(key, 4)
+            pit_key, call_key = jax.random.split(pit_key)
+            lap_key, step_key = jax.random.split(lap_key)
+            environment_state, timestep = self.environment.init(environment_key)
+            algorithm_state, carry = self.algorithm.init(algorithm_key, timestep)
+            state = AnakinState(
+                timestep=timestep,
+                environment_state=environment_state,
+                carry=carry,
+                algorithm_state=algorithm_state,
+            )
+            state = state.replace(
+                pit_state=self.pit.init(pit_key, state),
+                lap_state=self.lap.init(lap_key, state),
+            )
+            return self.pit(call_key, self.lap(step_key, state))
+
+        shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key)
+        partition_spec = get_partition_spec(shapes)
+        return auto_axes(lambda key: nn.unbox(init_fn(key)), out_sharding=partition_spec)(key)
 
     @property
     def batch_size(self) -> int:
         return (
             self.environment.num_envs
-            * self.config.num_steps
+            * self.config.rollout_length
             * self.environment.num_agents
         )
 
+    @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
+    @lox.spool
+    @partial(lox.strip, tags=["evaluation"])
     def train(self, state: AnakinState, key: Key, num_updates: int) -> PyTree:
         def step(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
-            rollout_keys = jax.random.split(rollout_key, self.config.num_steps)
+            rollout_keys = jax.random.split(rollout_key, self.config.rollout_length)
             initial_carry = state.carry
             state, transitions = jax.lax.scan(
                 partial(self.rollout, temperature=1.0), state, rollout_keys
@@ -114,72 +123,48 @@ class Anakin:
                 state.pit_state, pit_key, transitions, algorithm_state
             )
             state = state.replace(algorithm_state=algorithm_state, pit_state=pit_state)
-            return self.pit(call_key, state), None
+            return self.pit(call_key, state)
 
+        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
         keys = jax.random.split(key, num_updates)
-        state, _ = jax.lax.scan(step, state, keys)
-        return state
-
-    def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
-        reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-        rollout_keys = jax.random.split(rollout_key, num_steps)
-        environment_state, timestep = self.environment.init(reset_key)
-        _, carry = self.algorithm.init(reset_key, timestep)
-        state = self.pit(
-            call_key,
-            self.lap(
-                lap_key,
-                state.replace(
-                    timestep=timestep,
-                    environment_state=environment_state,
-                    carry=carry,
-                ),
-            ),
-        )
         state, _ = jax.lax.scan(
-            partial(self.rollout, temperature=0.0), state, rollout_keys
+            lambda state, key: (auto_axes(step, out_sharding=partition_spec)(state, key), None),
+            state,
+            keys,
         )
-        self.environment.close(state.environment_state)
         return state
 
+    @partial(jax.jit, static_argnums=(0, 3))
+    @lox.spool
+    @partial(lox.strip, tags=["training"])
+    def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+        def evaluate_fn(state: AnakinState, key: Key) -> AnakinState:
+            reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
+            rollout_keys = jax.random.split(rollout_key, num_steps)
+            environment_state, timestep = self.environment.init(reset_key)
+            _, carry = self.algorithm.init(reset_key, timestep)
+            state = self.pit(
+                call_key,
+                self.lap(
+                    lap_key,
+                    state.replace(
+                        timestep=timestep,
+                        environment_state=environment_state,
+                        carry=carry,
+                    ),
+                ),
+            )
+            state, _ = jax.lax.scan(
+                partial(self.rollout, temperature=0.0), state, rollout_keys
+            )
+            self.environment.close(state.environment_state)
+            return state
+
+        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        return auto_axes(evaluate_fn, out_sharding=partition_spec)(state, key)
+
+    @partial(jax.jit, static_argnums=0)
     def close(self, state: AnakinState) -> AnakinState:
         self.environment.close(state.environment_state)
         return state
 
-
-def make(
-    config: AnakinConfig,
-    algorithm: Algorithm,
-    environment: Environment,
-    pit: Pit = Pit(),
-    lap: Lap = Lap(),
-) -> Anakin:
-    podracer = Anakin(config, algorithm, environment, pit, lap)
-
-    initialize, close = podracer.init, podracer.close
-    train = lox.spool(lox.strip(podracer.train, tags=["evaluation"]))
-    evaluate = lox.spool(lox.strip(podracer.evaluate, tags=["training"]))
-
-    replicated = NamedSharding(config.mesh, P())
-    axes = sharded(jax.eval_shape(initialize, jax.random.key(0)))
-
-    shardings = jax.tree.map(
-        lambda axis: NamedSharding(config.mesh, P(axis)) if axis else replicated, axes
-    )
-
-    podracer.init = jax.jit(initialize, out_shardings=shardings)
-    podracer.train = jax.jit(
-        train,
-        static_argnums=(2,),
-        donate_argnames=("state",),
-        in_shardings=(shardings, replicated),
-        out_shardings=(shardings, replicated),
-    )
-    podracer.evaluate = jax.jit(
-        evaluate,
-        static_argnums=(2,),
-        in_shardings=(shardings, replicated),
-        out_shardings=(shardings, replicated),
-    )
-    podracer.close = jax.jit(close, in_shardings=(shardings,))
-    return podracer

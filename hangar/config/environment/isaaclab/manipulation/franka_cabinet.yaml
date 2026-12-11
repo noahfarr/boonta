@@ -5,5 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: manipulation
-  env_id: Isaac-Open-Drawer-Franka-v0
+  env_id: Isaac-Open-Drawer-Franka

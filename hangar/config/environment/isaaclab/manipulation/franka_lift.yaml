@@ -5,5 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: manipulation
-  env_id: Isaac-Lift-Cube-Franka-v0
+  env_id: Isaac-Lift-Franka
