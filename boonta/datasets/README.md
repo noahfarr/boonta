@@ -28,7 +28,7 @@ namespace: minari
 dataset_id: mujoco/${environment.env_id}/expert-v0
 kwargs:
   pool_size: 0
-  num_devices: ${mesh.count}
+  num_devices: ${mesh.num_devices}
 ```
 
 `pool_size` decides how much is in memory.

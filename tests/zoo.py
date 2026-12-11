@@ -206,7 +206,7 @@ def online(algorithm, environment, num_envs, num_steps, devices=1):
 
 def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     jax.set_mesh(mesh(actors))
-    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(actors, start=actors))
+    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(actors, offset=actors))
     return sebulba.Sebulba(config, algorithm, environment)
 
 

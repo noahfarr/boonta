@@ -10,7 +10,8 @@ environment:
 
 mesh:
   _target_: boonta.utils.mesh
-  count: ${device_count:}
+  offset: 0
+  num_devices: ${device_count:}
 
 defaults:
   - base

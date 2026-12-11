@@ -33,7 +33,7 @@ def on_anakin(algorithm=None, environment=None, **hooks):
 def on_sebulba(algorithm=None, environment=None, **hooks):
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     jax.set_mesh(mesh(ACTORS))
-    config = sebulba.SebulbaConfig(rollout_length=NUM_STEPS, actor=mesh(ACTORS, start=ACTORS))
+    config = sebulba.SebulbaConfig(rollout_length=NUM_STEPS, actor=mesh(ACTORS, offset=ACTORS))
     return sebulba.Sebulba(config, algorithm or Probe(), environment, **hooks)
 
 
@@ -423,7 +423,7 @@ def sharded_anakin(algorithm, environment, num_envs, num_steps, model=1):
 
 def sharded_sebulba(algorithm, environment, num_envs, num_steps):
     jax.set_mesh(mesh(2))
-    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(2, start=2))
+    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(2, offset=2))
     return sebulba.Sebulba(config, algorithm, environment)
 
 

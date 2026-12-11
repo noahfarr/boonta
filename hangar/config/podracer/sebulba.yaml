@@ -1,8 +1,14 @@
-_target_: boonta.podracers.sebulba.Sebulba
-_partial_: true
-config:
-  _target_: boonta.podracers.sebulba.SebulbaConfig
-  actor:
-    _target_: boonta.utils.mesh
-    start: 0
-    count: 1
+# @package _global_
+podracer:
+  _target_: boonta.podracers.sebulba.Sebulba
+  _partial_: true
+  config:
+    _target_: boonta.podracers.sebulba.SebulbaConfig
+    actor:
+      _target_: boonta.utils.mesh
+      offset: 0
+      num_devices: ${eval:'max(1, ${device_count:} // 4)'}
+
+mesh:
+  offset: ${eval:'max(1, ${device_count:} // 4) if ${device_count:} > 1 else 0'}
+  num_devices: ${eval:'${device_count:} - max(1, ${device_count:} // 4) if ${device_count:} > 1 else 1'}

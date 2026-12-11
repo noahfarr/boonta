@@ -217,7 +217,7 @@ recipe(
                 },
             },
             "mesh": {
-                "count": 1,
+                "num_devices": 1,
             },
             "dtype": "bfloat16",
         },

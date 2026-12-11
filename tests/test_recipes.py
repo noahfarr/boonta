@@ -22,7 +22,7 @@ from hangar import recipes
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
-SMALL = ["environment.num_envs=32", "++buffer.max_size=1024", "mesh.count=1"]
+SMALL = ["environment.num_envs=32", "++buffer.max_size=1024", "mesh.num_devices=1"]
 
 
 def installed(*modules):

@@ -38,7 +38,7 @@ The podracer counts steps into `algorithm_state.step`. The online podracers add 
 
 ## Sharding
 
-The run owns the mesh. `boonta.utils.mesh(count, start, model=1)` builds one with explicit axes `("data", "model")`: `model` takes `model` devices for tensor parallelism and `data` takes the rest. `train.py` and `evaluate.py` build it from the top-level `mesh:` config, over every device by default (`mesh.model=2` reshapes it), and call `jax.set_mesh` after `recipes.make`. Components are built before the mesh is set, because an array created under an explicit mesh carries that mesh in its type into every region that later touches it.
+The run owns the mesh. `boonta.utils.mesh(num_devices, offset, model=1)` builds one with explicit axes `("data", "model")`: `model` takes `model` devices for tensor parallelism and `data` takes the rest. `train.py` and `evaluate.py` build it from the top-level `mesh:` config, over every device by default (`mesh.model=2` reshapes it), and call `jax.set_mesh` after `recipes.make`. Components are built before the mesh is set, because an array created under an explicit mesh carries that mesh in its type into every region that later touches it.
 
 Every array's layout is part of its type, and it is declared in two places:
 
@@ -80,10 +80,10 @@ The lag is fixed at one update. After every update the learner puts its `algorit
 
 The state is `SebulbaState(actors, algorithm_state, pit_state)`. `algorithm_state` and `pit_state` exist once, as the learner's. Each `ActorState` holds only the actor's timestep, environment state, recurrent carry and `lap_state`, and hands the learner the carry it started and ended each rollout on, so every actor keeps its own lap state across rollouts. `pit.update` runs on the learner after every update, and the learner sends the new `pit_state` to the actors along with `algorithm_state`, with the same lag. The `pit` call and `lap` run on the actor, and what they write into `algorithm_state` or `pit_state` is dropped after the rollout, except the step count. `evaluate` runs on the first actor. `sebulba` rejects `Population`, and so the league's `Roster`.
 
-The learner runs on the run's mesh, and the default config puts one actor on device 0. To give the learner and the actor separate GPUs, shrink the run's mesh and move the actor:
+Actors and the learner run on separate devices, so acting never waits for a backward pass. The learner runs on the run's mesh, and each actor's environments are split across the learner's devices, so `num_envs` must divide by their number; `init` checks this. By default a quarter of the devices act and the rest learn, the 1:3 split the [Podracer paper](https://arxiv.org/abs/2104.06272) suggests for model-free agents: 2 GPUs give 1 actor and 1 learner device, 4 give 1 and 3, and 8 give 2 and 6. On one device both share it. To choose the devices yourself, set the actor and the run's mesh:
 
 ```bash
-uv run boonta podracer=sebulba mesh.count=1 podracer.config.actor.start=1
+uv run boonta podracer=sebulba podracer.config.actor.num_devices=2 mesh.offset=2 mesh.num_devices=2
 ```
 
 ## quadinaros

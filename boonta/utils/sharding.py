@@ -7,15 +7,15 @@ from jax.sharding import AxisType, Mesh
 from jax.sharding import PartitionSpec as P
 
 
-def mesh(count: int, start: int = 0, model: int = 1) -> Mesh:
-    devices = jax.devices()[start : start + count]
-    assert len(devices) == count, (
-        f"requested devices [{start}:{start + count}) but only "
+def mesh(num_devices: int, offset: int = 0, model: int = 1) -> Mesh:
+    devices = jax.devices()[offset : offset + num_devices]
+    assert len(devices) == num_devices, (
+        f"requested devices [{offset}:{offset + num_devices}) but only "
         f"{jax.device_count()} exist"
     )
-    assert count % model == 0, f"{count} devices do not split into model={model}"
+    assert num_devices % model == 0, f"{num_devices} devices do not split into model={model}"
     return jax.make_mesh(
-        (count // model, model),
+        (num_devices // model, model),
         ("data", "model"),
         axis_types=(AxisType.Explicit,) * 2,
         devices=devices,
