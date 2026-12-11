@@ -13,7 +13,7 @@ from boonta.networks import (RNN, ActorCritic, Categorical, Chunk, Chunked, Epsi
                              llama, repeat)
 from boonta.networks.blocks.ssm import binary_operator
 from boonta.networks.kernels import get_scan_implementation
-from boonta.utils import get_attention_implementation
+from boonta.utils import ensemble, get_attention_implementation
 
 BATCH, LENGTH, CHUNK = 3, 8, 4
 KEY = jax.random.key(0)
@@ -124,6 +124,24 @@ def count(stack):
 def test_every_layer_of_a_stack_owns_its_weights(stack):
     one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
     assert two - one == three - two > 0
+
+
+def test_an_ensemble_gives_every_member_its_own_weights_and_its_keywords():
+    class Scaled(nn.Module):
+        @nn.compact
+        def __call__(self, x, temperature):
+            return nn.Dense(2)(x) / temperature
+
+    members = ensemble(
+        Scaled, variable_axes={"params": 0}, split_rngs={"params": True}, in_axes=None, axis_size=2
+    )()
+    x = jnp.ones((BATCH, 4))
+    params = members.init(KEY, x, temperature=1.0)
+    warm, cold = (members.apply(params, x, temperature=temperature) for temperature in (1.0, 0.5))
+    assert params["params"]["Dense_0"]["kernel"].shape == (2, 4, 2)
+    assert warm.shape == (2, BATCH, 2)
+    assert not jnp.allclose(warm[0], warm[1])
+    np.testing.assert_allclose(cold, 2 * warm)
 
 
 def reference(a, b, init):

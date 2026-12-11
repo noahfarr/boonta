@@ -4,7 +4,7 @@ from typing import Any
 import flax.linen as nn
 
 
-def vmap(
+def ensemble(
     target: type[nn.Module],
     *,
     variable_axes: dict,

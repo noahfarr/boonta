@@ -18,6 +18,7 @@ from .axis import (
     take,
 )
 from .ema import EMA
+from .ensemble import ensemble
 from .huggingface import (
     load_config,
     load_gemma,
@@ -29,7 +30,6 @@ from .huggingface import (
     load_vocab,
     load_weights,
 )
-from .lift import vmap
 from .quantization import (
     QuantizedArray,
     dequantize,
@@ -58,6 +58,7 @@ __all__ = [
     "concatenate",
     "conditional_update",
     "dequantize",
+    "ensemble",
     "get_attention_implementation",
     "load_checkpoint",
     "resolve_checkpoint",
@@ -82,7 +83,6 @@ __all__ = [
     "remove_feature_axis",
     "remove_time_axis",
     "take",
-    "vmap",
 ]
 
 
