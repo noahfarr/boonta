@@ -2,13 +2,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import Timestep, Transition
 
 
 @struct.dataclass(frozen=True)
 class FineWebState:
-    transitions: Transition = struct.field(metadata={"axis": "data"})
+    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
     cursor: jax.Array
 
 

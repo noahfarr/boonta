@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 from flax import linen as nn
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import get_attention_implementation
 from boonta.utils.typing import Array, Dtype, Key
@@ -14,8 +15,8 @@ from .block import Block
 
 @struct.dataclass
 class SelfAttentionCarry:
-    key: Array
-    value: Array
+    key: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
+    value: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
     position: Array
     segment: Array
     position_offset: Array

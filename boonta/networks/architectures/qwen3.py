@@ -8,7 +8,6 @@ from boonta.utils.typing import Array, Carry, Dtype, Key
 from ..blocks import (GLU, Block, QueryKeyNorm, SelfAttention, broadcast_carry,
                       causal_attention_mask, rotary_positional_embedding)
 
-
 class Qwen3Layer(Block):
     features: int
     num_heads: int
@@ -31,6 +30,8 @@ class Qwen3Layer(Block):
             head_dim=self.head_dim,
             use_bias=False,
             context_length=self.context_length,
+            kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("data", "model")),
+            out_kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("model", "data")),
             positional_embedding=QueryKeyNorm(
                 partial(
                     rotary_positional_embedding, max_wavelength=self.max_wavelength
@@ -61,6 +62,8 @@ class Qwen3Layer(Block):
             self.features,
             self.expansion_factor,
             hidden_dim=self.hidden_dim,
+            kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("data", "model")),
+            out_kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("model", "data")),
             dtype=self.dtype,
             param_dtype=self.param_dtype,
             name="swi_glu",

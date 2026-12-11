@@ -27,7 +27,7 @@ def make(
     learning_rate: float = 0.01,
     hidden_sizes: tuple[int, ...] = (64, 64),
 ):
-    if get_method(podracer._target_) is not anakin.make:
+    if get_method(podracer._target_) is not anakin.Anakin:
         raise ValueError("EGGROLL requires the anakin podracer")
 
     env = environments.make(**environment)

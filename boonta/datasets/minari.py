@@ -3,13 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 import jax
 import numpy as np
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import Key, Timestep, Transition, canonicalize_dtype
 
 
 @struct.dataclass(frozen=True)
 class MinariState:
-    transitions: Transition = struct.field(metadata={"axis": "data"})
+    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Minari:

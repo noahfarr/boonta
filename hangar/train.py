@@ -24,6 +24,7 @@ def main(cfg):
     start = time.monotonic()
     scores = []
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     num_updates = int(cfg.num_steps) // (podracer.batch_size * cfg.num_epochs)
     assert num_updates >= 1, (

@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import lox
 import optax
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (
     Timestep,
@@ -37,7 +38,7 @@ class SACState:
     actor_optimizer_state: optax.OptState
     critic_optimizer_state: optax.OptState
     alpha_optimizer_state: optax.OptState
-    buffer_state: BufferState = struct.field(metadata={"axis": "data"})
+    buffer_state: BufferState = struct.field(metadata={"partition_spec": P("data")})
 
 
 @dataclass

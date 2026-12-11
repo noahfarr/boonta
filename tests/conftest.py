@@ -7,9 +7,17 @@ os.environ["XLA_FLAGS"] = (
     + os.environ.get("XLA_FLAGS", "")
 )
 
+import jax
 import numpy as np
 import pytest
 from jax.sharding import PartitionSpec as P
+from zoo import shards_as
+
+
+@pytest.fixture(autouse=True)
+def forget_mesh():
+    yield
+    jax.set_mesh(None)
 
 
 @pytest.fixture
@@ -23,7 +31,7 @@ def shards():
 @pytest.fixture
 def assert_sharded():
     def check(leaf, mesh):
-        assert leaf.sharding.spec == P("data"), f"expected P('data'), got {leaf.sharding.spec}"
+        assert shards_as(leaf, P("data")), f"expected P('data'), got {leaf.sharding.spec}"
         assert len(leaf.addressable_shards) == mesh.size
         rows, *rest = leaf.shape
         for shard in leaf.addressable_shards:
@@ -35,7 +43,7 @@ def assert_sharded():
 @pytest.fixture
 def assert_replicated():
     def check(leaf, mesh):
-        assert leaf.sharding.spec == P(), f"expected P(), got {leaf.sharding.spec}"
+        assert shards_as(leaf, P()), f"expected P(), got {leaf.sharding.spec}"
         copies = [np.asarray(shard.data) for shard in leaf.addressable_shards]
         assert len(copies) == mesh.size
         for copy in copies:

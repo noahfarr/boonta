@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import lox
 import optax
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (
     Timestep,
@@ -33,7 +34,7 @@ class DQNState:
     params: PyTree
     target_params: PyTree
     optimizer_state: optax.OptState
-    buffer_state: BufferState = struct.field(metadata={"axis": "data"})
+    buffer_state: BufferState = struct.field(metadata={"partition_spec": P("data")})
 
 
 @dataclass

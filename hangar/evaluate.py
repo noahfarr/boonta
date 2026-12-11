@@ -20,6 +20,7 @@ def main(cfg):
     from boonta.utils import load_checkpoint, resolve_checkpoint
 
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
     environment = podracer.environment
     logger = MultiLogger(
         [

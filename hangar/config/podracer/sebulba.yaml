@@ -1,10 +1,7 @@
-_target_: boonta.podracers.sebulba.make
+_target_: boonta.podracers.sebulba.Sebulba
 _partial_: true
 config:
   _target_: boonta.podracers.sebulba.SebulbaConfig
-  learner:
-    _target_: boonta.utils.mesh
-    count: 1
   actor:
     _target_: boonta.utils.mesh
     start: 0

@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import struct
+from jax.sharding import PartitionSpec as P
 from jax.experimental import io_callback
 
 from boonta.utils import Array, Key, Timestep, canonicalize_dtype
@@ -18,7 +19,7 @@ from .wrappers import Batched
 
 @struct.dataclass
 class GymnasiumState:
-    handle: Array = struct.field(metadata={"axis": None})
+    handle: Array = struct.field(metadata={"partition_spec": P()})
 
 
 def convert(space) -> Space:

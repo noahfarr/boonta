@@ -22,7 +22,7 @@ from hangar import recipes
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
-SMALL = ["environment.num_envs=32", "++buffer.max_size=1024"]
+SMALL = ["environment.num_envs=32", "++buffer.max_size=1024", "mesh.count=1"]
 
 
 def installed(*modules):
@@ -327,6 +327,7 @@ def test_every_recipe_builds_and_runs_one_update(
     cfg = shrink(configure(algorithm, environment, *overrides))
     HydraConfig.instance().set_config(cfg)
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 1)
@@ -348,6 +349,7 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
     HydraConfig.instance().set_config(cfg)
     podracer = recipes.make(cfg)
     assert isinstance(podracer.algorithm, RND)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 1)

@@ -135,10 +135,10 @@ recipe(
             "podracer": {
                 "config": {
                     "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
-                    "mesh": {
-                        "count": 1,
-                    },
                 },
+            },
+            "mesh": {
+                "count": 1,
             },
             "dtype": "bfloat16",
         },

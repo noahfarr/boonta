@@ -270,7 +270,8 @@ def build(
     initialize=skill_initialize,
     **extras,
 ):
-    config = anakin.AnakinConfig(rollout_length=4, mesh=mesh(2))
+    jax.set_mesh(mesh(2))
+    config = anakin.AnakinConfig(rollout_length=4)
     algorithm, environment, pit, lap = psro.make(
         oracle or SkillAlgorithm(optimizer=optax.sgd(1.0)),
         MarginEnvironment(num_envs=num_envs),
@@ -285,7 +286,7 @@ def build(
         ],
         **extras,
     )
-    return config, anakin.make(config, algorithm, environment, pit=pit, lap=lap)
+    return config, anakin.Anakin(config, algorithm, environment, pit=pit, lap=lap)
 
 
 def slices(num_envs):
@@ -324,7 +325,8 @@ def divide_population():
 
 
 def divide_psro():
-    build([entry("main"), entry("exploiter", latest()), entry("rival", fictitious_self_play())])
+    _, podracer = build([entry("main"), entry("exploiter", latest()), entry("rival", fictitious_self_play())])
+    podracer.init(jax.random.key(0))
 
 
 def test_a_league_trains_its_learners_and_keeps_the_meta_game():
@@ -386,12 +388,12 @@ def test_league_state_is_replicated_while_returns_and_rivals_follow_the_environm
         league_state.counts,
         league_state.members,
     ):
-        assert_replicated(leaf, config.mesh)
+        assert_replicated(leaf, jax.sharding.get_mesh())
     for inner in state.algorithm_state.algorithm_states:
-        assert_replicated(inner.params, config.mesh)
+        assert_replicated(inner.params, jax.sharding.get_mesh())
     for learner in league_state.learners:
-        assert_sharded(learner.returns, config.mesh)
-    assert_replicated(state.environment_state.params, config.mesh)
+        assert_sharded(learner.returns, jax.sharding.get_mesh())
+    assert_replicated(state.environment_state.params, jax.sharding.get_mesh())
     podracer.close(state)
 
 
