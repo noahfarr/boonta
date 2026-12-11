@@ -1,8 +1,9 @@
 """A live terminal dashboard for a training run.
 
 Its layout follows the terminal dashboard of PufferLib
-(https://github.com/PufferAI/PufferLib): one fixed-width box with the run and
-its speed side by side, then every logged group, all shown the same way,
+(https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
+speed and the system's use side by side, then every other logged group, all
+shown the same way,
 dimmed labels and units, and a single line when the terminal is too narrow.
 It is monochrome. When output is not a
 terminal, it prints one plain line per epoch instead.
@@ -36,10 +37,14 @@ SPEEDS = (
     ("Rollout", "rollout/SPS"),
     ("Update", "update/SPS"),
 )
-USAGE = (
-    ("GPU", "gpu/utilization"),
-    ("VRAM", "gpu/memory_consumption"),
-    ("RAM", "cpu/memory_consumption"),
+# The system monitor's keys, shown in the System column.
+SYSTEM = (
+    ("GPU", "gpu/utilization", "percent"),
+    ("VRAM", "gpu/memory_consumption", "G"),
+    ("Power", "gpu/power_consumption", "W"),
+    ("CPU", "cpu/utilization", "percent"),
+    ("RAM", "cpu/memory_consumption", "G"),
+    ("Overhead", "monitor/overhead", "s"),
 )
 COMPILE = "monitor/compilation_time"
 # Monochrome, in the terminal's own colors, so it reads on light and dark
@@ -92,7 +97,7 @@ def cell(value: str) -> RichText:
     text = RichText(justify="right")
     numeric = any(character.isdigit() for character in value)
     for character in value:
-        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGs" else "")
+        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGsW" else "")
     return text
 
 
@@ -216,7 +221,7 @@ class DashboardLogger:
     def groups(self) -> dict[str, list[tuple[str, float]]]:
         """Every logged group, in logged order, without the keys the header,
         the run and the speed columns already show."""
-        shown = {key for _, key in (*SPEEDS, *USAGE)} | {COMPILE}
+        shown = {key for _, key in SPEEDS} | {key for _, key, _ in SYSTEM} | {COMPILE}
         groups = {}
         for key, value in self.metrics.items():
             if key in shown or "/" not in key or key.startswith("summary/"):
@@ -225,18 +230,21 @@ class DashboardLogger:
             groups.setdefault(group, []).append((name, value))
         return groups
 
-    def header(self) -> Table:
-        usage = RichText()
-        for label, key in USAGE:
-            if key in self.metrics and (label != "VRAM" or "gpu/utilization" in self.metrics):
-                value = self.metrics[key]
-                usage.append(f"  {label} ", style="boonta.label")
-                usage.append_text(cell(f"{100 * value:.0f}%" if label == "GPU" else f"{value:.1f}G"))
-        grid = Table.grid(expand=True)
-        grid.add_column(justify="left")
-        grid.add_column(justify="right")
-        grid.add_row(RichText("boonta", style="boonta.name"), usage)
-        return grid
+    def system(self) -> list[tuple[str, str]]:
+        entries = []
+        for label, key, unit in SYSTEM:
+            if key not in self.metrics or (label == "VRAM" and "gpu/utilization" not in self.metrics):
+                continue
+            value = self.metrics[key]
+            if unit == "percent":
+                entries.append((label, f"{100 * value:.0f}%"))
+            elif unit == "s":
+                entries.append((label, f"{value:.1f}s"))
+            elif unit == "W":
+                entries.append((label, f"{value:.0f}W"))
+            else:
+                entries.append((label, f"{value:.1f}{unit}"))
+        return entries
 
     def columns(self) -> Table:
         run = [(key, str(value)) for key, value in self.summary.items()]
@@ -247,19 +255,18 @@ class DashboardLogger:
         speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
         if COMPILE in self.metrics:
             speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
+        system = self.system()
 
         grid = Table.grid(padding=(0, 1), expand=True)
-        for width, justify in ((12, "left"), (17, "right"), (3, "left"), (12, "left"), (8, "right"), (20, "left")):
+        for width, justify in ((11, "left"), (16, "right"), (11, "left"), (7, "right"), (9, "left"), (9, "right")):
             grid.add_column(width=width, justify=justify)
-        grid.add_row(
-            RichText("Run", style="boonta.heading"), "", "",
-            RichText("Speed", style="boonta.heading"), RichText("SPS", style="boonta.unit"), "",
-        )
-        for index in range(max(len(run), len(speed))):
+        heads = [("Run", ""), ("Speed", "SPS"), ("System", "")]
+        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="boonta.heading"), RichText(unit, style="boonta.unit"))))
+        for index in range(max(len(run), len(speed), len(system))):
             row = []
-            for entries in (run, speed):
+            for entries in (run, speed, system):
                 label, value = entries[index] if index < len(entries) else ("", "")
-                row += [RichText(label, style="boonta.label"), cell(value), ""]
+                row += [RichText(label, style="boonta.label"), cell(value)]
             grid.add_row(*row)
         return grid
 
@@ -304,7 +311,7 @@ class DashboardLogger:
             line = RichText(self.line(), no_wrap=True)
             line.truncate(self.console.width, overflow="ellipsis")
             return line
-        parts = [self.header(), "", self.columns(), *self.group_tables()]
+        parts = [RichText("boonta", style="boonta.name"), "", self.columns(), *self.group_tables()]
         if self.generations:
             parts += ["", self.generations_table()]
         parts += ["", self.progress]
