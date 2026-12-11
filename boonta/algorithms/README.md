@@ -186,9 +186,7 @@ rollout to start fresh episodes: wrap the environment in
 The network is the policy, as for every algorithm, and can be any Flax module:
 EGGROLL perturbs it from outside. At `init` it traces the network once and
 finds every `nn.Dense` and `nn.DenseGeneral` it calls, by where their
-parameters live; `algorithm.include` and `algorithm.exclude` are regular
-expressions over parameter paths, such as `exclude: adaLN`, that narrow what
-is perturbed. Each population member then runs the network under
+parameters live. Each population member then runs the network under
 `nn.intercept_methods`, which adds its pair's low-rank direction to every such
 call, with its full-rank directions added to the parameters. Members run under
 `vmap`, so each sees an ordinary batch and the network may reshape or double
