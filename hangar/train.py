@@ -55,6 +55,9 @@ def main(cfg):
     init_key, train_key, craft_key = jax.random.split(key, 3)
 
     state = load_checkpoint(resolve_checkpoint(cfg.checkpoint), podracer.init(init_key))
+    params = getattr(state.algorithm_state, "params", None)
+    if params is not None:
+        logger.log_summary({"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))})
 
     epoch, remainder = divmod(
         int(jax.device_get(state.algorithm_state.step)),
