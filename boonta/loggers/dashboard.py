@@ -45,14 +45,14 @@ THEME = Theme(
         "boonta.name": "bold rgb(198,108,58)",
         "boonta.heading": "bold",
         "boonta.group": "bold rgb(162,162,42)",
-        "boonta.label": "rgb(198,108,58)",
-        "boonta.unit": "rgb(150,143,136)",
-        "boonta.border": "rgb(150,143,136)",
+        "boonta.label": "rgb(150,143,136)",
+        "boonta.unit": "rgb(110,104,98)",
+        "boonta.border": "rgb(90,90,90)",
         "progress.elapsed": "rgb(150,143,136)",
         "progress.remaining": "rgb(150,143,136)",
         "bar.complete": "rgb(198,108,58)",
         "bar.finished": "rgb(72,160,72)",
-        "bar.back": "rgb(90,90,90)",
+        "bar.back": "rgb(64,59,55)",
     }
 )
 
@@ -277,6 +277,7 @@ class DashboardLogger:
         grid = Table.grid(padding=(0, 1), expand=True)
         for width, justify in ((24, "left"), (10, "right"), (24, "left"), (10, "right")):
             grid.add_column(width=width, justify=justify)
+        grid.add_row(RichText("Episodes", style="boonta.heading"), "", "", "")
         entries = self.episode_statistics()[: 2 * self.max_rows]
         for index in range(0, len(entries), 2):
             row = []
