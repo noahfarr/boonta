@@ -76,6 +76,7 @@ recipe(
     ["gymnasium/minatar", "gymnax/minatar"],
     hyperparameters={
         "": {
+            "num_steps": 10_000_000,
             "podracer": {
                 "config": {
                     "rollout_length": 1,
@@ -87,9 +88,6 @@ recipe(
             "buffer": {
                 "max_size": 262_144,
             },
-        },
-        "gymnax/minatar": {
-            "num_steps": 10_000_000,
         },
     },
 )
