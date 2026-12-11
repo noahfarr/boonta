@@ -1,5 +1,6 @@
 import math
 
+import flax.linen as nn
 import jax.numpy as jnp
 import optax
 from hydra.utils import get_method, instantiate
@@ -13,10 +14,17 @@ from boonta.environments.wrappers import (
     TransformAction,
 )
 from boonta.networks import Categorical, SquashedGaussian
-from boonta.networks.low_rank_perturbations import LowRankPerturbedMLP
+from boonta.networks.layers import Flatten
 from boonta.podracers import anakin
 
 from . import recipe
+
+
+def mlp(widths: tuple[int, ...]) -> nn.Module:
+    layers = [Flatten()]
+    for width in widths[:-1]:
+        layers += [nn.Dense(width), nn.tanh]
+    return nn.Sequential([*layers, nn.Dense(widths[-1])])
 
 
 def make(
@@ -34,11 +42,11 @@ def make(
     action_space = env.action_space()
     widths = tuple(hidden_sizes)
     if jnp.issubdtype(action_space.dtype, jnp.integer):
-        network = Categorical(LowRankPerturbedMLP(widths + (action_space.num_actions,)))
+        network = Categorical(mlp(widths + (action_space.num_actions,)))
     else:
         low, high = action_space.low, action_space.high
         network = SquashedGaussian(
-            LowRankPerturbedMLP(widths + (2 * math.prod(action_space.shape),))
+            mlp(widths + (2 * math.prod(action_space.shape),))
         )
         env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 

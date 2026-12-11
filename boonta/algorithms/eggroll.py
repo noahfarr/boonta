@@ -8,7 +8,16 @@ import lox
 import optax
 from flax import struct
 
-from boonta.networks.low_rank_perturbations import MirroredDensePerturbation
+from boonta.networks.perturbations import (
+    Layer,
+    Path,
+    discover,
+    estimate,
+    perturb,
+    sample,
+    shift,
+    vector_paths,
+)
 from boonta.utils import Array, Key, PyTree, Timestep, Transition, canonicalize_dtype
 
 
@@ -18,31 +27,26 @@ class EGGROLLConfig:
     rank: int = 1
     sigma: float = 0.05
     temperature: float = 0.0
+    noise_reuse: int = 1
 
     def __post_init__(self):
         if self.population_size < 2 or self.population_size % 2:
             raise ValueError("EGGROLL population_size must be even and at least two")
         if self.rank < 1 or not math.isfinite(self.sigma) or self.sigma <= 0:
             raise ValueError("EGGROLL requires positive rank and finite positive sigma")
+        if self.noise_reuse < 0:
+            raise ValueError("EGGROLL noise_reuse must be non-negative")
 
 
 @struct.dataclass(frozen=True)
 class EGGROLLState:
     step: Array
+    generation: Array
     params: PyTree
     optimizer_state: optax.OptState
     noise_key: Key
-
-
-def _sample_layer(key, kernel, pairs, rank):
-    input_key, output_key, bias_key = jax.random.split(key, 3)
-    input_size, output_size = kernel.shape
-    return MirroredDensePerturbation(
-        inputs=jax.random.normal(input_key, (pairs, input_size, rank), kernel.dtype)
-        * rank ** -0.5,
-        outputs=jax.random.normal(output_key, (pairs, rank, output_size), kernel.dtype),
-        bias=jax.random.normal(bias_key, (pairs, output_size), kernel.dtype),
-    )
+    layers: tuple[Layer, ...] = struct.field(pytree_node=False, default=())
+    vectors: tuple[Path, ...] = struct.field(pytree_node=False, default=())
 
 
 @dataclass
@@ -50,6 +54,11 @@ class EGGROLL:
     cfg: EGGROLLConfig
     network: nn.Module
     optimizer: optax.GradientTransformation
+    params: PyTree | None = None
+
+    @property
+    def pairs(self) -> int:
+        return self.cfg.population_size // 2
 
     def init(self, key: Key, timestep: Timestep) -> tuple[EGGROLLState, None]:
         if timestep.reward.ndim != 1 or timestep.reward.shape[0] % self.cfg.population_size:
@@ -57,24 +66,34 @@ class EGGROLL:
                 "EGGROLL requires single-agent rollouts with num_envs divisible by population_size"
             )
         params_key, noise_key = jax.random.split(key)
-        params = self.network.init(params_key, timestep.obs, temperature=1.0)["params"]
+        params = self.params
+        if params is None:
+            params = self.network.init(params_key, timestep.obs, temperature=1.0)["params"]
+        layers = discover(self.network, {"params": params}, timestep.obs, temperature=1.0)
+        vectors = vector_paths(params)
+        if not layers and not vectors:
+            raise ValueError("EGGROLL found no parameter to perturb")
         state = EGGROLLState(
             step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
+            generation=jnp.array(0, dtype=jnp.int32),
             params=params,
             optimizer_state=self.optimizer.init(params),
             noise_key=noise_key,
+            layers=layers,
+            vectors=vectors,
         )
         return state, None
 
-    def draw(self, params, key):
-        return tuple(
-            _sample_layer(
-                jax.random.fold_in(key, index),
-                params[f"dense_{index}"]["kernel"],
-                self.cfg.population_size // 2,
-                self.cfg.rank,
-            )
-            for index in range(len(params))
+    def directions(self, state: EGGROLLState):
+        epoch = state.generation // self.cfg.noise_reuse if self.cfg.noise_reuse else 0
+        return sample(
+            state.noise_key,
+            state.params,
+            state.layers,
+            state.vectors,
+            self.pairs,
+            self.cfg.rank,
+            epoch,
         )
 
     def step(
@@ -85,14 +104,23 @@ class EGGROLL:
         timestep: Timestep,
         temperature: float = 1.0,
     ) -> tuple[EGGROLLState, PyTree, Array, dict]:
-        dist = self.network.apply(
-            {"params": state.params},
-            timestep.obs,
-            temperature=self.cfg.temperature * temperature,
-            noise=self.draw(state.params, state.noise_key),
-            sigma=self.cfg.sigma * temperature,
-        )
-        return state, carry, dist.sample(seed=key), {}
+        def member(directions, sign, obs, key):
+            sigma = sign * self.cfg.sigma * temperature
+            with nn.intercept_methods(perturb(state.layers, directions, sigma)):
+                dist = self.network.apply(
+                    {"params": shift(state.params, directions, sigma)},
+                    obs,
+                    temperature=self.cfg.temperature * temperature,
+                )
+            return dist.sample(seed=key)
+
+        obs = jax.tree.map(lambda x: x.reshape(self.pairs, 2, -1, *x.shape[1:]), timestep.obs)
+        keys = jax.random.split(key, (self.pairs, 2))
+        signs = jnp.array([1.0, -1.0])
+        actions = jax.vmap(
+            jax.vmap(member, in_axes=(None, 0, 0, 0)), in_axes=(0, None, 0, 0)
+        )(self.directions(state), signs, obs, keys)
+        return state, carry, actions.reshape(-1, *actions.shape[3:]), {}
 
     def update(
         self, state: EGGROLLState, key: Key, transitions: Transition
@@ -105,19 +133,11 @@ class EGGROLL:
         )
         returns = jnp.where(alive, rewards, 0).sum(axis=0)
         fitness = returns.reshape(self.cfg.population_size, -1).mean(axis=1)
-        paired_scores = fitness[::2] - fitness[1::2]
-        paired_scores = paired_scores / jnp.maximum(fitness.std(), 1e-8)
-        weights = -paired_scores / (self.cfg.population_size * self.cfg.sigma)
-        gradients = {}
-        for index, noise in enumerate(self.draw(state.params, state.noise_key)):
-            _, input_size, _ = noise.inputs.shape
-            inputs = noise.inputs.transpose(1, 0, 2).reshape(input_size, -1)
-            outputs = noise.outputs * weights[:, None, None]
-            outputs = outputs.reshape(-1, outputs.shape[-1])
-            gradients[f"dense_{index}"] = {
-                "kernel": inputs @ outputs,
-                "bias": weights @ noise.bias,
-            }
+        scores = (fitness - fitness.mean()) / jnp.sqrt(fitness.var() + 1e-5)
+        weights = (
+            -self.cfg.sigma * (scores[::2] - scores[1::2]) / math.sqrt(self.cfg.population_size)
+        )
+        gradients = estimate(state.params, self.directions(state), weights)
         updates, optimizer_state = self.optimizer.update(
             gradients, state.optimizer_state, state.params
         )
@@ -125,7 +145,7 @@ class EGGROLL:
             {"eggroll/fitness_mean": fitness.mean(), "eggroll/fitness_max": fitness.max()}
         )
         return state.replace(
+            generation=state.generation + 1,
             params=optax.apply_updates(state.params, updates),
             optimizer_state=optimizer_state,
-            noise_key=key,
         )
