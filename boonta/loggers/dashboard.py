@@ -2,8 +2,8 @@
 
 Its layout follows the terminal dashboard of PufferLib
 (https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
-speed and its losses side by side, the episode statistics below, units in grey,
-and a single line when the terminal is too narrow. When output is not a
+speed and its losses side by side, the episode statistics below, dimmed units,
+and a single line when the terminal is too narrow. Its colors are boonta's own. When output is not a
 terminal, it prints one plain line per epoch instead.
 """
 
@@ -17,13 +17,13 @@ from datetime import timedelta
 import jax
 import numpy as np
 from rich import box
-from rich.cells import cell_len
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, TimeElapsedColumn, TimeRemainingColumn
 from rich.table import Table
 from rich.text import Text as RichText
+from rich.theme import Theme
 
 from boonta.artisans import Metrics, Text
 from boonta.utils import PyTree
@@ -38,8 +38,23 @@ SPEEDS = (
 HEADER_GROUPS = ("monitor", "gpu", "cpu", "summary")
 SPEED_GROUPS = ("environment", "rollout", "update")
 EPISODE_GROUP = "training"
-PODRACER = "🚀"
-TRACK = 20
+# boonta's palette, from the website's docs/site.css. Values use the
+# terminal's own color, so the dashboard reads on light and dark terminals.
+THEME = Theme(
+    {
+        "boonta.name": "bold rgb(198,108,58)",
+        "boonta.heading": "bold",
+        "boonta.group": "bold rgb(162,162,42)",
+        "boonta.label": "rgb(198,108,58)",
+        "boonta.unit": "rgb(150,143,136)",
+        "boonta.border": "rgb(150,143,136)",
+        "progress.elapsed": "rgb(150,143,136)",
+        "progress.remaining": "rgb(150,143,136)",
+        "bar.complete": "rgb(198,108,58)",
+        "bar.finished": "rgb(72,160,72)",
+        "bar.back": "rgb(90,90,90)",
+    }
+)
 
 
 def _uncover() -> None:
@@ -70,11 +85,11 @@ def number(value: float) -> str:
 
 
 def cell(value: str) -> RichText:
-    """A value with its unit letters greyed, as in PufferLib's dashboard."""
+    """A value with its unit letters dimmed."""
     text = RichText(justify="right")
     numeric = any(character.isdigit() for character in value)
     for character in value:
-        text.append(character, style="grey50" if numeric and character in "%KMBTGs" else "white")
+        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGs" else "")
     return text
 
 
@@ -97,10 +112,9 @@ class DashboardLogger:
         self.generations = {}
         self.metrics = {}
         self.step = 0
-        self.frame = 0
         self.start = time.monotonic()
 
-        self.console = Console()
+        self.console = Console(theme=THEME)
         self.progress = Progress(
             TimeElapsedColumn(),
             BarColumn(bar_width=None),
@@ -210,10 +224,6 @@ class DashboardLogger:
         ]
 
     def header(self) -> Table:
-        self.frame += 1
-        span = TRACK - cell_len(PODRACER)
-        position = self.frame % (span + 1)
-        track = RichText(" " * position + PODRACER + " " * (span - position))
         usage = RichText()
         for label, key, scale, unit in (
             ("GPU", "gpu/utilization", 100, "%"),
@@ -221,13 +231,13 @@ class DashboardLogger:
             ("RAM", "cpu/memory_consumption", 1, "G"),
         ):
             if key in self.metrics and (label != "VRAM" or "gpu/utilization" in self.metrics):
-                usage.append(f"  {label} ", style="cyan")
-                usage.append_text(cell(f"{self.metrics[key] * scale:.0f}{unit}" if unit == "%" else f"{self.metrics[key]:.1f}{unit}"))
+                value = self.metrics[key] * scale
+                usage.append(f"  {label} ", style="boonta.label")
+                usage.append_text(cell(f"{value:.0f}{unit}" if unit == "%" else f"{value:.1f}{unit}"))
         grid = Table.grid(expand=True)
         grid.add_column(justify="left")
-        grid.add_column(justify="center")
         grid.add_column(justify="right")
-        grid.add_row(RichText("boonta", style="bold cyan"), track, usage)
+        grid.add_row(RichText("boonta", style="boonta.name"), usage)
         return grid
 
     def columns(self) -> Table:
@@ -253,13 +263,13 @@ class DashboardLogger:
         for width, justify in ((11, "left"), (14, "right"), (11, "left"), (6, "right"), (18, "left"), (8, "right")):
             grid.add_column(width=width, justify=justify)
         heads = [("Run", ""), ("Speed", "SPS"), ("Losses", "")]
-        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="bold"), RichText(unit, style="grey50"))))
+        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="boonta.heading"), RichText(unit, style="boonta.unit"))))
         for index in range(max(len(run), len(speed), len(losses))):
             row = []
             for entries in (run, speed, losses):
                 label, value = entries[index] if index < len(entries) else ("", "")
                 heading = entries is losses and label and not label.startswith(("  ", "+"))
-                row += [RichText(label, style="bold" if heading else "cyan"), cell(value)]
+                row += [RichText(label, style="boonta.group" if heading else "boonta.label"), cell(value)]
             grid.add_row(*row)
         return grid
 
@@ -271,13 +281,13 @@ class DashboardLogger:
         for index in range(0, len(entries), 2):
             row = []
             for name, value in entries[index : index + 2]:
-                row += [RichText(name, style="cyan"), cell(number(value))]
+                row += [RichText(name, style="boonta.label"), cell(number(value))]
             grid.add_row(*row)
         return grid
 
     def generations_table(self) -> Table:
         grid = Table.grid(padding=(0, 1), expand=True)
-        grid.add_column(width=18, style="cyan")
+        grid.add_column(width=18, style="boonta.label")
         grid.add_column(overflow="ellipsis", no_wrap=True)
         for name, text in self.generations.items():
             grid.add_row(name, " ".join(text.split()))
@@ -294,4 +304,4 @@ class DashboardLogger:
         if self.generations:
             parts += ["", self.generations_table()]
         parts += ["", self.progress]
-        return Panel(Group(*parts), box=box.ROUNDED, width=WIDTH, padding=(0, 1))
+        return Panel(Group(*parts), box=box.ROUNDED, width=WIDTH, padding=(0, 1), border_style="boonta.border")
