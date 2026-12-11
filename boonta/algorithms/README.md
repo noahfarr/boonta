@@ -178,8 +178,7 @@ official formulas number for number:
 The state keeps a fixed `noise_key` and counts generations; the directions of
 generation g come from epoch g // `algorithm.noise_reuse`, so the default of 1
 draws new directions every generation and 0, the official default, reuses the
-first ones forever. `algorithm.freeze_nonlora` leaves the full-rank parameters
-fixed. Fitness is the first episode of each rollout, so EGGROLL needs every
+first ones forever. Fitness is the first episode of each rollout, so EGGROLL needs every
 rollout to start fresh episodes: wrap the environment in
 `Group(num_steps=<rollout length>)` after its auto-reset, as the recipe does.
 

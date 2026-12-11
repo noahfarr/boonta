@@ -265,18 +265,6 @@ def test_at_temperature_zero_eggroll_plays_the_unperturbed_greedy_policy(head):
     assert not np.allclose(explored, greedy)
 
 
-def test_freeze_nonlora_perturbs_only_kernels():
-    algorithm = EGGROLL(
-        EGGROLLConfig(population_size=2, freeze_nonlora=True),
-        Categorical(mlp((2,))),
-        optax.sgd(1.0),
-    )
-    timestep = Timestep(obs=jnp.ones((2, 3)), reward=jnp.zeros(2))
-    state, _ = algorithm.init(jax.random.key(0), timestep)
-    assert state.vectors == ()
-    assert [layer.path for layer in state.layers] == [("layers_1",)]
-
-
 def test_pretrained_params_are_the_starting_point():
     network = mlp((4, 2))
     obs = jnp.ones((4, 3))

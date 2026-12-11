@@ -29,7 +29,6 @@ class EGGROLLConfig:
     temperature: float = 0.0
     noise_reuse: int = 1
     group_size: int = 0
-    freeze_nonlora: bool = False
 
     def __post_init__(self):
         if self.population_size < 2 or self.population_size % 2:
@@ -74,7 +73,7 @@ class EGGROLL:
         if params is None:
             params = self.network.init(params_key, timestep.obs, temperature=1.0)["params"]
         layers = discover(self.network, {"params": params}, timestep.obs, temperature=1.0)
-        vectors = () if self.cfg.freeze_nonlora else vector_paths(params)
+        vectors = vector_paths(params)
         if not layers and not vectors:
             raise ValueError("EGGROLL found no parameter to perturb")
         state = EGGROLLState(
