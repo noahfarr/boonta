@@ -23,6 +23,7 @@ def main(cfg):
 
     start = time.monotonic()
     scores = []
+    jax.set_mesh(None)
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
 
@@ -116,6 +117,7 @@ def main(cfg):
     finally:
         podracer.close(state)
         logger.finish()
+        jax.set_mesh(None)
 
     result = {
         "score": scoring(scores) if scores else float("-inf"),

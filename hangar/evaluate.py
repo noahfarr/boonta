@@ -19,6 +19,7 @@ def main(cfg):
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint, resolve_checkpoint
 
+    jax.set_mesh(None)
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
     environment = podracer.environment
@@ -67,6 +68,7 @@ def main(cfg):
     finally:
         podracer.close(state)
         logger.finish()
+        jax.set_mesh(None)
 
 
 if __name__ == "__main__":
