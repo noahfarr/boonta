@@ -310,7 +310,7 @@ def policy(pilot, algorithm):
 def anakin(pilot, track, h):
     algorithm = PILOTS[pilot](track, h)
     environment = wrap(game(track), h["num_envs"])
-    config = AnakinConfig(num_steps=h["num_steps"], mesh=mesh(1))
+    config = AnakinConfig(rollout_length=h["num_steps"], mesh=mesh(1))
     return Anakin(config, algorithm, environment)
 
 
@@ -318,7 +318,7 @@ def sebulba(pilot, track, h):
     algorithm = PILOTS[pilot](track, h)
     environment = wrap(game(track), h["num_envs"])
     config = SebulbaConfig(
-        num_steps=h["num_steps"],
+        rollout_length=h["num_steps"],
         learner=mesh(1),
         actor=mesh(1),
     )
