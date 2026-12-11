@@ -12,11 +12,12 @@ from omegaconf import OmegaConf
 pytest.importorskip("carbs")
 
 from hydra_plugins.hydra_carbs_sweeper._search import typed  # noqa: E402
-from hydra_plugins.hydra_carbs_sweeper._spaces import center, space  # noqa: E402
+from hydra_plugins.hydra_carbs_sweeper._spaces import center, space, unreached  # noqa: E402
 from hydra_plugins.hydra_carbs_sweeper.config import Distribution, ParamConfig  # noqa: E402
 
 ROOT = Path(__file__).parents[1]
 APP = Path(__file__).parent / "sweeper"
+RADIUS = 0.3
 
 
 def entry(distribution, low, high, **kwargs):
@@ -47,13 +48,37 @@ def test_explicit_center_wins():
     ],
 )
 def test_round_trip_through_basic(distribution, low, high, value):
-    built = space(entry(distribution, low, high))
+    built = space(entry(distribution, low, high), RADIUS)
     assert math.isclose(built.param_from_basic(built.basic_from_param(value)), value, rel_tol=1e-6)
 
 
 def test_pow2_snaps_to_powers_of_two():
-    built = space(entry(Distribution.uniform_pow2, 32, 1024))
+    built = space(entry(Distribution.uniform_pow2, 32, 1024), RADIUS)
     assert built.param_from_basic(built.basic_from_param(256)) == 256
+
+
+@pytest.mark.parametrize(
+    "distribution, low, high",
+    [
+        (Distribution.uniform, 0.1, 0.5),
+        (Distribution.int_uniform, 1, 16),
+        (Distribution.uniform_pow2, 64, 1024),
+        (Distribution.log_normal, 1e-5, 1e-2),
+        (Distribution.logit_normal, 0.5, 0.995),
+    ],
+)
+def test_a_default_space_reaches_its_bounds(distribution, low, high):
+    assert unreached({"x": entry(distribution, low, high)}, RADIUS) == []
+
+
+def test_a_small_scale_warns_about_both_bounds():
+    warnings = unreached({"lr": entry(Distribution.log_normal, 1e-6, 1e-1, scale=0.5)}, RADIUS)
+    assert [warning.split(" is ")[0] for warning in warnings] == ["lr: min", "lr: max"]
+
+
+def test_centers_near_their_bounds_warn_that_most_draws_are_thrown_away():
+    space = {f"x{index}": entry(Distribution.uniform, 0.0, 1.0, center=0.95, scale=1.0) for index in range(6)}
+    assert unreached(space, RADIUS)[-1].startswith("only ")
 
 
 def test_plain_dict_entries_get_param_defaults():
@@ -61,7 +86,7 @@ def test_plain_dict_entries_get_param_defaults():
     assert plain.distribution == Distribution.int_uniform
     assert (plain.center, plain.scale, plain.rounding_factor) == (None, None, 1)
     assert center(plain) == 4.5
-    assert space(plain).is_integer
+    assert space(plain, RADIUS).is_integer
 
 
 def test_a_top_level_search_space_is_the_default(tmp_path):

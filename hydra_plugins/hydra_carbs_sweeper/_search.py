@@ -11,7 +11,7 @@ from hydra.plugins.sweeper import Sweeper
 from hydra.types import HydraContext, TaskFunction
 from omegaconf import DictConfig, OmegaConf
 
-from ._spaces import center, space
+from ._spaces import center, space, unreached
 from .config import Direction, ParamConfig
 
 log = logging.getLogger(__name__)
@@ -121,7 +121,11 @@ class Search(Sweeper):
         from carbs import CARBS, CARBSParams, Param
 
         parameters = [
-            Param(name=name, space=space(entry), search_center=center(entry))
+            Param(
+                name=name,
+                space=space(entry, self.initial_search_radius),
+                search_center=center(entry),
+            )
             for name, entry in self.params.items()
         ]
         settings = CARBSParams(
@@ -153,6 +157,8 @@ class Search(Sweeper):
         assert self.config is not None
         assert self.launcher is not None
         assert self.params, "CarbsSweeper requires a non-empty `params` search space"
+        for warning in unreached(self.params, self.initial_search_radius):
+            log.warning("search space: %s", warning)
 
         from carbs import ObservationInParam
 

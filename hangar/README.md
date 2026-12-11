@@ -61,6 +61,8 @@ The search space is `config/search_space/<algorithm>/<environment>.yaml`, which 
 
 The sweeper is the `hydra_carbs_sweeper` plugin in `hydra_plugins/` at the repository root. It needs `carbs`, which, with the `submitit` launcher, comes from the `sweep` dependency group; the `slurmpilot` launcher comes from the `slurm` extra (`uv sync --extra hangar --extra slurm`). Its settings live under `hydra.sweeper`: `n_trials` (default 100), `n_jobs` (trials in flight at once, 1), `num_random_samples` (4), `resample_frequency` (5), `max_failure_rate` (1.0), `max_suggestion_cost`, `seed` (0), and `warm_start_from`, an earlier sweep directory or CARBS checkpoint to start from. It runs trials in worker threads. The default `dashboard` logger works there, but with `n_jobs` above 1 several dashboards draw over one terminal, so pick `logger=file` then.
 
+Without a `center`, a parameter starts in the middle of its range on the axis CARBS searches (log10 for `log_normal`, log2 for `uniform_pow2`, log10 odds for `logit_normal`), and without a `scale`, both bounds sit 3σ from that middle. Before the first trial the sweeper warns when a bound is more than 3σ from its center, or when fewer than 10% of draws land inside every bound.
+
 Pick a launcher as usual, for example `hydra/launcher=submitit_local` or `hydra/launcher=submitit/ias` (in `config/hydra/launcher/`). The ConnectX sweep is:
 
 ```bash
