@@ -17,6 +17,7 @@ from datetime import timedelta
 import jax
 import numpy as np
 from rich import box
+from rich.cells import cell_len
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
@@ -37,7 +38,7 @@ SPEEDS = (
 HEADER_GROUPS = ("monitor", "gpu", "cpu", "summary")
 SPEED_GROUPS = ("environment", "rollout", "update")
 EPISODE_GROUP = "training"
-PODRACER = "=≡◖"
+PODRACER = "🚀"
 TRACK = 20
 
 
@@ -210,9 +211,9 @@ class DashboardLogger:
 
     def header(self) -> Table:
         self.frame += 1
-        span = TRACK - len(PODRACER)
-        position = span - self.frame % (span + 1)
-        track = RichText(" " * position + PODRACER + " " * (span - position), style="yellow")
+        span = TRACK - cell_len(PODRACER)
+        position = self.frame % (span + 1)
+        track = RichText(" " * position + PODRACER + " " * (span - position))
         usage = RichText()
         for label, key, scale, unit in (
             ("GPU", "gpu/utilization", 100, "%"),
