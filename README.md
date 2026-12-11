@@ -21,26 +21,30 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 
 🏎️ **Anakin** is for JAX environments. Acting, stepping and learning compile into one program that runs on every device.
 
-🔧 **Sebulba** is for slow or non-JAX environments. Actors collect rollouts on some devices while learners train on the rest.
+🔧 **Sebulba** is for slow or non-JAX environments. Actors collect rollouts on a quarter of the devices while the learner trains on the rest, the split the Podracer paper suggests.
 
 📼 **Quadinaros** is for offline RL and BC. It trains on a fixed dataset and only steps the environment to evaluate.
 
 ## In the hangar
 
 **Algorithms**
-- On-policy: [PPO](https://arxiv.org/abs/1707.06347) · [REPPO](https://arxiv.org/abs/2507.11019) · [PQN](https://arxiv.org/abs/2407.04811) · [GRPO](https://arxiv.org/abs/2402.03300)
-- Off-policy: [DQN](https://arxiv.org/abs/1312.5602) · [SAC](https://arxiv.org/abs/1801.01290)
-- Offline: BC · [IQL](https://arxiv.org/abs/2110.06169)
-- Recurrent: PPO · PQN · GRPO · DQN · SAC · BC
-- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533) · [MAPPO](https://arxiv.org/abs/2103.01955) · [MMD](https://arxiv.org/abs/2206.05825) · [PSRO](https://arxiv.org/abs/1711.00832)
+- On-policy: [PPO](https://arxiv.org/abs/1707.06347), [REPPO](https://arxiv.org/abs/2507.11019), [PQN](https://arxiv.org/abs/2407.04811), [GRPO](https://arxiv.org/abs/2402.03300)
+- Off-policy: [DQN](https://arxiv.org/abs/1312.5602), [SAC](https://arxiv.org/abs/1801.01290)
+- Offline: BC, [IQL](https://arxiv.org/abs/2110.06169)
+- Recurrent: PPO, PQN, GRPO, DQN, SAC, BC
+- Evolution strategies: [EGGROLL](https://arxiv.org/abs/2511.16652)
+- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533), [MAPPO](https://arxiv.org/abs/2103.01955), [MMD](https://arxiv.org/abs/2206.05825), [PSRO](https://arxiv.org/abs/1711.00832)
 
 **Environments**
-- Control: [Gymnax](https://github.com/RobertTLange/gymnax) · [Brax](https://github.com/google/brax) · [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) · [Isaac Lab](https://github.com/isaac-sim/IsaacLab)
-- Grid worlds and open-ended: [Jumanji](https://github.com/instadeepai/jumanji) · [XLand-MiniGrid](https://github.com/dunnolab/xland-minigrid) · [Craftax](https://github.com/MichaelTMatthews/Craftax)
-- Levels: [Kinetix](https://github.com/FLAIROx/Kinetix) · [JaxUED](https://github.com/DramaCow/jaxued)
-- Multi-agent: [JaxMARL](https://github.com/FLAIROx/JaxMARL) · [Mapox](https://github.com/gabe00122/mapox) · [BluffJAX](https://github.com/AryamanReddi99/bluffjax) · [ConnectX](https://www.kaggle.com/competitions/connectx)
-- Games: [Atari](https://github.com/Farama-Foundation/Arcade-Learning-Environment) · [JAXtari](https://github.com/k4ntz/JAXtari) · Pokémon Red on [Peanut-GB](https://github.com/deltabeard/Peanut-GB) · Super Mario Bros. · Wordle
+- Control: [Gymnax](https://github.com/RobertTLange/gymnax), [Brax](https://github.com/google/brax), [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground), [Isaac Lab](https://github.com/isaac-sim/IsaacLab), [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)
+- Grid worlds and open-ended: [Jumanji](https://github.com/instadeepai/jumanji), [XLand-MiniGrid](https://github.com/dunnolab/xland-minigrid), [Craftax](https://github.com/MichaelTMatthews/Craftax)
+- Levels: [Kinetix](https://github.com/FLAIROx/Kinetix), [JaxUED](https://github.com/DramaCow/jaxued)
+- Multi-agent: [JaxMARL](https://github.com/FLAIROx/JaxMARL), [Mapox](https://github.com/gabe00122/mapox), [BluffJAX](https://github.com/AryamanReddi99/bluffjax), [ConnectX](https://www.kaggle.com/competitions/connectx)
+- Games: [Atari](https://github.com/Farama-Foundation/Arcade-Learning-Environment), [JAXtari](https://github.com/k4ntz/JAXtari), Pokémon Red on [Peanut-GB](https://github.com/deltabeard/Peanut-GB), Super Mario Bros., Wordle
 - Anything else: [Gymnasium](https://github.com/Farama-Foundation/Gymnasium) vector environments
+
+**Datasets**
+- [Minari](https://github.com/Farama-Foundation/Minari) for offline RL and BC, [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) for language pretraining, and Kinetix levels
 
 **Curricula**
 - [PLR](https://arxiv.org/abs/2110.02439) replays the levels the agent learns most from
@@ -65,7 +69,7 @@ Among these, boonta is the only library that trains online, offline and through 
 
 ## Install
 
-boonta is not on PyPI. Install it from a checkout with [uv](https://docs.astral.sh/uv/):
+boonta needs Python 3.12 and is not on PyPI. Install it from a checkout with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/noahfarr/boonta && cd boonta
