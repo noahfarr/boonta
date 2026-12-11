@@ -170,10 +170,8 @@ class Sebulba:
 
         learner = jax.sharding.get_mesh()
         assert self.environment.num_envs % learner.shape["data"] == 0, (
-            f"num_envs ({self.environment.num_envs}) must divide over the learner's "
-            f"{learner.shape['data']} data devices: pick a num_envs they divide, "
-            f"or move devices between the actors and the learner with "
-            f"podracer.config.actor.* and mesh.*"
+            f"num_envs ({self.environment.num_envs}) must be divisible by the number of "
+            f"learner devices ({learner.shape['data']})"
         )
         replicated = NamedSharding(learner, P())
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
