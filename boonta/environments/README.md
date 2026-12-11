@@ -2,6 +2,8 @@
 
 An environment is a game the agent plays. Every environment, whether it is written in JAX, runs in Gymnasium or calls C++ code, has the same interface, defined in [`environment.py`](environment.py).
 
+[`Terminal`](terminal.py) runs AgentTrove-style terminal actions in isolated Docker containers with persistent sessions and host-side task verification. See the [terminal environment guide](../../docs/terminal_environment.md) for setup, action encoding, reset behavior, and the manual development driver.
+
 | Method | Does |
 | --- | --- |
 | `init(key)` | starts an episode and returns `(state, timestep)` |

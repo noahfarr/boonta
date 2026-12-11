@@ -3,6 +3,7 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 from flax import struct
+from jax.custom_batching import sequential_vmap
 
 from boonta.utils import Array, Key, Timestep
 
@@ -24,7 +25,7 @@ class MCP(Wrapper):
         *,
         to_action: Callable,
         to_tokens: Callable,
-        start: int,
+        start: int | None,
         end: int,
         pad: int,
         vocab_size: int,
@@ -90,22 +91,31 @@ class MCP(Wrapper):
 
         fire = active & is_end
 
-        def select(on_fire, otherwise):
-            return jax.lax.select(fire, on_fire, otherwise)
+        shapes = jax.eval_shape(
+            self._env.step, key, state.env_state,
+            jnp.zeros(self._env.action_space().shape, self._env.action_space().dtype),
+        )[1]
 
-        env_action = self._to_action(arguments, cursor)
-        stepped_state, stepped = self._env.step(key, state.env_state, env_action)
+        def execute(operand):
+            key, env_state, arguments, cursor, token = operand
+            env_state, timestep = self._env.step(key, env_state, self._to_action(arguments, cursor))
+            return env_state, timestep.replace(obs=jnp.asarray(self._to_tokens(timestep.obs), jnp.int32), action=token)
 
-        env_state = jax.tree.map(select, stepped_state, state.env_state)
-        tokens = jnp.asarray(self._to_tokens(stepped.obs), jnp.int32)
-        obs = select(tokens, jnp.full(self._observation_shape, self._pad, jnp.int32))
-        reward = select(stepped.reward, jnp.zeros_like(stepped.reward))
-        terminated = select(stepped.terminated, jnp.zeros_like(stepped.terminated))
-        truncated = select(stepped.truncated, jnp.zeros_like(stepped.truncated))
-        info = jax.tree.map(
-            lambda leaf: select(leaf, jnp.zeros_like(leaf)), stepped.info
-        )
-        info = {**info, "fired": fire.astype(jnp.float32)}
+        def idle(operand):
+            return operand[1], Timestep(
+                obs=jnp.full(self._observation_shape, self._pad, jnp.int32), action=operand[4],
+                reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
+                terminated=jnp.zeros(shapes.terminated.shape, shapes.terminated.dtype),
+                truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
+                info=jax.tree.map(lambda value: jnp.zeros(value.shape, value.dtype), shapes.info),
+            )
+
+        def advance(fire, operand):
+            return jax.lax.cond(fire, execute, idle, operand)
+
+        if getattr(self._env, "requires_sequential_steps", False):
+            advance = sequential_vmap(advance)
+        env_state, timestep = advance(fire, (key, state.env_state, arguments, cursor, token))
 
         state = MCPState(
             env_state=env_state,
@@ -113,14 +123,7 @@ class MCP(Wrapper):
             arguments=arguments,
             cursor=jnp.where(fire, jnp.int32(0), cursor),
         )
-        timestep = Timestep(
-            obs=obs,
-            action=token,
-            reward=reward,
-            terminated=terminated,
-            truncated=truncated,
-            info=info,
-        )
+        timestep = timestep.replace(info={**timestep.info, "fired": fire.astype(jnp.float32)})
         return state, timestep
 
     def observation_space(self) -> Space:

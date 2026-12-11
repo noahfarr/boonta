@@ -1,0 +1,11 @@
+# @package loggers.wandb
+_target_: boonta.loggers.WandbLogger
+entity: noahfarr
+project: behavioral-language-modeling
+name: agent_trove_${dataset.kwargs.assistant_only}_${seed}
+group: agent_trove
+mode: online
+directory: ${hydra:runtime.output_dir}
+seed: ${seed}
+run_id: null
+checkpoint_interval: ${eval:'max(1, int(${num_steps}) // 16)'}

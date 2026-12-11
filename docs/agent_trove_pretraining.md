@@ -67,9 +67,14 @@ applied. Missing outcomes stay unknown; failures, timeouts, and recognized
 infrastructure errors remain distinct. Structural completeness does not certify
 successful tasks or upstream episode completeness.
 
-Inputs and targets are shifted by one token; padding has zero weight. Each batch
-row contains one trajectory with an initial reset. There is no trajectory packing
-or cross-record causal attention. Assistant loss includes body tokens, ending
+Inputs and targets are shifted by one token; padding has zero weight. By default,
+each batch row contains one trajectory with an initial reset.
+`dataset.kwargs.packing=true` places consecutive trajectories in one row while they
+fit, each with its own reset. Reset segments isolate attention, and rotary positions
+depend only on relative distance, so there is no cross-record causal attention.
+Packed runs are not comparable to unpacked runs by allocated positions, and packing
+must not be used with learned position embeddings. Without-replacement budgets
+count rows, so a packed run consumes about 1.4 trajectories per row at 8K. Assistant loss includes body tokens, ending
 markers and trailing newline, but excludes role headers. User and tool messages
 remain visible to both models. `assistant_only=false` selects CLM and `true`
 selects BLM; only this loss-mask flag changes between paired runs.
@@ -131,12 +136,63 @@ the framework default is best, not final. It does not change the loss.
 
 `artisan=agent_trove_pretraining` now selects only ordinary epoch-boundary model,
 optimizer and dataset-state checkpoints, retaining the last two. The standard
-training loop is unchanged. Custom 0/10/25/50/75/100% checkpoint scheduling,
-held-out token-aggregated action/command/observation NLL, valid tool-call evaluation,
-and downstream RL are follow-up work. Do not treat the main preset as approval
-to launch a scientific comparison before those prerequisites are ready.
+training loop is unchanged. The optional `logger=[file,agent_trove_wandb]` preset
+also archives approximately 16 checkpoints across a run, plus its first available
+and final checkpoints. It checks the upload interval at epoch boundaries. Its
+destination is `noahfarr/behavioral-language-modeling`, with online mode enabled.
+Authenticate W&B and install the `wandb` extra in the training environment before
+selecting this logger. Override `loggers.wandb.entity` and
+`loggers.wandb.project` to select another destination.
+
+Every uploaded version belongs to `model-<wandb-run-id>` and has `latest` and
+`step-<training-step>` aliases. The files are `model.msgpack`, containing the
+model, optimizer and dataset state, and `config.json`, containing the run config.
+W&B retains the versions independently of the two-checkpoint local retention.
+The logger flushes the last checkpoint on exit without uploading the same step
+twice. Other W&B logger presets retain their existing final-only upload behavior.
+
+For runs already training with file logging, archive available checkpoints
+without restarting the training processes:
+
+```bash
+JAX_PLATFORMS=cpu .venv/bin/python -m hangar.scripts.upload_agent_trove_checkpoints \
+  --entity <entity> --project behavioral-language-modeling \
+  --run runs/<run-one> runs/<run-two>
+```
+
+The uploader polls once per minute until each final checkpoint is uploaded.
+`--once` uploads the currently available checkpoints and exits. Each run keeps
+its W&B identity, destination and last uploaded step in `.wandb-checkpoints.json`
+so the uploader can resume. The uploader waits for each artifact upload before
+recording success and retries failures on its next poll. Older checkpoints that
+local retention has already deleted cannot be recovered. Intermediate checkpoints
+use the original run's learning-rate schedule, so evaluating them does not replace
+experiments trained to completion at shorter budgets.
 
 Conventional dense-CLM token/parameter scaling heuristics are planning references,
 not established scaling laws for masked behavioral cloning. Source selection,
 padding overhead, attention cost, GPU fit and trustworthy validation remain
 material constraints on the experiment.
+
+## Held-out evaluation
+
+Score the final CLM and BLM checkpoints on every validation trajectory within the
+pilot context. Both are scored on the same trajectories, on token-total NLL for
+assistant targets and for all other real targets. Confidence intervals resample
+trajectories, which understates uncertainty when validation trajectories share a
+task. The grouped split is not certified task-disjoint, so results are preliminary.
+
+```bash
+JAX_PLATFORMS=cuda JAX_ENABLE_X64=true XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  uv run --no-sync python -u -m hangar.scripts.evaluate_agent_trove \
+  --clm outputs/<clm-run> --blm outputs/<blm-run> \
+  --output outputs/agent_trove_evaluation
+```
+
+The output directory holds `report.json` and per-trajectory totals in
+`trajectories.npz`. The report splits assistant NLL into `think`, `analysis`,
+`plan`, `keystrokes`, `structure` and `unstructured` sections. Add
+`--blank responses` to replace every observation after the first assistant turn
+with padding in the inputs, or `--blank all` to also blank the task prompt. Targets
+are unchanged and role headers stay, so assistant NLL shows how much each model
+depends on what it observes. Non-assistant NLL is not meaningful under blanking.

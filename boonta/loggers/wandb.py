@@ -1,3 +1,7 @@
+import json
+import tempfile
+from pathlib import Path
+
 import jax
 import numpy as np
 import wandb
@@ -18,17 +22,25 @@ class WandbLogger:
         cfg=None,
         seed=0,
         num_seeds=1,
+        checkpoint_interval=None,
+        run_id=None,
         **kwargs,
     ):
         if jax.process_index() != 0:
             return
+        if checkpoint_interval is not None and checkpoint_interval < 1:
+            raise ValueError("checkpoint_interval must be positive")
         cfg = cfg or {}
+        self.cfg = cfg
+        self.checkpoint_directory = Path(directory) / "checkpoint-staging"
         self.runs = {
             i: wandb.init(
                 entity=entity,
                 project=project,
                 name=name,
                 group=group,
+                id=f"{run_id}-{i}" if run_id and num_seeds > 1 else run_id,
+                resume="allow" if run_id else None,
                 mode=mode,
                 dir=directory,
                 config={
@@ -41,6 +53,9 @@ class WandbLogger:
             for i in range(num_seeds)
         }
         self.checkpoint = None
+        self.checkpoint_step = None
+        self.uploaded_step = None
+        self.checkpoint_interval = checkpoint_interval
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
         if jax.process_index() != 0:
@@ -81,6 +96,13 @@ class WandbLogger:
             return
         if isinstance(artifact, Checkpoint):
             self.checkpoint = artifact
+            self.checkpoint_step = step
+            if self.checkpoint_interval is not None and (
+                self.uploaded_step is None
+                or step // self.checkpoint_interval
+                > self.uploaded_step // self.checkpoint_interval
+            ):
+                self.save_checkpoint()
         elif isinstance(artifact, Metrics):
             for run in self.runs.values():
                 run.log(dict(artifact.data), step=step)
@@ -96,17 +118,37 @@ class WandbLogger:
                 for run in self.runs.values():
                     run.log({artifact.name: wandb.Video(path)}, step=step)
 
+    def save_checkpoint(self) -> None:
+        from flax import serialization
+
+        data = jax.device_get(self.checkpoint.data)
+        for run in self.runs.values():
+            model = wandb.Artifact(
+                f"model-{run.id}",
+                type="model",
+                metadata={"step": self.checkpoint_step},
+            )
+            self.checkpoint_directory.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=self.checkpoint_directory) as directory:
+                directory = Path(directory)
+                (directory / "model.msgpack").write_bytes(serialization.to_bytes(data))
+                (directory / "config.json").write_text(
+                    json.dumps({**self.cfg, "seed": run.config["seed"]})
+                )
+                for name in ("model.msgpack", "config.json"):
+                    model.add_file(
+                        str(directory / name), name=name, policy="immutable", skip_cache=True
+                    )
+                uploaded = run.log_artifact(
+                    model, aliases=["latest", f"step-{self.checkpoint_step}"]
+                )
+                uploaded.wait()
+        self.uploaded_step = self.checkpoint_step
+
     def finish(self) -> None:
         if jax.process_index() != 0:
             return
-        if self.checkpoint is not None:
-            from flax import serialization
-
-            data = jax.device_get(self.checkpoint.data)
-            for run in self.runs.values():
-                model = wandb.Artifact(f"model-{run.id}", type="model")
-                with model.new_file("model.msgpack", mode="wb") as f:
-                    f.write(serialization.to_bytes(data))
-                run.log_artifact(model)
+        if self.checkpoint is not None and self.uploaded_step != self.checkpoint_step:
+            self.save_checkpoint()
         for run in self.runs.values():
             run.finish()

@@ -77,8 +77,6 @@ class RecurrentBC:
         self, state: RecurrentBCState, key: Key, transitions: Transition
     ) -> RecurrentBCState:
         timesteps = transitions.first
-        batch_size, *_ = jax.tree.leaves(timesteps.obs)[0].shape
-        carry = self.network.initialize_carry(key, (batch_size, 1))
 
         def loss_fn(params: PyTree) -> tuple[Array, tuple[PyTree, Array, Array]]:
             (_, dist), variables = self.network.apply(
@@ -87,7 +85,7 @@ class RecurrentBC:
                 timesteps.action,
                 timesteps.reward,
                 timesteps.done,
-                carry=carry,
+                carry=None,
                 temperature=1.0,
                 mutable=True,
             )
@@ -106,7 +104,7 @@ class RecurrentBC:
                     timesteps.action,
                     timesteps.reward,
                     timesteps.done,
-                    carry=carry,
+                    carry=None,
                     temperature=1.0,
                 )
                 return dist
@@ -117,7 +115,7 @@ class RecurrentBC:
                     apply=apply,
                     transitions=transitions,
                     dist=dist,
-                    carry=carry,
+                    carry=None,
                     variables=variables,
                 )
             return loss, (variables, nll, entropy)

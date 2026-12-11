@@ -43,12 +43,12 @@ def main(cfg):
     step = int(jax.device_get(state.algorithm_state.step))
 
     try:
-        _, logs = zip(
-            *(
-                podracer.evaluate(state, rollout_key, num_steps)
-                for rollout_key in jax.random.split(evaluate_key, num_rollouts)
-            )
-        )
+        logs = []
+        for rollout_key in jax.random.split(evaluate_key, num_rollouts):
+            evaluated, rollout_logs = podracer.evaluate(state, rollout_key, num_steps)
+            jax.effects_barrier()
+            logs.append(rollout_logs)
+            del evaluated
         logs = jax.tree.map(lambda *values: np.stack(values), *logs)
         data = {
             name.replace("episode_statistics/", "evaluation/"): np.nanmean(
@@ -66,6 +66,7 @@ def main(cfg):
         logger.log(data, steps=jnp.array([step, step]))
     finally:
         podracer.close(state)
+        jax.effects_barrier()
         logger.finish()
 
 

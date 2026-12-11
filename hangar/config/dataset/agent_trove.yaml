@@ -12,3 +12,4 @@ kwargs:
   shuffle_buffer: 1000
   seed: ${seed}
   revision: null
+  packing: false

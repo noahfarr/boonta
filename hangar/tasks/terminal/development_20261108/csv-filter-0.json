@@ -1,0 +1,10 @@
+{
+  "name": "csv-filter-0",
+  "instruction": "Read records.csv. Write the names of rows with score at least 35 to answer.txt, one name per line in their original order. Include a final newline.",
+  "files": {
+    "records.csv": "name,score\nitem0,56\nitem1,79\nitem2,30\nitem3,35\nitem4,61\nitem5,41\n"
+  },
+  "expected_files": {
+    "answer.txt": "item0\nitem1\nitem3\nitem4\nitem5\n"
+  }
+}

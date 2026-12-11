@@ -1,0 +1,12 @@
+# @package _global_
+defaults:
+  - /hyperparameters/recurrent_bc/agent_trove_pilot
+  - _self_
+num_layers: 16
+cell:
+  features: 1024
+  num_heads: 16
+  num_groups: 4
+  head_dim: 64
+stack:
+  hidden_dim: 3072

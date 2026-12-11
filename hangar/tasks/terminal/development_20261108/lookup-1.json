@@ -1,0 +1,10 @@
+{
+  "name": "lookup-1",
+  "instruction": "Read settings-1.txt. Write the value of target to answer.txt, followed by a newline.",
+  "files": {
+    "settings-1.txt": "alpha=64\ntarget=410\nomega=31\n"
+  },
+  "expected_files": {
+    "answer.txt": "410\n"
+  }
+}

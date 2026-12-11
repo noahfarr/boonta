@@ -113,6 +113,18 @@ def windows(row, tokenizer, length, pad_id, assistant_only=True):
     )
 
 
+def merge_windows(parts, sizes, length):
+    total = sum(sizes)
+
+    def merge(*leaves):
+        if leaves[0].ndim == 0:
+            return leaves[0]
+        tail = leaves[-1][sizes[-1]:][:length - total]
+        return np.concatenate([*(leaf[:size] for leaf, size in zip(leaves, sizes)), tail])
+
+    return jax.tree.map(merge, *parts)
+
+
 class CachedRows:
     def __init__(self, path, split, split_manifest=None):
         self.path = Path(path)
@@ -195,6 +207,21 @@ class CachedRows:
             yield {"index": int(item["index"]), "eligible": True,
                    "_tokens": tokens[offset:end], "_mask": mask[offset:end]}
 
+    def eligible_count(self, length, seed):
+        if self.index is None:
+            list(self.sample_rows(length, 0, seed))
+        return int((self.index["length"] <= length).sum())
+
+    def packed_window_count(self, length, seed):
+        count = self.eligible_count(length, seed)
+        list(self.ordered_rows(length, 0, 0, seed))
+        windows_filled, used = 0, 0
+        for size in self.index["length"][self.orders[(length, seed)]].astype(np.int64) - 1:
+            if used + size > length:
+                windows_filled += 1
+                used = 0
+            used += size
+        return windows_filled + bool(count)
 
 
 class AgentTrove:
@@ -203,6 +230,7 @@ class AgentTrove:
         length=4096, pool_size=1024, num_devices=1, split="train",
         assistant_only=True, shuffle_buffer=1000, seed=42, revision=None,
         tokenizer=None, rows=None, window_policy="complete_trajectory", cache_dir=None, sampling="replacement", split_manifest=None,
+        packing=False,
     ):
         if length < 1 or pool_size < 1 or num_devices < 1 or pool_size % num_devices:
             raise ValueError("length and pool_size must be positive; pool_size must divide evenly across devices")
@@ -239,11 +267,39 @@ class AgentTrove:
             raise ValueError("Unknown AgentTrove sampling policy")
         if sampling == "permutation" and not isinstance(rows, CachedRows):
             raise ValueError("Permutation sampling requires a certified cache")
+        if packing and sampling != "permutation":
+            raise ValueError("Packing requires permutation sampling")
         self.sampling = sampling
+        self.packing = packing
         self.rows = rows
         self.initial = None
 
+    def packed_pool(self, start):
+        count = self.rows.eligible_count(self.length, self.seed)
+        selected, parts, sizes = [], [], []
+        consumed = 0
+        rows = self.rows.ordered_rows(self.length, start, count - start, self.seed)
+        for row in rows:
+            size = len(row["_tokens"]) - 1
+            if sum(sizes) + size > self.length:
+                selected.append(merge_windows(parts, sizes, self.length))
+                parts, sizes = [], []
+                if len(selected) == self.pool_size:
+                    break
+            parts.append(next(windows(row, self.tokenizer, self.length, self.pad_id, self.assistant_only)))
+            sizes.append(size)
+            consumed += 1
+        else:
+            if parts:
+                selected.append(merge_windows(parts, sizes, self.length))
+        if len(selected) < self.pool_size:
+            raise ValueError("Without-replacement budget exceeds eligible trajectories")
+        return AgentTroveState(jax.tree.map(lambda *xs: np.stack(xs), *selected),
+                               np.int32(start + consumed))
+
     def pool(self, seed, start=0):
+        if self.packing:
+            return self.packed_pool(start)
         if hasattr(self.rows, "set_epoch"):
             self.rows.set_epoch(seed)
         selected = []
@@ -288,6 +344,7 @@ class AgentTrove:
             "dataset/supervised_targets": jnp.sum(batch.aux["weight"]),
             "dataset/valid_targets": jnp.sum(batch.aux["valid"]),
             "dataset/assistant_targets": jnp.sum(batch.aux["assistant_weight"]),
+            "dataset/trajectories": jnp.sum(batch.first.terminated),
         })
         return batch
 

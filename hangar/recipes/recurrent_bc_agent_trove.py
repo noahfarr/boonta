@@ -71,6 +71,8 @@ def make(cfg):
             raise ValueError("Each permutation pool must be consumed exactly once per train call")
         list(dataset.rows.sample_rows(dataset.length, 0, dataset.seed))
         eligible = int((dataset.rows.index["length"] <= dataset.length).sum())
+        if dataset.packing:
+            eligible = dataset.rows.packed_window_count(dataset.length, dataset.seed)
         if draws > eligible:
             raise ValueError("Without-replacement draw budget exceeds the eligible train split")
     spec = cfg.network

@@ -1,0 +1,12 @@
+{
+  "name": "file-combine-2",
+  "instruction": "Concatenate parts/first.txt, parts/second.txt and parts/third.txt in that order into answer.txt. Preserve their contents exactly.",
+  "files": {
+    "parts/first.txt": "line-2151\n",
+    "parts/second.txt": "line-5688\n",
+    "parts/third.txt": "line-5172\n"
+  },
+  "expected_files": {
+    "answer.txt": "line-2151\nline-5688\nline-5172\n"
+  }
+}

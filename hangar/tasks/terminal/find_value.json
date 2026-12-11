@@ -1,0 +1,10 @@
+{
+  "name": "find-value-development",
+  "instruction": "Read settings.txt. Write the value of beta to answer.txt, followed by a newline.",
+  "files": {
+    "settings.txt": "alpha=13\nbeta=47\ngamma=29\n"
+  },
+  "expected_files": {
+    "answer.txt": "47\n"
+  }
+}

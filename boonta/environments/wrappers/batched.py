@@ -17,3 +17,6 @@ class Batched(Vectorize):
 
     def observe(self, state: PyTree) -> PyTree:
         return self._env.observe(state)
+
+    def close(self, state: PyTree) -> None:
+        self._env.close(state)

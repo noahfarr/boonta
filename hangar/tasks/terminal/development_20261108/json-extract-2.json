@@ -1,0 +1,10 @@
+{
+  "name": "json-extract-2",
+  "instruction": "Read document.json. Write the string in result.identifier to answer.txt, without quotes and followed by a newline.",
+  "files": {
+    "document.json": "{\n  \"status\": \"ready\",\n  \"result\": {\n    \"identifier\": \"asset-3607\",\n    \"count\": 3\n  }\n}\n"
+  },
+  "expected_files": {
+    "answer.txt": "asset-3607\n"
+  }
+}

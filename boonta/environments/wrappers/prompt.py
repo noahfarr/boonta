@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import struct
+from jax.custom_batching import sequential_vmap
 
 from boonta.utils import Array, Key, Timestep
 
@@ -42,28 +43,24 @@ class Prompt(Wrapper):
         reading = state.cursor < self._prompt_length
         chunk = jax.lax.dynamic_slice_in_dim(self._prompt, state.cursor, self._length)
 
-        env_state, timestep = self._env.step(key, state.env_state, action)
+        shapes = jax.eval_shape(self._env.step, key, state.env_state, action)[1]
 
-        env_state = jax.tree.map(
-            lambda frozen, played: jnp.where(reading, frozen, played),
-            state.env_state,
-            env_state,
-        )
+        def read(operand):
+            return operand[1], Timestep(
+                obs=operand[3], action=operand[2],
+                reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
+                terminated=jnp.zeros(shapes.terminated.shape, shapes.terminated.dtype),
+                truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
+                info=jax.tree.map(lambda value: jnp.zeros(value.shape, value.dtype), shapes.info),
+            )
+
+        def advance(reading, operand):
+            return jax.lax.cond(reading, read, lambda values: self._env.step(*values[:3]), operand)
+
+        if getattr(self._env, "requires_sequential_steps", False):
+            advance = sequential_vmap(advance)
+        env_state, timestep = advance(reading, (key, state.env_state, action, chunk))
         cursor = state.cursor + jnp.where(reading, self._length, 0)
-        timestep = timestep.replace(
-            obs=jnp.where(reading, chunk, timestep.obs),
-            reward=jnp.where(reading, jnp.zeros_like(timestep.reward), timestep.reward),
-            terminated=jnp.where(
-                reading, jnp.zeros_like(timestep.terminated), timestep.terminated
-            ),
-            truncated=jnp.where(
-                reading, jnp.zeros_like(timestep.truncated), timestep.truncated
-            ),
-            info=jax.tree.map(
-                lambda leaf: jnp.where(reading, jnp.zeros_like(leaf), leaf),
-                timestep.info,
-            ),
-        )
         return PromptState(env_state=env_state, cursor=cursor), timestep
 
     def observe(self, state: PromptState) -> Array:

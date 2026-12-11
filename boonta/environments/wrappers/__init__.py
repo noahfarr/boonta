@@ -9,6 +9,7 @@ from .group import Group, GroupState
 from .log_info import LogInfo
 from .mask_observation import MaskObservation
 from .mcp import MCP, MCPState
+from .mcp_stream import MCPStream, MCPStreamState
 from .next_step_auto_reset import NextStepAutoReset, NextStepAutoResetState
 from .normalize_observation import (NormalizeObservation,
                                     NormalizeObservationState)
@@ -41,6 +42,7 @@ from .wrapper import Wrapper, WrapperState
 
 __all__ = [
     "MCP",
+    "MCPStream",
     "PBRS",
     "PBRSState",
     "AutoReset",
@@ -54,6 +56,7 @@ __all__ = [
     "GroupState",
     "LogInfo",
     "MCPState",
+    "MCPStreamState",
     "MaskObservation",
     "NextStepAutoReset",
     "NextStepAutoResetState",

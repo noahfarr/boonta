@@ -32,3 +32,6 @@ class Vectorize(Wrapper):
 
     def observe(self, state: PyTree) -> PyTree:
         return jax.vmap(self._env.observe)(state)
+
+    def close(self, state: PyTree) -> None:
+        jax.vmap(self._env.close)(state)

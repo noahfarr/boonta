@@ -79,9 +79,6 @@ class SelfAttention(Block):
 
         head_dim = self.head_dim or self.features // self.num_heads
 
-        if carry is None:
-            carry = self.initialize_carry(None, x.shape)
-
         projection = partial(
             nn.DenseGeneral,
             dtype=self.dtype,
@@ -95,23 +92,32 @@ class SelfAttention(Block):
         new_key = projection(features=(num_groups, head_dim), name="key")(x)
         new_value = projection(features=(num_groups, head_dim), name="value")(x)
 
-        positions = carry.position_offset + jnp.arange(sequence_length, dtype=jnp.int32)
-        slots = jnp.mod(positions, context_length)
-        batch_index = jnp.arange(batch_size)[:, None]
         increments = jnp.cumsum(done.astype(jnp.int32), axis=1)
-        query_position = positions
-        query_segment = carry.segment_offset + increments
-
-        filled = (jnp.arange(context_length) < carry.position_offset) | (
-            carry.position_offset >= context_length
-        )
-        keys = jnp.concatenate([carry.key, new_key.astype(carry.key.dtype)], axis=1)
-        values = jnp.concatenate(
-            [carry.value, new_value.astype(carry.value.dtype)], axis=1
-        )
-        key_position = jnp.concatenate([carry.position, query_position], axis=1)
-        key_segment = jnp.concatenate([carry.segment, query_segment], axis=1)
-        valid = jnp.concatenate([filled, jnp.ones_like(query_position, bool)], axis=1)
+        if carry is None:
+            query_position = jnp.broadcast_to(
+                jnp.arange(sequence_length, dtype=jnp.int32), (batch_size, sequence_length)
+            )
+            query_segment = increments
+            keys, values = new_key, new_value
+            key_position, key_segment = query_position, query_segment
+            valid = jnp.ones_like(query_position, bool)
+        else:
+            query_position = carry.position_offset + jnp.arange(
+                sequence_length, dtype=jnp.int32
+            )
+            query_segment = carry.segment_offset + increments
+            filled = (jnp.arange(context_length) < carry.position_offset) | (
+                carry.position_offset >= context_length
+            )
+            keys = jnp.concatenate([carry.key, new_key.astype(carry.key.dtype)], axis=1)
+            values = jnp.concatenate(
+                [carry.value, new_value.astype(carry.value.dtype)], axis=1
+            )
+            key_position = jnp.concatenate([carry.position, query_position], axis=1)
+            key_segment = jnp.concatenate([carry.segment, query_segment], axis=1)
+            valid = jnp.concatenate(
+                [filled, jnp.ones_like(query_position, bool)], axis=1
+            )
         window = key_position[:, None, :] > query_position[:, :, None] - context_length
 
         attention_query, attention_key, bias = self.positional_embedding(
@@ -123,22 +129,13 @@ class SelfAttention(Block):
             mask = mask & self.attention_mask(
                 query_position, key_position, query_segment, key_segment, valid
             )
+        _, num_keys, *_ = keys.shape
         mask = jnp.broadcast_to(
-            mask,
-            (batch_size, self.num_heads, sequence_length, context_length + sequence_length),
+            mask, (batch_size, self.num_heads, sequence_length, num_keys)
         )
-
-        key = carry.key.at[batch_index, slots].set(new_key.astype(carry.key.dtype))
-        value = carry.value.at[batch_index, slots].set(
-            new_value.astype(carry.value.dtype)
-        )
-        position = carry.position.at[batch_index, slots].set(query_position)
-        segment = carry.segment.at[batch_index, slots].set(query_segment)
-        position_offset = carry.position_offset + sequence_length
-        segment_offset = carry.segment_offset + increments[:, -1:]
 
         implementation, attention_dtype = get_attention_implementation(
-            attention_query.shape[-1], sequence_length, context_length + sequence_length
+            attention_query.shape[-1], sequence_length, num_keys
         )
         attention = jax.nn.dot_product_attention(
             attention_query.astype(attention_dtype),
@@ -160,13 +157,20 @@ class SelfAttention(Block):
             name="output_projection",
         )(attention)
 
+        if carry is None:
+            return None, y
+
+        slots = jnp.mod(query_position, context_length)
+        batch_index = jnp.arange(batch_size)[:, None]
         carry = SelfAttentionCarry(
-            key=key,
-            value=value,
-            position=position,
-            segment=segment,
-            position_offset=position_offset,
-            segment_offset=segment_offset,
+            key=carry.key.at[batch_index, slots].set(new_key.astype(carry.key.dtype)),
+            value=carry.value.at[batch_index, slots].set(
+                new_value.astype(carry.value.dtype)
+            ),
+            position=carry.position.at[batch_index, slots].set(query_position),
+            segment=carry.segment.at[batch_index, slots].set(query_segment),
+            position_offset=carry.position_offset + sequence_length,
+            segment_offset=carry.segment_offset + increments[:, -1:],
         )
         return carry, y
 
