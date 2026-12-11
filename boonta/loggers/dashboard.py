@@ -2,8 +2,8 @@
 
 Its layout follows the terminal dashboard of PufferLib
 (https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
-speed and the system's use side by side, then every other logged group, all
-shown the same way,
+speed and the system's use, then every other logged group, all as equal
+columns of three,
 dimmed labels and units, and a single line when the terminal is too narrow.
 It is monochrome. When output is not a
 terminal, it prints one plain line per epoch instead.
@@ -246,7 +246,19 @@ class DashboardLogger:
                 entries.append((label, f"{value:.1f}{unit}"))
         return entries
 
-    def columns(self) -> Table:
+    def section(self, heading: str, entries: list[tuple[str, str]], unit: str = "") -> Table:
+        grid = Table.grid(padding=(0, 1), expand=True)
+        grid.add_column(ratio=1, justify="left", no_wrap=True, overflow="ellipsis")
+        grid.add_column(max_width=12, justify="right", no_wrap=True, overflow="ellipsis")
+        grid.add_row(RichText(heading, style="boonta.heading"), RichText(unit, style="boonta.unit"))
+        if len(entries) > self.max_rows:
+            hidden = len(entries) - self.max_rows + 1
+            entries = [*entries[: self.max_rows - 1], (f"+{hidden} more", "")]
+        for label, value in entries:
+            grid.add_row(RichText(label, style="boonta.label"), cell(value))
+        return grid
+
+    def sections(self) -> list[Table]:
         run = [(key, str(value)) for key, value in self.summary.items()]
         run += [(key.split("/", 1)[1], number(value)) for key, value in self.metrics.items() if key.startswith("summary/")]
         run.append(("Steps", abbreviate(self.step)))
@@ -255,47 +267,23 @@ class DashboardLogger:
         speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
         if COMPILE in self.metrics:
             speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
-        system = self.system()
+        sections = [self.section("Run", run), self.section("Speed", speed, "SPS"), self.section("System", self.system())]
+        sections += [
+            self.section(name, [(label, number(value)) for label, value in entries])
+            for name, entries in self.groups().items()
+        ]
+        return sections
 
-        grid = Table.grid(padding=(0, 1), expand=True)
-        for width, justify in ((11, "left"), (16, "right"), (11, "left"), (7, "right"), (9, "left"), (9, "right")):
-            grid.add_column(width=width, justify=justify)
-        heads = [("Run", ""), ("Speed", "SPS"), ("System", "")]
-        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="boonta.heading"), RichText(unit, style="boonta.unit"))))
-        for index in range(max(len(run), len(speed), len(system))):
-            row = []
-            for entries in (run, speed, system):
-                label, value = entries[index] if index < len(entries) else ("", "")
-                row += [RichText(label, style="boonta.label"), cell(value)]
-            grid.add_row(*row)
-        return grid
-
-    def group_table(self, name: str, entries: list[tuple[str, float]]) -> Table:
-        grid = Table.grid(padding=(0, 1), expand=True)
-        grid.add_column(ratio=1, justify="left")
-        grid.add_column(width=10, justify="right")
-        grid.add_row(RichText(name, style="boonta.heading"), "")
-        if len(entries) > self.max_rows:
-            hidden = len(entries) - self.max_rows + 1
-            entries = entries[: self.max_rows - 1]
-        else:
-            hidden = 0
-        for label, value in entries:
-            grid.add_row(RichText(label, style="boonta.label", overflow="ellipsis", no_wrap=True), cell(number(value)))
-        if hidden:
-            grid.add_row(RichText(f"+{hidden} more", style="boonta.unit"), "")
-        return grid
-
-    def group_tables(self) -> list:
-        groups = list(self.groups().items())
-        rows = []
-        for index in range(0, len(groups), 2):
+    def rows(self) -> list:
+        """Every section in rows of three equal columns."""
+        sections, rows = self.sections(), []
+        for index in range(0, len(sections), 3):
             row = Table.grid(padding=(0, 2), expand=True)
-            row.add_column(ratio=1)
-            row.add_column(ratio=1)
-            pair = [self.group_table(name, entries) for name, entries in groups[index : index + 2]]
-            row.add_row(*pair, *([""] * (2 - len(pair))))
-            rows += ["", row]
+            for _ in range(3):
+                row.add_column(ratio=1)
+            triple = sections[index : index + 3]
+            row.add_row(*triple, *([""] * (3 - len(triple))))
+            rows += [row, ""]
         return rows
 
     def generations_table(self) -> Table:
@@ -311,8 +299,8 @@ class DashboardLogger:
             line = RichText(self.line(), no_wrap=True)
             line.truncate(self.console.width, overflow="ellipsis")
             return line
-        parts = [RichText("boonta", style="boonta.name"), "", self.columns(), *self.group_tables()]
+        parts = [RichText("boonta", style="boonta.name"), "", *self.rows()]
         if self.generations:
-            parts += ["", self.generations_table()]
-        parts += ["", self.progress]
+            parts += [self.generations_table(), ""]
+        parts.append(self.progress)
         return Panel(Group(*parts), box=box.ROUNDED, width=WIDTH, padding=(0, 1), border_style="boonta.border")
