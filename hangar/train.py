@@ -19,7 +19,7 @@ def main(cfg):
 
     from boonta.loggers import MultiLogger
     from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
-    from hangar.brief import brief, debrief
+    from hangar.debrief import debrief
 
     start = time.monotonic()
     scores = []
@@ -64,9 +64,6 @@ def main(cfg):
         f"the checkpoint stopped at step {int(state.algorithm_state.step)}, which is not "
         f"an epoch boundary of this run ({num_updates * podracer.batch_size} steps per epoch)"
     )
-
-    if jax.process_index() == 0:
-        brief(cfg, state)
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)
 
@@ -125,14 +122,7 @@ def main(cfg):
     }
     if jax.process_index() == 0:
         hydra_cfg = HydraConfig.get()
-        debrief(
-            cfg,
-            hydra_cfg.runtime.output_dir,
-            list(hydra_cfg.overrides.task),
-            step,
-            result["score"],
-            result["cost"],
-        )
+        debrief(hydra_cfg.runtime.output_dir, list(hydra_cfg.overrides.task))
     return result
 
 
