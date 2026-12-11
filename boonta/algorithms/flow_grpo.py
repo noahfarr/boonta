@@ -61,10 +61,13 @@ class FlowGRPO:
         time = jnp.expand_dims(time, axes)
         dt = jnp.expand_dims(next_time, axes) - time
         _, sigma_max, *_ = self.times()
-        std = noise_level * jnp.sqrt(time / (1.0 - jnp.where(time == 1.0, sigma_max, time)))
-        mean = x * (1.0 + std**2 / (2.0 * time) * dt) + velocity * (
-            1.0 + std**2 * (1.0 - time) / (2.0 * time)
-        ) * dt
+        std = noise_level * jnp.sqrt(
+            time / (1.0 - jnp.where(time == 1.0, sigma_max, time))
+        )
+        mean = (
+            x * (1.0 + std**2 / (2.0 * time) * dt)
+            + velocity * (1.0 + std**2 * (1.0 - time) / (2.0 * time)) * dt
+        )
         return mean, std * jnp.sqrt(-dt)
 
     def log_prob(self, x: Array, mean: Array, scale: Array) -> Array:
@@ -103,7 +106,8 @@ class FlowGRPO:
         noise_key, *keys = jax.random.split(key, self.cfg.num_denoising_steps + 1)
         batch_size, *_ = timestep.action.shape
         times = jnp.broadcast_to(
-            jnp.expand_dims(self.times(), -1), (self.cfg.num_denoising_steps + 1, batch_size)
+            jnp.expand_dims(self.times(), -1),
+            (self.cfg.num_denoising_steps + 1, batch_size),
         )
         noise_level = self.cfg.noise_level * temperature
 
@@ -120,10 +124,15 @@ class FlowGRPO:
             denoise, x, (jnp.stack(keys), times[:-1], times[1:])
         )
         latents = jnp.concatenate([x[None], latents])
-        return state, carry, action.astype(timestep.action.dtype), {
-            "latents": jnp.swapaxes(latents, 0, 1),
-            "log_probs": jnp.swapaxes(log_probs, 0, 1),
-        }
+        return (
+            state,
+            carry,
+            action.astype(timestep.action.dtype),
+            {
+                "latents": jnp.swapaxes(latents, 0, 1),
+                "log_probs": jnp.swapaxes(log_probs, 0, 1),
+            },
+        )
 
     def update(
         self, state: FlowGRPOState, key: Key, transitions: Transition
@@ -140,7 +149,9 @@ class FlowGRPO:
                 return jnp.repeat(leaf, num_denoising_steps, axis=0)
 
             def flatten(leaf: Array) -> Array:
-                return leaf.reshape(minibatch_size * num_denoising_steps, *leaf.shape[2:])
+                return leaf.reshape(
+                    minibatch_size * num_denoising_steps, *leaf.shape[2:]
+                )
 
             latents = transitions.aux["latents"]
             obs = jax.tree.map(expand, transitions.first.obs)
@@ -157,7 +168,7 @@ class FlowGRPO:
             )
             log_prob = self.log_prob(next_x, mean, scale)
             ratio = jnp.exp(log_prob - old_log_prob)
-            total = jnp.maximum(mask.sum(), 1.0)
+            num_unmasked = jnp.maximum(mask.sum(), 1.0)
             actor_loss = (
                 -jnp.minimum(
                     ratio * advantage,
@@ -169,11 +180,16 @@ class FlowGRPO:
                     * advantage,
                 )
                 * mask
-            ).sum() / total
+            ).sum() / num_unmasked
 
             if self.cfg.kl_coefficient > 0.0:
                 reference_mean, _ = self.transition(
-                    state.reference_params, obs, x, time, next_time, self.cfg.noise_level
+                    state.reference_params,
+                    obs,
+                    x,
+                    time,
+                    next_time,
+                    self.cfg.noise_level,
                 )
                 squared_distance = (mean - jax.lax.stop_gradient(reference_mean)) ** 2
                 reference_kl = (
@@ -181,15 +197,15 @@ class FlowGRPO:
                         axis=tuple(range(1, squared_distance.ndim))
                     )
                     * mask
-                ).sum() / total
+                ).sum() / num_unmasked
             else:
                 reference_kl = jnp.zeros(())
 
-            approximate_kl = ((old_log_prob - log_prob) * mask).sum() / total
+            approximate_kl = ((old_log_prob - log_prob) * mask).sum() / num_unmasked
             clip_fraction = (
                 (jnp.abs(ratio - 1.0) > self.cfg.clip_coefficient).astype(jnp.float32)
                 * mask
-            ).sum() / total
+            ).sum() / num_unmasked
             loss = actor_loss + self.cfg.kl_coefficient * reference_kl
 
             def apply(params: PyTree) -> Array:
@@ -225,7 +241,9 @@ class FlowGRPO:
             lambda x: x.reshape(-1, self.cfg.num_minibatches, *x.shape[1:]), transitions
         )
 
-        def minibatch_fn(state: FlowGRPOState, indices: Array) -> tuple[FlowGRPOState, None]:
+        def minibatch_fn(
+            state: FlowGRPOState, indices: Array
+        ) -> tuple[FlowGRPOState, None]:
             minibatch = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
                 transitions,
