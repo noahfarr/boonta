@@ -1,7 +1,8 @@
 """A live terminal dashboard for a training run.
 
 Its layout follows the terminal dashboard of PufferLib
-(https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
+(https://github.com/PufferAI/PufferLib): one box, as wide as the terminal up to
+120 columns, with the run, its
 speed and the system's use, then every other logged group, all as equal
 columns of three,
 dimmed labels and units, and a single line when the terminal is too narrow.
@@ -30,7 +31,7 @@ from rich.theme import Theme
 from boonta.artisans import Metrics, Text
 from boonta.utils import PyTree
 
-WIDTH = 80
+MIN_WIDTH, MAX_WIDTH = 80, 120
 SPEEDS = (
     ("Training", "monitor/SPS"),
     ("Environment", "environment/SPS"),
@@ -249,7 +250,7 @@ class DashboardLogger:
     def section(self, heading: str, entries: list[tuple[str, str]], unit: str = "") -> Table:
         grid = Table.grid(padding=(0, 1), expand=True)
         grid.add_column(ratio=1, justify="left", no_wrap=True, overflow="ellipsis")
-        grid.add_column(max_width=12, justify="right", no_wrap=True, overflow="ellipsis")
+        grid.add_column(max_width=18, justify="right", no_wrap=True, overflow="ellipsis")
         grid.add_row(RichText(heading, style="boonta.heading"), RichText(unit, style="boonta.unit"))
         if len(entries) > self.max_rows:
             hidden = len(entries) - self.max_rows + 1
@@ -295,7 +296,7 @@ class DashboardLogger:
         return grid
 
     def __rich__(self):
-        if self.console.width < WIDTH:
+        if self.console.width < MIN_WIDTH:
             line = RichText(self.line(), no_wrap=True)
             line.truncate(self.console.width, overflow="ellipsis")
             return line
@@ -303,4 +304,5 @@ class DashboardLogger:
         if self.generations:
             parts += [self.generations_table(), ""]
         parts.append(self.progress)
-        return Panel(Group(*parts), box=box.ROUNDED, width=WIDTH, padding=(0, 1), border_style="boonta.border")
+        width = min(self.console.width, MAX_WIDTH)
+        return Panel(Group(*parts), box=box.ROUNDED, width=width, padding=(0, 1), border_style="boonta.border")
