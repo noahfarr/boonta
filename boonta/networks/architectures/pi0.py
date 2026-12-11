@@ -132,7 +132,7 @@ class PI0Layer(nn.Module):
         rms_norm = partial(nn.RMSNorm, dtype=self.dtype, param_dtype=self.param_dtype)
 
         skip = xs
-        normed = tuple(
+        attention_inputs = tuple(
             rms_norm(name=f"attention_norm_{i}")(x) for i, x in enumerate(xs)
         )
 
@@ -145,7 +145,7 @@ class PI0Layer(nn.Module):
             dtype=self.dtype,
             param_dtype=self.param_dtype,
             name="attention",
-        )(normed, mask, positions)
+        )(attention_inputs, mask, positions)
 
         xs = tuple(x + y for x, y in zip(skip, ys, strict=True))
 
