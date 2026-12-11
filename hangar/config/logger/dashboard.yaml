@@ -3,7 +3,7 @@ _target_: boonta.loggers.DashboardLogger
 refresh_per_second: 4
 num_epochs: ${num_epochs}
 summary:
+  Podracer: ${hydra:runtime.choices.podracer}
   Algorithm: ${hydra:runtime.choices.algorithm}
   Environment: ${environment.env_id}
-  Podracer: ${hydra:runtime.choices.podracer}
   Seed: ${seed}
