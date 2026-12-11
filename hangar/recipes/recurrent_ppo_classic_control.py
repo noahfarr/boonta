@@ -11,7 +11,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
                              Gaussian, Network)
 
-from . import schedules
+from . import recipe
 
 WIDTH = 64
 
@@ -40,11 +40,19 @@ def trunk(output: nn.Module, scale: float) -> nn.Sequential:
     )
 
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    stack,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     space = env.action_space()
 
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     if jnp.issubdtype(space.dtype, jnp.integer):
         actor = Categorical(
@@ -60,26 +68,93 @@ def make(cfg):
                 [nn.Dense(WIDTH, kernel_init=orthogonal(np.sqrt(2))), nn.relu]
             )
         ),
-        torso=instantiate(cfg.stack),
+        torso=instantiate(stack),
         head=ActorCritic(
             actor=actor,
             critic=trunk(nn.Dense(1, kernel_init=orthogonal(1.0)), 2.0),
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-    )
-
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    ["dune_sea/t_maze", "jaxued/acrobot", "jaxued/cartpole", "jaxued/pendulum"],
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
+        "jaxued": {
+            "num_steps": 57_344_000,
+            "environment": {
+                "num_envs": 32,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 512,
+                },
+            },
+            "cell": {
+                "_target_": "flax.linen.GRUCell",
+                "features": 256,
+            },
+            "algorithm": {
+                "num_minibatches": 4,
+                "update_epochs": 5,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.001,
+                "value_coefficient": 0.5,
+                "gamma": 0.995,
+                "gae_lambda": 0.98,
+                "normalize_advantage": True,
+            },
+            "recipe": {
+                "learning_rate": 0.00025,
+                "max_grad_norm": 0.5,
+            },
+        },
+    },
+    curricula={
+        "plr": {
+            "jaxued": {
+                "curriculum": {
+                    "replay_probability": 0.8,
+                    "temperature": 0.3,
+                    "generate_level": {
+                        "_target_": "boonta.environments.jaxued.control_generator",
+                        "env_id": "${environment.env_id}",
+                    },
+                    "score": {
+                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
+                        "_partial_": True,
+                    },
+                },
+            },
+        },
+    },
+)

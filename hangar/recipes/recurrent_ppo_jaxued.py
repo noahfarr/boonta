@@ -11,7 +11,7 @@ from boonta.algorithms.recurrent_ppo import RecurrentPPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
-from . import schedules
+from . import recipe
 
 
 class MazeEncoder(nn.Module):
@@ -24,14 +24,22 @@ class MazeEncoder(nn.Module):
         return jnp.concatenate([image, direction], axis=-1)
 
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    stack,
+    learning_rate: float = 1e-4,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=FeatureExtractor(observation_extractor=MazeEncoder()),
-        torso=instantiate(cfg.stack),
+        torso=instantiate(stack),
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
@@ -52,19 +60,84 @@ def make(cfg):
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=cfg.environment.num_envs * cfg.podracer.config.num_steps
-    )
-
-    algorithm = RecurrentPPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentPPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_ppo",
+    "jaxued/maze",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+    },
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 64,
+            },
+        },
+        "jaxued/maze": {
+            "num_steps": 245_760_000,
+            "environment": {
+                "num_envs": 32,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 256,
+                },
+            },
+            "cell": {
+                "_target_": "flax.linen.OptimizedLSTMCell",
+                "features": 256,
+            },
+            "algorithm": {
+                "num_minibatches": 1,
+                "update_epochs": 5,
+                "clip_coefficient": 0.2,
+                "clip_value_loss": True,
+                "entropy_coefficient": 0.001,
+                "value_coefficient": 0.5,
+                "gamma": 0.995,
+                "gae_lambda": 0.98,
+                "normalize_advantage": True,
+            },
+        },
+    },
+    curricula={
+        "plr": {
+            "jaxued/maze": {
+                "curriculum": {
+                    "replay_probability": 0.8,
+                    "temperature": 0.3,
+                    "generate_level": {
+                        "_target_": "boonta.environments.jaxued.maze_generator",
+                        "height": "${environment.kwargs.height}",
+                        "width": "${environment.kwargs.width}",
+                        "n_walls": "${environment.kwargs.n_walls}",
+                    },
+                    "score": {
+                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
+                        "_partial_": True,
+                    },
+                },
+            },
+        },
+    },
+)

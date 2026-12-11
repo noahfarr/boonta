@@ -7,7 +7,7 @@ import numpy as np
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import resolvers  # noqa: F401
+from hangar import recipes
 
 
 @hydra.main(
@@ -18,7 +18,6 @@ from hangar import resolvers  # noqa: F401
 def main(cfg):
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint, resolve_checkpoint
-    from hangar import recipes
 
     podracer = recipes.make(cfg)
     environment = podracer.environment

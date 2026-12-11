@@ -1331,7 +1331,7 @@ wheels = [
 [[package]]
 name = "bluffjax"
 version = "1.0.0"
-source = { git = "https://github.com/AryamanReddi99/bluffjax#10533d154242ae7ecb2991f4b4af657bc8c83aac" }
+source = { git = "https://github.com/AryamanReddi99/bluffjax#9f0cf6426ecc7797af596f85bbac37d3a5a8472e" }
 dependencies = [
     { name = "flax", marker = "python_full_version >= '3.12' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
     { name = "jax", marker = "(python_full_version >= '3.12' and sys_platform == 'darwin') or (python_full_version >= '3.12' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'darwin' and sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (sys_platform == 'darwin' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform == 'darwin' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform == 'darwin' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform == 'darwin' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform == 'darwin' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
@@ -1388,6 +1388,7 @@ gymnax = [
 ]
 hangar = [
     { name = "hydra-core" },
+    { name = "hydra-zen" },
     { name = "nvidia-ml-py" },
     { name = "omegaconf" },
     { name = "pillow", version = "11.3.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra != 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
@@ -1506,6 +1507,7 @@ requires-dist = [
     { name = "huggingface-hub", marker = "extra == 'huggingface'", specifier = ">=1.24.0" },
     { name = "hydra-core", marker = "extra == 'hangar'", specifier = ">=1.3.4" },
     { name = "hydra-slurmpilot-launcher", marker = "python_full_version >= '3.12' and extra == 'slurm'", git = "ssh://git@github.com/noahfarr/hydra-slurmpilot-launcher.git" },
+    { name = "hydra-zen", marker = "extra == 'hangar'", specifier = ">=0.17.2" },
     { name = "isaaclab", extras = ["isaacsim"], marker = "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'isaaclab'", specifier = "==2.3.2.post1" },
     { name = "isaaclab-arena", marker = "python_full_version == '3.12.*' and extra == 'isaaclab-arena'", git = "https://github.com/isaac-sim/IsaacLab-Arena" },
     { name = "jax", extras = ["cpu"], marker = "sys_platform == 'darwin'", specifier = ">=0.10.2" },
@@ -1518,7 +1520,7 @@ requires-dist = [
     { name = "jumanji", marker = "extra == 'jumanji'" },
     { name = "kinetix-env", marker = "extra == 'kinetix'" },
     { name = "libero", marker = "extra == 'libero'", git = "https://github.com/Lifelong-Robot-Learning/LIBERO" },
-    { name = "lox", git = "https://github.com/huterguier/lox" },
+    { name = "lox", git = "https://github.com/huterguier/lox?rev=054160aaa156fcb833c6e49fbf520f609b4e5a7a" },
     { name = "mapox", marker = "extra == 'mapox'", git = "https://github.com/gabe00122/mapox" },
     { name = "minari", extras = ["hdf5"], marker = "extra == 'minari'", specifier = ">=0.5.3" },
     { name = "minatar", marker = "extra == 'minatar'", specifier = ">=1.0.15" },
@@ -5910,6 +5912,21 @@ wheels = [
 ]
 
 [[package]]
+name = "hydra-zen"
+version = "0.17.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hydra-core" },
+    { name = "omegaconf" },
+    { name = "typing-extensions", version = "4.12.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-6-boonta-isaaclab') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version >= '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (sys_platform != 'linux' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra != 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (python_full_version < '3.12' and extra != 'extra-6-boonta-isaaclab') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (python_full_version < '3.12' and extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or sys_platform != 'linux'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/26/1842b1e6aa7933cf8cbe18886ef797901da3edd89bf68fddbc2d432fadcf/hydra_zen-0.17.2.tar.gz", hash = "sha256:dbf93af235c999e7c9b9059120935ec74dd6587afabf883bb89d168530f65266", size = 1677869, upload-time = "2026-10-21T17:59:36.335Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/c3/6a9c678bd2bbaab8a25f339e6cdbdeeb1179ab61dc79e3dddf22eb1088c5/hydra_zen-0.17.2-py3-none-any.whl", hash = "sha256:cea75bfd436ab88c16ee980dae7fcac73b1ffa5311a0c1f190a56e86b27781be", size = 114903, upload-time = "2026-10-21T17:59:34.418Z" },
+]
+
+[[package]]
 name = "idna"
 version = "3.10"
 source = { registry = "https://pypi.org/simple" }
@@ -8111,7 +8128,7 @@ wheels = [
 [[package]]
 name = "lox"
 version = "0.3.2"
-source = { git = "https://github.com/huterguier/lox#cb7dc207bf981e7ebe189e6b3cb433135b77ef45" }
+source = { git = "https://github.com/huterguier/lox?rev=054160aaa156fcb833c6e49fbf520f609b4e5a7a#054160aaa156fcb833c6e49fbf520f609b4e5a7a" }
 dependencies = [
     { name = "jax", marker = "sys_platform == 'darwin' or sys_platform == 'linux' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },
     { name = "jax", marker = "sys_platform == 'darwin' or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm')" },

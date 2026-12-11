@@ -13,7 +13,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics, Wrapper
 from boonta.networks import Block, Categorical, Network, ViTLayer
 from boonta.utils.typing import Dtype
 
-from . import schedules
+from . import recipe
 
 MASKED = -1e9
 
@@ -177,15 +177,15 @@ class Dressed(Wrapper):
         return self._env.action_mask(state)
 
 
-def statics(cfg):
+def statics(dataset):
     from kinetix.environment import StaticEnvParams
 
     return StaticEnvParams(
-        num_polygons=cfg.dataset.kwargs.num_polygons,
-        num_circles=cfg.dataset.kwargs.num_circles,
-        num_joints=cfg.dataset.kwargs.num_joints,
-        num_thrusters=cfg.dataset.kwargs.num_thrusters,
-        frame_skip=cfg.dataset.kwargs.frame_skip,
+        num_polygons=dataset.kwargs.num_polygons,
+        num_circles=dataset.kwargs.num_circles,
+        num_joints=dataset.kwargs.num_joints,
+        num_thrusters=dataset.kwargs.num_thrusters,
+        frame_skip=dataset.kwargs.frame_skip,
     )
 
 
@@ -193,19 +193,34 @@ def cardinality(static) -> tuple:
     return tuple([3] * static.num_motor_bindings + [2] * static.num_thruster_bindings)
 
 
-def make(cfg):
-    static = statics(cfg)
-    dtype = (cfg.get("network") or {}).get("dtype")
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    stack,
+    dtype,
+    learning_rate: float = 0.0003,
+    max_grad_norm: float = 0.5,
+    prior: bool = False,
+    actor_depth: int = 5,
+    actor_width: int = 128,
+    features: int = 128,
+    num_heads: int = 8,
+    num_layers: int = 2,
+):
+    static = statics(dataset)
 
-    dataset = datasets.make(**cfg.dataset)
+    offline_dataset = datasets.make(**dataset)
 
-    spec = OmegaConf.to_container(cfg.environment, resolve=True)
+    spec = OmegaConf.to_container(environment, resolve=True)
     spec.setdefault("kwargs", {})["static_env_params"] = static
     if spec.pop("holdout_levels", False):
         source = spec.pop("levels_from", None)
-        bank = dataset.levels()
+        bank = offline_dataset.levels()
         if source:
-            elsewhere = OmegaConf.to_container(cfg.dataset, resolve=True)
+            elsewhere = OmegaConf.to_container(dataset, resolve=True)
             elsewhere["dataset_id"] = source
             bank = datasets.make(**elsewhere).levels()
         assert bank is not None, (
@@ -215,49 +230,88 @@ def make(cfg):
         spec["env_id"] = None
         spec["kwargs"]["levels"] = bank
     env = environments.make(**spec)
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=Entities(
-            features=cfg.network.features,
-            num_layers=cfg.network.num_layers,
-            num_heads=cfg.network.num_heads,
+            features=features,
+            num_layers=num_layers,
+            num_heads=num_heads,
             values=cardinality(static),
-            prior=cfg.network.get("prior", False),
+            prior=prior,
             dtype=dtype,
         ),
-        torso=Threaded(instantiate(cfg.stack)),
+        torso=Threaded(instantiate(stack)),
         head=Categorical(
             Motors(
                 values=cardinality(static),
-                depth=cfg.network.actor_depth,
-                width=cfg.network.actor_width,
+                depth=actor_depth,
+                width=actor_width,
                 dtype=dtype,
             )
         ),
     )
 
-    learning_rate = schedules.learning_rate(
-        cfg, batch_size=dataset.batch_size * dataset.length
-    )
-
-    algorithm = RecurrentBC(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentBC(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env)
     env = Scored(env)
     env = Dressed(env, static)
     return {
-        "algorithm": algorithm,
+        "algorithm": agent,
         "environment": env,
-        "dataset": dataset,
+        "dataset": offline_dataset,
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "recurrent_bc",
+    "kinetix",
+    podracer="quadinaros",
+    groups={
+        "cell": "gru",
+        "stack": "default",
+        "dataset": "kinetix/offline_m",
+    },
+    hyperparameters={
+        "kinetix": {
+            "environment": {
+                "num_envs": 32,
+            },
+            "algorithm": {
+                "batch_size": "${dataset.kwargs.batch_size}",
+            },
+            "podracer": {
+                "config": {
+                    "batch_shape": ["${dataset.kwargs.batch_size}", 256],
+                },
+            },
+        },
+        "kinetix/holdout_levels": {
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+        "kinetix/holdout_m": {
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+        "kinetix/holdout_s": {
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+    },
+)

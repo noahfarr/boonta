@@ -9,16 +9,29 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
+from . import recipe
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    num_steps,
+    learning_rate: float = 0.0005,
+    max_grad_norm: float = 10.0,
+    exploration_start: float = 1.0,
+    exploration_end: float = 0.01,
+    exploration_fraction: float = 0.2,
+):
+    env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = optax.linear_schedule(
-        cfg.exploration.start,
-        cfg.exploration.end,
-        int(cfg.num_steps * cfg.exploration.fraction),
+        exploration_start,
+        exploration_end,
+        int(num_steps * exploration_fraction),
     )
 
     network = Network(
@@ -39,16 +52,44 @@ def make(cfg):
         head=EpsilonGreedy(nn.Dense(num_actions)),
     )
 
-    algorithm = PQN(
-        cfg=instantiate(cfg.algorithm),
+    agent = PQN(
+        cfg=instantiate(algorithm),
         network=network,
         exploration_schedule=epsilon_schedule,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "pqn",
+    "gymnax/minatar",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 128,
+            },
+        },
+        "gymnax/minatar": {
+            "num_steps": 80_000_000,
+            "algorithm": {
+                "num_minibatches": 16,
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+    },
+)

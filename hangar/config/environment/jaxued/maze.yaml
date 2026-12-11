@@ -1,5 +1,8 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
 namespace: jaxued
-suite: maze
 env_id: Maze
 kwargs:
   height: 13

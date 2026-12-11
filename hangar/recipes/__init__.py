@@ -1,117 +1,91 @@
-from hydra.core.hydra_config import HydraConfig
+import importlib
+import inspect
+import pkgutil
+from pathlib import Path
+
 from hydra.utils import instantiate
+from hydra_zen import builds, store
+from omegaconf import OmegaConf
 
 from .. import resolvers  # noqa: F401 -- registers OmegaConf resolvers on import
-from . import (
-    bc_mujoco,
-    dqn_minatar,
-    eggroll_gymnax,
-    grpo_minatar,
-    ippo_bluffjax,
-    ippo_connectx,
-    ippo_mapox,
-    ippo_smax,
-    iql_mujoco,
-    mappo_smax,
-    mmd_connectx,
-    ppo_atari,
-    ppo_cartpole,
-    ppo_craftax,
-    ppo_deep_sea,
-    ppo_chain_of_forks,
-    ppo_gymnasium,
-    ppo_isaac_lab,
-    ppo_jaxtari,
-    ppo_kinetix,
-    ppo_minatar,
-    ppo_sokoban,
-    ppo_mujoco,
-    ppo_xland_minigrid,
-    pqn_minatar,
-    recurrent_bc_fineweb,
-    recurrent_bc_kinetix,
-    recurrent_ppo_kinetix,
-    recurrent_dqn_minatar,
-    recurrent_grpo_guess_number,
-    recurrent_grpo_wordle,
-    recurrent_ppo_classic_control,
-    recurrent_ppo_jaxued,
-    recurrent_ppo_ale,
-    recurrent_ppo_minatar,
-    recurrent_ppo_sokoban,
-    recurrent_ppo_pokemon_red,
-    recurrent_ppo_super_mario_bros,
-    recurrent_ppo_wordle,
-    recurrent_pqn_minatar,
-    recurrent_sac_mujoco,
-    reppo_mujoco,
-    sac_mujoco,
-)
 
-register = {
-    ("bc", "brax", "mujoco"): bc_mujoco.make,
-    ("bc", "gymnasium", "mujoco"): bc_mujoco.make,
-    ("dqn", "gymnax", "minatar"): dqn_minatar.make,
-    ("dqn", "gymnasium", "minatar"): dqn_minatar.make,
-    ("eggroll", "brax", "mujoco"): eggroll_gymnax.make,
-    ("eggroll", "gymnax", "classic_control"): eggroll_gymnax.make,
-    ("eggroll", "gymnax", "minatar"): eggroll_gymnax.make,
-    ("grpo", "gymnax", "minatar"): grpo_minatar.make,
-    ("ippo", "bluffjax", "bluffjax"): ippo_bluffjax.make,
-    ("ippo", "dune_sea", "connectx"): ippo_connectx.make,
-    ("ippo", "jaxmarl", "smax"): ippo_smax.make,
-    ("ippo", "mapox", "mapox"): ippo_mapox.make,
-    ("iql", "brax", "mujoco"): iql_mujoco.make,
-    ("iql", "gymnasium", "mujoco"): iql_mujoco.make,
-    ("mappo", "jaxmarl", "smax"): mappo_smax.make,
-    ("mmd", "dune_sea", "connectx"): mmd_connectx.make,
-    ("ppo", "brax", "mujoco"): ppo_mujoco.make,
-    ("ppo", "craftax", "craftax"): ppo_craftax.make,
-    ("ppo", "craftax", "craftax_classic"): ppo_craftax.make,
-    ("ppo", "dune_sea", "chain_of_forks"): ppo_chain_of_forks.make,
-    ("ppo", "gymnasium", "atari"): ppo_atari.make,
-    ("ppo", "gymnasium", "gymnasium"): ppo_gymnasium.make,
-    ("ppo", "gymnax", "bsuite"): ppo_deep_sea.make,
-    ("ppo", "gymnax", "classic_control"): ppo_cartpole.make,
-    ("ppo", "gymnax", "minatar"): ppo_minatar.make,
-    ("ppo", "jaxtari", "jaxtari"): ppo_jaxtari.make,
-    ("ppo", "jumanji", "sokoban"): ppo_sokoban.make,
-    ("ppo", "isaaclab", "classic"): ppo_isaac_lab.make,
-    ("ppo", "isaaclab", "isaaclab"): ppo_isaac_lab.make,
-    ("ppo", "isaaclab", "locomotion"): ppo_isaac_lab.make,
-    ("ppo", "isaaclab", "manipulation"): ppo_isaac_lab.make,
-    ("ppo", "isaaclab", "multirotor"): ppo_isaac_lab.make,
-    ("ppo", "isaaclab_arena", "isaaclab_arena"): ppo_isaac_lab.make,
-    ("ppo", "kinetix", "kinetix"): ppo_kinetix.make,
-    ("ppo", "mujoco_playground", "dm_control_suite"): ppo_mujoco.make,
-    ("ppo", "xland_minigrid", "minigrid"): ppo_xland_minigrid.make,
-    ("ppo", "xland_minigrid", "xland"): ppo_xland_minigrid.make,
-    ("pqn", "gymnax", "minatar"): pqn_minatar.make,
-    ("recurrent_bc", "fineweb", "fineweb"): recurrent_bc_fineweb.make,
-    ("recurrent_bc", "kinetix", "kinetix"): recurrent_bc_kinetix.make,
-    ("recurrent_dqn", "gymnax", "minatar"): recurrent_dqn_minatar.make,
-    ("recurrent_grpo", "dune_sea", "guess_number"): recurrent_grpo_guess_number.make,
-    ("recurrent_grpo", "dune_sea", "wordle"): recurrent_grpo_wordle.make,
-    ("recurrent_ppo", "ale", "ale"): recurrent_ppo_ale.make,
-    ("recurrent_ppo", "gymnax", "minatar"): recurrent_ppo_minatar.make,
-    ("recurrent_ppo", "jumanji", "sokoban"): recurrent_ppo_sokoban.make,
-    ("recurrent_ppo", "dune_sea", "t_maze"): recurrent_ppo_classic_control.make,
-    ("recurrent_ppo", "jaxued", "maze"): recurrent_ppo_jaxued.make,
-    ("recurrent_ppo", "jaxued", "classic_control"): recurrent_ppo_classic_control.make,
-    ("recurrent_ppo", "peanut_gb", "pokemon_red"): recurrent_ppo_pokemon_red.make,
-    ("recurrent_ppo", "pynes", "super_mario_bros"): recurrent_ppo_super_mario_bros.make,
-    ("recurrent_ppo", "dune_sea", "wordle"): recurrent_ppo_wordle.make,
-    ("recurrent_ppo", "kinetix", "kinetix"): recurrent_ppo_kinetix.make,
-    ("recurrent_pqn", "gymnax", "minatar"): recurrent_pqn_minatar.make,
-    ("recurrent_sac", "brax", "mujoco"): recurrent_sac_mujoco.make,
-    ("reppo", "brax", "mujoco"): reppo_mujoco.make,
-    ("sac", "brax", "mujoco"): sac_mujoco.make,
-}
+ENVIRONMENTS = Path(__file__).parents[1] / "config" / "environment"
+
+
+def recipe(
+    make,
+    algorithm: str,
+    environment: str | list[str],
+    *,
+    podracer: str = "anakin",
+    hyperparameters: dict | None = None,
+    curricula: dict | None = None,
+    groups: dict | None = None,
+    search_space: str | None = None,
+):
+    def environments(prefix):
+        found = [prefix] if (ENVIRONMENTS / f"{prefix}.yaml").exists() else []
+        folder = ENVIRONMENTS / prefix
+        if folder.is_dir():
+            found += sorted(
+                str(path.relative_to(ENVIRONMENTS).with_suffix(""))
+                for path in folder.rglob("*.yaml")
+            )
+        assert found, f"there is no environment config at {prefix}"
+        return found
+
+    def covering(entries, path):
+        return [
+            entries[key]
+            for key in sorted(entries, key=len)
+            if key == "" or f"{path}/".startswith(f"{key}/")
+        ]
+
+    prefixes = [environment] if isinstance(environment, str) else environment
+    inputs = {
+        name: f"${{{name}}}"
+        for name, parameter in inspect.signature(make).parameters.items()
+        if parameter.default is inspect.Parameter.empty
+    }
+    curricula = {"default": {}, **(curricula or {})}
+    defaults = [{"/podracer": podracer}]
+    defaults += [{f"/{group}": option} for group, option in (groups or {}).items()]
+    if search_space is not None:
+        defaults.append({"/search_space": search_space})
+
+    for prefix in prefixes:
+        for path in environments(prefix):
+            for curriculum, extra in curricula.items():
+                if curriculum != "default" and not covering(extra, path):
+                    continue
+                values = OmegaConf.to_container(
+                    OmegaConf.merge({}, *covering(hyperparameters or {}, path), *covering(extra, path))
+                )
+                knobs = values.pop("recipe", {})
+                node = {
+                    "defaults": [*defaults, "_self_"],
+                    "recipe": builds(
+                        make,
+                        populate_full_signature=True,
+                        hydra_recursive=False,
+                        **inputs,
+                        **knobs,
+                    ),
+                    **values,
+                }
+                store(
+                    node,
+                    group=f"recipe/{algorithm}/{path}",
+                    name=curriculum,
+                    package="_global_",
+                )
 
 
 def make(cfg):
-    namespace = cfg.environment.namespace
-    suite = cfg.environment.get("suite", namespace)
-    name = HydraConfig.get().runtime.choices["algorithm"]
-    components = register[(name, namespace, suite)](cfg)
-    return instantiate(cfg.podracer)(**components)
+    return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
+
+
+for module in pkgutil.iter_modules(__path__):
+    importlib.import_module(f"{__name__}.{module.name}")
+
+store.add_to_hydra_store(overwrite_ok=True)

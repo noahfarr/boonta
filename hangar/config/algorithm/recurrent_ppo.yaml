@@ -1,10 +1,5 @@
 # @package _global_
 
-defaults:
-  - /torso: default
-  - /cell: gru
-  - /stack: default
-
 algorithm:
   _target_: boonta.algorithms.recurrent_ppo.RecurrentPPOConfig
   num_minibatches: 8
@@ -16,14 +11,3 @@ algorithm:
   gamma: 0.99
   gae_lambda: 0.95
   normalize_advantage: False
-
-podracer:
-  config:
-    num_steps: 128
-
-environment:
-  num_envs: 64
-
-optimizer:
-  lr: 2.5e-4
-  max_grad_norm: 0.5

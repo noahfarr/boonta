@@ -1,7 +1,5 @@
 namespace: ale
-suite: ale
 env_id: montezuma_revenge
-num_envs: 128
 kwargs:
   num_envs: ${environment.num_envs}
   frame_skip: 4

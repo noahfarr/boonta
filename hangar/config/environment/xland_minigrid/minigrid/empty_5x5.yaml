@@ -1,3 +1,6 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
 namespace: xland_minigrid
-suite: minigrid
 env_id: MiniGrid-Empty-5x5

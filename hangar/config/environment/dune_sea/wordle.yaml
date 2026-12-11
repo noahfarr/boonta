@@ -1,6 +1,7 @@
 defaults:
+  - /environment/auto_reset@auto_reset: same_step
   - /artisan/transcript
+  - _self_
 
 namespace: dune_sea
-suite: wordle
 env_id: wordle

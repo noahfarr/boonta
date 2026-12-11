@@ -118,26 +118,21 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
 
 2. Export the class in [`__init__.py`](__init__.py).
 
-3. Add `hangar/config/algorithm/<name>.yaml`. It is a `# @package _global_` file. `algorithm._target_` names the config dataclass, and the file also sets the batch keys the podracer reads (`podracer.config.num_steps`, `environment.num_envs`) and `optimizer`. An offline algorithm picks its dataset and podracer here, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
+3. Add `hangar/config/algorithm/<name>.yaml`. It holds the algorithm's config dataclass under `algorithm`, and the config groups every recipe of the algorithm uses, such as a replay `buffer` or a `dataset`, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
 
    ```yaml
    # @package _global_
 
    defaults:
      - /dataset: minari/mujoco/expert
-     - override /podracer: quadinaros
 
    algorithm:
      _target_: boonta.algorithms.bc.BCConfig
      batch_size: 256
      entropy_coefficient: 0.0
-
-   environment:
-     num_envs: 32
-
-   optimizer:
-     lr: 3e-4
    ```
+
+   The batch the podracer collects (`environment.num_envs`, `podracer.config.rollout_length`), the podracer itself, the optimizer and its learning rate belong to the recipe, not to this file.
 
 4. Write a recipe that builds the network and the environment and registers the pair. See [recipes](../../hangar/recipes/README.md).
 
@@ -185,6 +180,6 @@ picks `Categorical` for discrete actions and `SquashedGaussian` for continuous
 ones, whose actions it rescales from [-1, 1] to the environment's bounds.
 `algorithm.population_size` must be even and divide `environment.num_envs`.
 Each candidate gets `num_envs / population_size` rollouts, and fitness
-averages their first episode returns up to `podracer.config.num_steps`. For
+averages their first episode returns up to `podracer.config.rollout_length`. For
 Brax, set that horizon to 1000 to score full-length episodes under the default
 environment limit.

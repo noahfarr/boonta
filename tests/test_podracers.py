@@ -20,14 +20,14 @@ NUM_ENVS, NUM_STEPS, ACTORS = 8, 3, 2
 
 
 def on_anakin(algorithm=None, environment=None, **hooks):
-    config = anakin.AnakinConfig(num_steps=NUM_STEPS, mesh=mesh(2))
+    config = anakin.AnakinConfig(rollout_length=NUM_STEPS, mesh=mesh(2))
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     return anakin.make(config, algorithm or Probe(), environment, **hooks)
 
 
 def on_sebulba(algorithm=None, environment=None, **hooks):
     config = sebulba.SebulbaConfig(
-        num_steps=NUM_STEPS,
+        rollout_length=NUM_STEPS,
         learner=mesh(ACTORS),
         actor=mesh(ACTORS, start=ACTORS),
     )
@@ -237,9 +237,15 @@ def test_environments_and_carries_shard_and_parameters_replicate(
         state, _ = podracer.train(state, jax.random.key(1), 2)
 
 
+class Twin(Probe):
+    def init(self, key, timestep):
+        state, carry = super().init(key, timestep)
+        return state.replace(step=state.version), carry
+
+
 @pytest.mark.parametrize("build", [on_anakin, on_quadinaros])
 def test_init_never_hands_train_one_buffer_twice(build):
-    podracer = build()
+    podracer = build(Twin())
     state = podracer.init(jax.random.key(0))
     pointers = [
         shard.data.unsafe_buffer_pointer()

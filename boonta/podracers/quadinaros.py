@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from functools import partial
 
 import jax
+import jax.numpy as jnp
 import lox
 from boonta.algorithms import Algorithm
 from boonta.datasets import Dataset, DatasetState
@@ -171,7 +172,18 @@ def make(
         lambda axis: NamedSharding(config.mesh, P(axis)) if axis else replicated, axes
     )
 
-    podracer.init = lambda key: jax.device_put(init(key), shardings, may_alias=False)
+    def initialize(key: Key) -> QuadinarosState:
+        seen = set()
+
+        def own(leaf):
+            if id(leaf) in seen:
+                return jnp.copy(leaf)
+            seen.add(id(leaf))
+            return leaf
+
+        return jax.device_put(jax.tree.map(own, init(key)), shardings)
+
+    podracer.init = initialize
     podracer.fit = jax.jit(
         fit,
         static_argnums=(2,),

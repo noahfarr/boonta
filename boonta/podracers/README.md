@@ -26,7 +26,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 
 `batch_size` is the number of steps one update trains on.
 
-- `anakin`: `num_envs × num_steps × num_agents`.
+- `anakin`: `num_envs × rollout_length × num_agents`.
 - `sebulba`: the same, times the number of actor devices.
 - `quadinaros`: the product of `batch_shape`.
 
@@ -54,7 +54,7 @@ Each hook must fire in all those places. `evaluate` restarts the environment at 
 
 ## anakin
 
-`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `num_steps` environment steps and then calls `algorithm.update`. Parameters are replicated and the environments are split across the mesh.
+`init`, `train` and `evaluate` are each one `jax.jit` call. `train` scans over updates, and each update scans `rollout_length` environment steps and then calls `algorithm.update`. Parameters are replicated and the environments are split across the mesh.
 
 ## sebulba
 

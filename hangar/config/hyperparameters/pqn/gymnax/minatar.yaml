@@ -1,9 +1,0 @@
-# @package _global_
-
-num_steps: 80_000_000
-
-algorithm:
-  num_minibatches: 16
-
-environment:
-  num_envs: 4096

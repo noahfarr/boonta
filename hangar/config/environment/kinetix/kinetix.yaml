@@ -1,11 +1,9 @@
 defaults:
-  - override /environment/auto_reset@_global_.environment.auto_reset: optimistic
+  - /environment/auto_reset@auto_reset: optimistic
   - _self_
 
 namespace: kinetix
-suite: kinetix
 env_id: null
-num_envs: 32
 kwargs:
   action_type: multi_discrete
   observation_type: symbolic_entity

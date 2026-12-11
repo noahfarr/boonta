@@ -2,27 +2,37 @@ import math
 
 import jax.numpy as jnp
 import optax
-from hydra.core.hydra_config import HydraConfig
-from hydra.utils import instantiate
+from hydra.utils import get_method, instantiate
 
 from boonta import environments
 from boonta.algorithms.eggroll import EGGROLL
-from boonta.environments.wrappers import Group, RecordEpisodeStatistics, TransformAction
+from boonta.environments.wrappers import (
+    Group,
+    RecordEpisodeStatistics,
+    SameStepAutoReset,
+    TransformAction,
+)
 from boonta.networks import Categorical, SquashedGaussian
 from boonta.networks.low_rank_perturbations import LowRankPerturbedMLP
+from boonta.podracers import anakin
+
+from . import recipe
 
 
-def make(cfg):
-    choices = HydraConfig.get().runtime.choices
-    assert choices["podracer"] == "anakin", "EGGROLL requires Anakin"
-    assert choices["curriculum"] == "default", "EGGROLL requires the default curriculum"
-    assert (
-        choices["environment/auto_reset"] == "same_step"
-    ), "EGGROLL requires same-step auto-reset"
+def make(
+    *,
+    environment,
+    algorithm,
+    podracer,
+    learning_rate: float = 0.01,
+    hidden_sizes: tuple[int, ...] = (64, 64),
+):
+    if get_method(podracer._target_) is not anakin.make:
+        raise ValueError("EGGROLL requires the anakin podracer")
 
-    env = environments.make(**cfg.environment)
+    env = environments.make(**environment)
     action_space = env.action_space()
-    widths = tuple(cfg.network.hidden_sizes)
+    widths = tuple(hidden_sizes)
     if jnp.issubdtype(action_space.dtype, jnp.integer):
         network = Categorical(LowRankPerturbedMLP(widths + (action_space.num_actions,)))
     else:
@@ -32,12 +42,41 @@ def make(cfg):
         )
         env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 
-    algorithm = EGGROLL(
-        cfg=instantiate(cfg.algorithm),
+    agent = EGGROLL(
+        cfg=instantiate(algorithm),
         network=network,
-        optimizer=optax.adam(cfg.optimizer.lr),
+        optimizer=optax.adam(learning_rate),
     )
-    env = instantiate(cfg.environment.auto_reset, env)
-    env = Group(env, num_steps=cfg.podracer.config.num_steps)
+    env = instantiate(environment.auto_reset, env)
+    if not isinstance(env, SameStepAutoReset):
+        raise ValueError("EGGROLL requires same-step auto-reset")
+    env = Group(env, num_steps=podracer.config.rollout_length)
     env = RecordEpisodeStatistics(env, gamma=1.0)
-    return {"algorithm": algorithm, "environment": env}
+    return {"algorithm": agent, "environment": env}
+
+
+recipe(
+    make,
+    "eggroll",
+    ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
+    hyperparameters={
+        "": {
+            "metric": "eggroll/fitness_mean",
+            "podracer": {
+                "config": {
+                    "rollout_length": 500,
+                },
+            },
+            "environment": {
+                "num_envs": 256,
+            },
+        },
+        "gymnax/minatar/breakout": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 64,
+                },
+            },
+        },
+    },
+)

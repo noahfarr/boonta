@@ -9,9 +9,18 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
                              Gaussian, Network)
 
+from . import recipe
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    learning_rate: float = 0.00025,
+    max_grad_norm: float = 0.5,
+):
+    env = environments.make(**environment)
 
     space = env.action_space()
     if jnp.issubdtype(space.dtype, jnp.integer):
@@ -34,15 +43,53 @@ def make(cfg):
         head=ActorCritic(actor=actor, critic=nn.Dense(1)),
     )
 
-    algorithm = PPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = PPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "ppo",
+    "gymnasium/cartpole",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 16,
+                },
+            },
+            "environment": {
+                "num_envs": 4096,
+            },
+        },
+        "gymnasium": {
+            "num_steps": 500_000,
+            "algorithm": {
+                "num_minibatches": 4,
+                "update_epochs": 4,
+                "normalize_advantage": True,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 128,
+                },
+            },
+            "environment": {
+                "num_envs": 16,
+            },
+            "recipe": {
+                "learning_rate": 0.003,
+            },
+        },
+    },
+)

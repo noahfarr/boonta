@@ -1,13 +1,12 @@
 # @package _global_
 
-defaults:
-  - override /torso: default
-
 cell:
   _target_: boonta.networks.SelfAttention
   features: 128
   num_heads: 4
-  context_length: ${podracer.config.num_steps}
+  context_length: ${podracer.config.rollout_length}
   attention_mask:
     _target_: boonta.networks.causal_attention_mask
     _partial_: true
+
+torso: ${cell}

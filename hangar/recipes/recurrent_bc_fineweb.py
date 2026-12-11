@@ -9,7 +9,7 @@ from boonta.algorithms.recurrent_bc import RecurrentBC
 from boonta.networks import Categorical, Network, Unembed
 from boonta.utils import Timestep
 
-from . import schedules
+from . import recipe
 
 
 END_OF_TEXT_ID = 50256
@@ -66,33 +66,81 @@ def decayed_parameters(params):
     )
 
 
-def make(cfg):
-    dataset = datasets.make(**cfg.dataset)
-    batch_positions = cfg.algorithm.batch_size * dataset.length
-    learning_rate = schedules.learning_rate(cfg, batch_size=batch_positions)
-    network = make_network(
-        cfg.network.vocab_size, cfg.cell.features, instantiate(cfg.stack), cfg.network.dtype
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    cell,
+    stack,
+    num_steps,
+    dtype,
+    learning_rate: float = 6e-4,
+    max_grad_norm: float = 1.0,
+    weight_decay: float = 0.1,
+    vocab_size: int = 50_257,
+):
+    offline_dataset = datasets.make(**dataset)
+    batch_positions = algorithm.batch_size * offline_dataset.length
+    schedule = optax.warmup_cosine_decay_schedule(
+        0.0, learning_rate, warmup_steps=2000, decay_steps=num_steps // batch_positions, end_value=6e-5
     )
-    algorithm = RecurrentBC(
-        cfg=instantiate(cfg.algorithm),
+    network = make_network(
+        vocab_size, cell.features, instantiate(stack), dtype
+    )
+    agent = RecurrentBC(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
+            optax.clip_by_global_norm(max_grad_norm),
             optax.adamw(
-                learning_rate,
-                b1=cfg.optimizer.beta1,
-                b2=cfg.optimizer.beta2,
-                weight_decay=cfg.optimizer.weight_decay,
+                schedule,
+                b1=0.9,
+                b2=0.99,
+                weight_decay=weight_decay,
                 mask=decayed_parameters,
             ),
         ),
     )
-    environment = TokenInitialization(cfg.environment.num_envs, END_OF_TEXT_ID)
-    algorithm, environment, pit, lap = instantiate(cfg.curriculum)(algorithm, environment)
+    env = TokenInitialization(environment.num_envs, END_OF_TEXT_ID)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
     return {
-        "algorithm": algorithm,
-        "environment": environment,
-        "dataset": dataset,
+        "algorithm": agent,
+        "environment": env,
+        "dataset": offline_dataset,
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "recurrent_bc",
+    "fineweb",
+    podracer="quadinaros",
+    groups={
+        "cell": "gpt2",
+        "stack": "default",
+        "dataset": "fineweb",
+    },
+    hyperparameters={
+        "fineweb": {
+            "num_steps": 122_880_000,
+            "num_epochs": 100,
+            "metric": "network/nll",
+            "algorithm": {
+                "batch_size": 6,
+            },
+            "podracer": {
+                "config": {
+                    "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "dtype": "bfloat16",
+        },
+    },
+)

@@ -1,5 +1,5 @@
 # @package search_space
-optimizer.lr:
+recipe.learning_rate:
   distribution: log_normal
   min: 2.5e-5
   max: 2.5e-3

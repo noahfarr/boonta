@@ -9,7 +9,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from hangar import resolvers  # noqa: F401
+from hangar import recipes
 
 
 @hydra.main(version_base=None, config_path=str(Path(__file__).parent / "config"), config_name="train")
@@ -19,7 +19,6 @@ def main(cfg):
 
     from boonta.loggers import MultiLogger
     from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
-    from hangar import recipes
     from hangar.brief import brief, debrief
 
     start = time.monotonic()
@@ -30,7 +29,7 @@ def main(cfg):
     assert num_updates >= 1, (
         f"num_steps ({cfg.num_steps}) over {cfg.num_epochs} "
         f"epochs is less than one update ({podracer.batch_size} steps) per epoch. "
-        f"Increase num_steps or decrease num_envs, podracer.config.num_steps or num_epochs."
+        f"Increase num_steps or decrease num_envs, podracer.config.rollout_length or num_epochs."
     )
 
     config = OmegaConf.to_container(cfg, resolve=True)
@@ -109,7 +108,7 @@ def main(cfg):
             data |= monitor.metrics(step=int(steps.max()))
             logger.log(data, steps=steps)
 
-            returns = data.get(cfg.score)
+            returns = data.get(cfg.metric)
             if returns is not None and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
         step = int(jax.device_get(state.algorithm_state.step))

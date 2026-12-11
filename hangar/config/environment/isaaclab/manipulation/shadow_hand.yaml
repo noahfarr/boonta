@@ -5,6 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: manipulation
   env_id: Isaac-Repose-Cube-Shadow-Direct-v0
-  num_envs: 8192

@@ -21,7 +21,7 @@ from .podracer import Lap, Pit
 
 @struct.dataclass(frozen=True)
 class SebulbaConfig:
-    num_steps: int
+    rollout_length: int
     learner: Mesh = struct.field(pytree_node=False)
     actor: Mesh = struct.field(pytree_node=False)
 
@@ -113,7 +113,7 @@ class Sebulba:
     def unroll(self, state: RolloutState, key: Key):
         call_key, rollout_key = jax.random.split(key)
         state = self.pit(call_key, state)
-        keys = jax.random.split(rollout_key, self.config.num_steps)
+        keys = jax.random.split(rollout_key, self.config.rollout_length)
         initial_carry = state.carry
         state, transitions = jax.lax.scan(
             partial(self.rollout, temperature=1.0), state, keys
@@ -197,7 +197,7 @@ class Sebulba:
         return (
             self.config.actor.size
             * self.environment.num_envs
-            * self.config.num_steps
+            * self.config.rollout_length
             * self.environment.num_agents
         )
 

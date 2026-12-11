@@ -1,5 +1,6 @@
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from boonta.utils import Array, Key, Timestep
 
@@ -10,7 +11,7 @@ WALL = 1
 TARGET = 2
 AGENT = 3
 BOX = 4
-MOVES = jnp.array([[-1, 0], [0, 1], [1, 0], [0, -1]], jnp.int32)
+MOVES = np.array([[-1, 0], [0, 1], [1, 0], [0, -1]], np.int32)
 
 
 def _unsolve(state, key: Key, iters: int):
@@ -34,7 +35,7 @@ def _unsolve(state, key: Key, iters: int):
 
     def pull(carry, step_key):
         grid, agent = carry
-        d = MOVES[jax.random.randint(step_key, (), 0, 4)]
+        d = jnp.asarray(MOVES)[jax.random.randint(step_key, (), 0, 4)]
         front, back = agent + d, agent - d
         can_pull = (
             jnp.all((front >= 0) & (front < size))

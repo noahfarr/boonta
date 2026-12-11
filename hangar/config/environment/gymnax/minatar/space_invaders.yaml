@@ -1,3 +1,6 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
 namespace: gymnax
-suite: minatar
 env_id: SpaceInvaders-MinAtar

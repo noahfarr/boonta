@@ -19,7 +19,7 @@ DROPPED_OVERRIDES = (
     "num_epochs",
     "num_processes",
     "checkpoint",
-    "score",
+    "metric",
     "hydra",
 )
 
@@ -228,7 +228,7 @@ def debrief(cfg, run_dir, overrides, step: int, score: float, duration: float) -
     has_checkpoint = (Path(run_dir) / "checkpoints").is_dir()
     rows = [
         ("steps", f"{step:,}"),
-        (str(cfg.score), f"{score:.4g}" if np.isfinite(score) else "n/a"),
+        (str(cfg.metric), f"{score:.4g}" if np.isfinite(score) else "n/a"),
         ("time", str(datetime.timedelta(seconds=int(duration)))),
         ("run", str(run_dir)),
         ("checkpoint", "saved" if has_checkpoint else "not saved"),

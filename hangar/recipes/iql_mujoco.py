@@ -10,14 +10,24 @@ from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
-from . import schedules
+from . import recipe
 
 
-def make(cfg):
-    env = ClipAction(environments.make(**cfg.environment))
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    num_steps,
+    actor_learning_rate: float = 0.0003,
+    critic_learning_rate: float = 0.0003,
+    value_learning_rate: float = 0.0003,
+):
+    env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
-    if cfg.environment.auto_reset is not None:
-        env = instantiate(cfg.environment.auto_reset, env)
+    if environment.auto_reset is not None:
+        env = instantiate(environment.auto_reset, env)
 
     actor = Network(
         feature_extractor=FeatureExtractor(
@@ -79,26 +89,86 @@ def make(cfg):
         head=nn.Dense(1),
     )
 
-    algorithm = IQL(
-        cfg=instantiate(cfg.algorithm),
+    agent = IQL(
+        cfg=instantiate(algorithm),
         actor=actor,
         critic=critic,
         value=value,
         actor_optimizer=optax.adam(
-            schedules.learning_rate(
-                cfg, batch_size=cfg.algorithm.batch_size, rate=cfg.optimizer.actor_lr
+            optax.cosine_decay_schedule(
+                actor_learning_rate, num_steps // algorithm.batch_size
             )
         ),
-        critic_optimizer=optax.adam(cfg.optimizer.critic_lr),
-        value_optimizer=optax.adam(cfg.optimizer.value_lr),
+        critic_optimizer=optax.adam(critic_learning_rate),
+        value_optimizer=optax.adam(value_learning_rate),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     return {
-        "algorithm": algorithm,
+        "algorithm": agent,
         "environment": env,
-        "dataset": datasets.make(**cfg.dataset),
+        "dataset": datasets.make(**dataset),
         "pit": pit,
         "lap": lap,
     }
+
+
+recipe(
+    make,
+    "iql",
+    ["brax/mujoco", "gymnasium/mujoco"],
+    podracer="quadinaros",
+    hyperparameters={
+        "": {
+            "environment": {
+                "num_envs": 32,
+            },
+            "num_steps": 256_000_000,
+        },
+        "gymnasium/mujoco": {
+            "environment": {
+                "num_envs": 64,
+            },
+        },
+        "brax/mujoco": {
+            "environment": {
+                "kwargs": {
+                    "backend": "mjx",
+                },
+            },
+        },
+        "brax/mujoco/halfcheetah": {
+            "algorithm": {
+                "reward_scale": 0.06,
+                "beta": 1.0,
+            },
+        },
+        "brax/mujoco/hopper": {
+            "algorithm": {
+                "reward_scale": 0.2512,
+            },
+        },
+        "brax/mujoco/walker2d": {
+            "algorithm": {
+                "reward_scale": 0.2321,
+            },
+        },
+        "gymnasium/mujoco/halfcheetah": {
+            "algorithm": {
+                "reward_scale": 0.06,
+                "beta": 1.0,
+            },
+        },
+        "gymnasium/mujoco/hopper": {
+            "algorithm": {
+                "reward_scale": 0.2512,
+            },
+        },
+        "gymnasium/mujoco/walker2d": {
+            "algorithm": {
+                "reward_scale": 0.2321,
+            },
+        },
+    },
+)

@@ -87,7 +87,7 @@ def add(
 
 
 def make_prioritised_episode_buffer(
-    max_length: int,
+    max_size: int,
     min_length: int,
     sample_batch_size: int,
     sample_sequence_length: int,
@@ -99,11 +99,11 @@ def make_prioritised_episode_buffer(
 ) -> PrioritisedTrajectoryBuffer:
     add_batches = add_batch_size is not None
     rows = add_batch_size or 1
-    validate(max_length, min_length, sample_sequence_length, rows)
+    validate(max_size, min_length, sample_sequence_length, rows)
     validate_priority_exponent(priority_exponent)
     if not validate_device(device):
         device = "cpu"
-    time = max_length // rows
+    time = max_size // rows
 
     return PrioritisedTrajectoryBuffer(
         init=functools.partial(

@@ -2,7 +2,7 @@
 
 buffer:
   _target_: boonta.buffers.make_episode_buffer
-  max_length: ${replay.capacity}
+  max_size: ???
   min_length: ${buffer.sample_sequence_length}
   sample_batch_size: 256
   sample_sequence_length: ???

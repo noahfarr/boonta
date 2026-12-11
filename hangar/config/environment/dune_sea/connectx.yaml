@@ -1,7 +1,9 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
 namespace: dune_sea
-suite: connectx
 env_id: connectx
-num_envs: 1024
 kwargs:
   rows: 6
   columns: 7

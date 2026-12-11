@@ -3,6 +3,7 @@ from typing import Any
 
 import jax.numpy as jnp
 import lox
+import numpy as np
 
 from boonta.utils import Array, Key
 
@@ -45,10 +46,10 @@ KEYS = (
 )
 
 NUM_MAPS = len(NAMES)
-WIDTHS = jnp.asarray([DIMS[name][0] for name in NAMES], jnp.int32)
-HEIGHTS = jnp.asarray([DIMS[name][1] for name in NAMES], jnp.int32)
-OFFSETS = jnp.cumsum(WIDTHS * HEIGHTS) - WIDTHS * HEIGHTS
-NUM_CELLS = int(jnp.sum(WIDTHS * HEIGHTS))
+WIDTHS = np.asarray([DIMS[name][0] for name in NAMES], np.int32)
+HEIGHTS = np.asarray([DIMS[name][1] for name in NAMES], np.int32)
+OFFSETS = np.cumsum(WIDTHS * HEIGHTS) - WIDTHS * HEIGHTS
+NUM_CELLS = int(np.sum(WIDTHS * HEIGHTS))
 
 
 def map_id(ram):
@@ -191,23 +192,24 @@ def place(ram):
 
 def extent(ram):
     here = place(ram)
-    return (WIDTHS[here] * HEIGHTS[here]).astype(jnp.float32) / 360.0
+    return (jnp.asarray(WIDTHS)[here] * jnp.asarray(HEIGHTS)[here]).astype(jnp.float32) / 360.0
 
 
 def walk(ram):
     here = place(ram)
-    x = jnp.clip(x_position(ram), 0, WIDTHS[here] - 1)
-    y = jnp.clip(_y_position(ram), 0, HEIGHTS[here] - 1)
-    return OFFSETS[here] + y * WIDTHS[here] + x
+    wide, tall = jnp.asarray(WIDTHS)[here], jnp.asarray(HEIGHTS)[here]
+    x = jnp.clip(x_position(ram), 0, wide - 1)
+    y = jnp.clip(_y_position(ram), 0, tall - 1)
+    return jnp.asarray(OFFSETS)[here] + y * wide + x
 
 
 def crop(seen, ram, height, width):
     here = place(ram)
-    wide, tall = WIDTHS[here], HEIGHTS[here]
+    wide, tall = jnp.asarray(WIDTHS)[here], jnp.asarray(HEIGHTS)[here]
     down = _y_position(ram) + (jnp.arange(height) - height // 2)[:, None]
     across = x_position(ram) + (jnp.arange(width) - width // 2)[None, :]
     inside = (across >= 0) & (across < wide) & (down >= 0) & (down < tall)
-    index = OFFSETS[here] + jnp.clip(down, 0, tall - 1) * wide + jnp.clip(across, 0, wide - 1)
+    index = jnp.asarray(OFFSETS)[here] + jnp.clip(down, 0, tall - 1) * wide + jnp.clip(across, 0, wide - 1)
     word = seen[index // 32]
     bit = jnp.uint32(1) << (index % 32).astype(jnp.uint32)
     return jnp.where(inside & ((word & bit) > 0), 255, 0).astype(jnp.uint8)

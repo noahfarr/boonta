@@ -5,5 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: classic
   env_id: Isaac-Ant-v0

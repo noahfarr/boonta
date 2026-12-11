@@ -5,5 +5,4 @@ defaults:
   - _self_
 
 environment:
-  suite: locomotion
   env_id: Isaac-Velocity-Flat-Anymal-C-v0

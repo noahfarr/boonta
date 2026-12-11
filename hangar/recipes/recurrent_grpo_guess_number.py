@@ -16,6 +16,8 @@ from boonta.networks.pretrained import init_fn
 from boonta.utils import (load_config, load_qwen3, load_tokenizer,
                           load_weights, materialize_gradients, quantize)
 
+from . import recipe
+
 CAPACITY = 32
 BUDGET = 4096
 REPLIES = (
@@ -54,11 +56,21 @@ class TokenFeatureExtractor(nn.Module):
         return Chunk(self.embed(tokens), valid)
 
 
-def make(cfg):
-    env = environments.make(**cfg.environment)
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    podracer,
+    dtype,
+    learning_rate: float = 5e-5,
+    max_grad_norm: float = 0.5,
+    param_dtype: str = "bfloat16",
+    repo_id: str = "Qwen/Qwen3-0.6B",
+):
+    env = environments.make(**environment)
     num_guesses = env.time_limit()
 
-    repo_id = cfg.network.repo_id
     config = load_config(repo_id)
     vocab_size = config["vocab_size"]
     tokenizer = load_tokenizer(repo_id)
@@ -114,15 +126,15 @@ def make(cfg):
         prompt=prompt,
     )
     game_length = len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
-    env = instantiate(cfg.environment.auto_reset, env)
+    env = instantiate(environment.auto_reset, env)
     env = Group(
         env,
-        num_steps=cfg.podracer.config.num_steps,
-        group_size=cfg.algorithm.group_size,
+        num_steps=podracer.config.rollout_length,
+        group_size=algorithm.group_size,
     )
 
-    dtype = jnp.dtype(cfg.network.dtype)
-    param_dtype = jnp.dtype(cfg.network.param_dtype)
+    dtype = jnp.dtype(dtype)
+    param_dtype = jnp.dtype(param_dtype)
     qwen3 = Qwen3(
         features=config["hidden_size"],
         num_layers=config["num_hidden_layers"],
@@ -163,16 +175,51 @@ def make(cfg):
         head=Categorical(Unembed(embed=embed)),
     )
 
-    algorithm = RecurrentGRPO(
-        cfg=instantiate(cfg.algorithm),
+    agent = RecurrentGRPO(
+        cfg=instantiate(algorithm),
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),
-            optax.clip_by_global_norm(cfg.optimizer.max_grad_norm),
-            optax.adam(cfg.optimizer.lr),
+            optax.clip_by_global_norm(max_grad_norm),
+            optax.adam(learning_rate),
         ),
     )
 
-    algorithm, env, pit, lap = instantiate(cfg.curriculum)(algorithm, env)
-    env = RecordEpisodeStatistics(env, gamma=cfg.algorithm.gamma)
-    return {"algorithm": algorithm, "environment": env, "pit": pit, "lap": lap}
+    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
+    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+
+
+recipe(
+    make,
+    "recurrent_grpo",
+    "dune_sea/guess_number",
+    hyperparameters={
+        "": {
+            "podracer": {
+                "config": {
+                    "rollout_length": 30,
+                },
+            },
+            "environment": {
+                "num_envs": 128,
+            },
+        },
+        "dune_sea/guess_number": {
+            "num_steps": 2_000_000,
+            "num_epochs": 40,
+            "environment": {
+                "num_envs": 32,
+            },
+            "podracer": {
+                "config": {
+                    "rollout_length": 160,
+                    "mesh": {
+                        "count": 1,
+                    },
+                },
+            },
+            "dtype": "bfloat16",
+        },
+    },
+)

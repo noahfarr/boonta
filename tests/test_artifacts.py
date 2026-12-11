@@ -289,7 +289,7 @@ class Count:
 
 def race(step, environment):
     algorithm = SimpleNamespace(step=step, init=lambda key, timestep: (Count(jnp.array(0)), None))
-    podracer = anakin.Anakin(anakin.AnakinConfig(num_steps=1, mesh=mesh(1)), algorithm, environment)
+    podracer = anakin.Anakin(anakin.AnakinConfig(rollout_length=1, mesh=mesh(1)), algorithm, environment)
     return podracer, podracer.init(jax.random.key(1))
 
 
@@ -517,7 +517,7 @@ TRAINED_WITH = [
 
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
-    debrief(OmegaConf.create({"score": "training/return"}), run_dir, overrides, 1_000, 0.0, 30.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), run_dir, overrides, 1_000, 0.0, 30.0)
     *_, command = capsys.readouterr().out.strip().splitlines()
     return command.strip()
 
@@ -540,7 +540,7 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
 def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
-    debrief(OmegaConf.create({"score": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
 
     printed = capsys.readouterr().out
     for shown in ("20,000,000", "training/return", "3.5", "1:06:40", "saved"):
@@ -549,7 +549,7 @@ def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(
 
 
 def test_debrief_says_so_when_no_checkpoint_was_saved(capsys, tmp_path):
-    debrief(OmegaConf.create({"score": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
+    debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
 
     printed = capsys.readouterr().out
     assert "not saved" in printed and "n/a" in printed
