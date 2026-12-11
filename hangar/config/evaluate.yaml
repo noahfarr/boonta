@@ -8,6 +8,11 @@ artisans: {}
 environment:
   num_envs: 64
 
+mesh:
+  _target_: boonta.utils.mesh
+  offset: 0
+  num_devices: ${device_count:}
+
 defaults:
   - base
   - algorithm: ppo

@@ -23,7 +23,9 @@ def main(cfg):
 
     start = time.monotonic()
     scores = []
+    jax.set_mesh(None)
     podracer = recipes.make(cfg)
+    jax.set_mesh(instantiate(cfg.mesh))
 
     num_updates = int(cfg.num_steps) // (podracer.batch_size * cfg.num_epochs)
     assert num_updates >= 1, (
@@ -115,6 +117,7 @@ def main(cfg):
     finally:
         podracer.close(state)
         logger.finish()
+        jax.set_mesh(None)
 
     result = {
         "score": scoring(scores) if scores else float("-inf"),

@@ -1,5 +1,7 @@
 import flax.linen as nn
+import jax
 
+from boonta.utils import QuantizedArray
 from boonta.utils.typing import Array, Carry, Key, PyTree
 
 from ..layers import LoRA as LoRAParams
@@ -17,7 +19,30 @@ class LoRA(Block):
     def __call__(
         self, carry: Carry, x: Array, done: Array, **kwargs
     ) -> tuple[Carry, Array]:
-        base = self.variable("frozen_params", "base", init_fn(self.params)).value
+        def init_base():
+            boxes = jax.eval_shape(self.block.init, jax.random.key(0), carry, x, done, **kwargs)
+
+            def label(box, leaf):
+                if not isinstance(box, nn.Partitioned):
+                    return leaf
+                if isinstance(leaf, QuantizedArray):
+                    names = tuple(
+                        None if size == 1 else name for name, size in zip(box.names, leaf.scale.shape)
+                    )
+                    return leaf.replace(
+                        values=box.replace_boxed(leaf.values),
+                        scale=nn.Partitioned(leaf.scale, names),
+                    )
+                return box.replace_boxed(leaf)
+
+            return jax.tree.map(
+                label,
+                boxes["params"],
+                init_fn(self.params)(),
+                is_leaf=lambda node: isinstance(node, nn.Partitioned),
+            )
+
+        base = self.variable("frozen_params", "base", init_base).value
         params = LoRAParams(rank=self.rank, alpha=self.alpha)(base)
         return self.block.apply({"params": params}, carry, x, done, **kwargs)
 

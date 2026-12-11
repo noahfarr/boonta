@@ -113,10 +113,10 @@ recipe(
             "podracer": {
                 "config": {
                     "rollout_length": 64,
-                    "mesh": {
-                        "count": 1,
-                    },
                 },
+            },
+            "mesh": {
+                "num_devices": 1,
             },
             "algorithm": {
                 "num_minibatches": 8,

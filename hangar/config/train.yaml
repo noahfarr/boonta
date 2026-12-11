@@ -10,6 +10,10 @@ metric: training/episode_return
 loggers: {}
 artisans: {}
 
+mesh:
+  _target_: boonta.utils.mesh
+  num_devices: ${device_count:}
+
 defaults:
   - base
   - _self_

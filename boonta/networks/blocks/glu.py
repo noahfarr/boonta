@@ -17,6 +17,7 @@ class GLU(Block):
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
+    out_kernel_init: nn.initializers.Initializer | None = None
 
     @nn.compact
     def __call__(self, carry: Carry, x: Array, done: Array) -> tuple[Carry, Array]:
@@ -30,7 +31,9 @@ class GLU(Block):
         hidden_dim = self.hidden_dim or self.features * self.expansion_factor
         gate = dense(hidden_dim, name="gate")(x)
         up = dense(hidden_dim, name="up")(x)
-        x = dense(self.features, name="down")(self.activation(gate) * up)
+        x = dense(
+            self.features, kernel_init=self.out_kernel_init or self.kernel_init, name="down"
+        )(self.activation(gate) * up)
         return None, x
 
     @nn.nowrap

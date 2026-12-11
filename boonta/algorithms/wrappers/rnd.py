@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import lox
 import optax
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (EMA, Array, Key, PyTree, Timestep, Transition,
                           remove_feature_axis)
@@ -22,7 +23,7 @@ class RNDState(WrapperState):
     predictor_params: PyTree
     critic_params: PyTree
     curiosity_state: optax.OptState
-    intrinsic_returns: Array = struct.field(metadata={"axis": "data"})
+    intrinsic_returns: Array = struct.field(metadata={"partition_spec": P("data")})
     obs_normalizer: EMA
     reward_normalizer: EMA
 

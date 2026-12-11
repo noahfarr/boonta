@@ -4,6 +4,7 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import optax
+from jax.sharding import NamedSharding
 
 from boonta.algorithms.bc import BC, BCConfig
 from boonta.algorithms.dqn import DQN, DQNConfig
@@ -55,6 +56,26 @@ def encoder():
     return FeatureExtractor(
         observation_extractor=nn.Sequential(
             [nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu]
+        )
+    )
+
+
+def megatron():
+    return FeatureExtractor(
+        observation_extractor=nn.Sequential(
+            [
+                nn.Dense(
+                    WIDTH,
+                    kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("data", "model")),
+                    bias_init=nn.with_partitioning(nn.initializers.zeros_init(), ("model",)),
+                ),
+                nn.relu,
+                nn.Dense(
+                    WIDTH,
+                    kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("model", "data")),
+                ),
+                nn.relu,
+            ]
         )
     )
 
@@ -173,23 +194,26 @@ def group(environment, num_envs, num_steps, group_size, gamma=0.99):
     return RecordEpisodeStatistics(environment, gamma=gamma)
 
 
+def shards_as(leaf, spec):
+    return leaf.sharding.is_equivalent_to(NamedSharding(leaf.sharding.mesh, spec), leaf.ndim)
+
+
 def online(algorithm, environment, num_envs, num_steps, devices=1):
-    config = anakin.AnakinConfig(rollout_length=num_steps, mesh=mesh(devices))
-    return anakin.make(config, algorithm, environment)
+    jax.set_mesh(mesh(devices))
+    config = anakin.AnakinConfig(rollout_length=num_steps)
+    return anakin.Anakin(config, algorithm, environment)
 
 
 def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
-    config = sebulba.SebulbaConfig(
-        rollout_length=num_steps,
-        learner=mesh(actors),
-        actor=mesh(actors, start=actors),
-    )
-    return sebulba.make(config, algorithm, environment)
+    jax.set_mesh(mesh(actors))
+    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(actors, offset=actors))
+    return sebulba.Sebulba(config, algorithm, environment)
 
 
 def offline(algorithm, environment, dataset, batch_shape, num_envs=16):
-    config = quadinaros.QuadinarosConfig(batch_shape=batch_shape, mesh=mesh(1))
-    return quadinaros.make(
+    jax.set_mesh(mesh(1))
+    config = quadinaros.QuadinarosConfig(batch_shape=batch_shape)
+    return quadinaros.Quadinaros(
         config, algorithm, wrap(environment, num_envs), dataset
     )
 
@@ -202,6 +226,7 @@ def ppo(
     optimizer=None,
     auxiliary_losses=(),
     wrapper=wrap,
+    feature_extractor=None,
 ):
     algorithm = PPO(
         cfg=PPOConfig(
@@ -215,7 +240,7 @@ def ppo(
             gae_lambda=0.95,
         ),
         network=Network(
-            feature_extractor=encoder(),
+            feature_extractor=feature_extractor or encoder(),
             head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
         ),
         optimizer=optimizer or adam(),
@@ -521,10 +546,10 @@ def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()
     return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)
 
 
-def bc(environment, batch_size=64, auxiliary_losses=()):
+def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
     algorithm = BC(
         cfg=BCConfig(batch_size=batch_size),
-        network=Network(feature_extractor=encoder(), head=policy(environment)),
+        network=Network(feature_extractor=feature_extractor or encoder(), head=policy(environment)),
         optimizer=adam(),
         auxiliary_losses=auxiliary_losses,
     )

@@ -94,7 +94,7 @@ def test_every_recurrent_carry_shards_with_its_environments(build, environment):
     state, _ = podracer.train(state, jax.random.key(1), 1)
 
     for leaf in jax.tree.leaves(state.carry):
-        assert leaf.sharding.spec == P("data")
+        assert zoo.shards_as(leaf, P("data"))
 
 
 def reference_advantages(reward, values, bootstrap, terminated, truncated, rho, c):
@@ -191,11 +191,11 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
 
     experience = state.algorithm_state.buffer_state.experience
     for leaf in jax.tree.leaves(experience):
-        assert leaf.sharding.spec == P("data")
+        assert zoo.shards_as(leaf, P("data"))
     leaf, *_ = jax.tree.leaves(experience)
     _, time, *_ = leaf.shape
 
-    text = podracer.train.lower(state, jax.random.key(1), 4).compile().as_text()
+    text = type(podracer).train.lower(podracer, state, jax.random.key(1), 4).compile().as_text()
     moved = [
         dimensions.split(",")
         for line in text.splitlines()
@@ -228,11 +228,12 @@ def test_every_device_learns_from_its_share_of_the_batch(
 ):
     work, learned = [], []
     for devices in (1, 4):
+        jax.set_mesh(None)
         podracer = build(
             environment(), num_envs=32, podracer=partial(zoo.online, devices=devices)
         )
         state = podracer.init(jax.random.key(0))
-        train = podracer.train.lower(state, jax.random.key(1), num_updates).compile()
+        train = type(podracer).train.lower(podracer, state, jax.random.key(1), num_updates).compile()
         cost = train.cost_analysis()
         work.append((cost[0] if isinstance(cost, list) else cost)["flops"])
         state, _ = train(state, jax.random.key(1))
@@ -506,7 +507,7 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
 def test_the_tail_of_a_rollout_bootstraps_the_value_the_next_step_would_have_seen():
     podracer = zoo.recurrent_ppo(recall())
     algorithm = podracer.algorithm
-    state = podracer.init(jax.random.key(0))
+    state = jax.sharding.reshard(podracer.init(jax.random.key(0)), P())
     keys = jax.random.split(jax.random.key(1), podracer.config.rollout_length)
     after, transitions = jax.lax.scan(partial(podracer.rollout, temperature=1.0), state, keys)
     transitions = transitions.replace(

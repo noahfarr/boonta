@@ -127,10 +127,10 @@ recipe(
             "podracer": {
                 "config": {
                     "rollout_length": 64,
-                    "mesh": {
-                        "count": 1,
-                    },
                 },
+            },
+            "mesh": {
+                "num_devices": 1,
             },
             "cell": {
                 "features": 256,

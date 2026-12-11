@@ -158,7 +158,7 @@ def make(
         config["hidden_size"],
         dtype=dtype,
         param_dtype=param_dtype,
-        embedding_init=init_fn(embeddings),
+        embedding_init=nn.with_partitioning(init_fn(embeddings), ("model", "data")),
     )
     torso = Chunked(
         LoRA(
@@ -214,10 +214,10 @@ recipe(
             "podracer": {
                 "config": {
                     "rollout_length": 160,
-                    "mesh": {
-                        "count": 1,
-                    },
                 },
+            },
+            "mesh": {
+                "num_devices": 1,
             },
             "dtype": "bfloat16",
         },

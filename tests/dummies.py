@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import lox
 import numpy as np
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
@@ -360,7 +361,7 @@ def publish(episodes: list, dataset_id: str = "dummy/dial/expert-v0") -> str:
 
 @struct.dataclass(frozen=True)
 class EpisodesState:
-    transitions: Transition = struct.field(metadata={"axis": "data"})
+    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Episodes:

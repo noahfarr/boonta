@@ -9,12 +9,11 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import jax
 import jax.numpy as jnp
-import lox
 from jax import export
 
 from boonta.environments.wrappers import SameStepAutoReset
 from boonta.podracers.sebulba import ActorState
-from boonta.utils import Timestep, Transition, take
+from boonta.utils import Timestep, Transition, mesh, take
 
 import pilots
 from menu import COMBOS, DATASETS, PILOTS, PODRACERS, TRACKS
@@ -168,7 +167,7 @@ def build_anakin(directory, combo):
     state_shape = jax.eval_shape(racer.init, jax.random.key(0))
     no_typed_keys(state_shape)
     leaves, treedef = jax.tree.flatten(state_shape)
-    train = lox.spool(lox.strip(racer.train, tags=["evaluation"]))
+    train = racer.train
 
     def init(key):
         return tuple(jax.tree.leaves(racer.init(wrap(key))))
@@ -192,8 +191,8 @@ def build_anakin(directory, combo):
 def build_sebulba(directory, combo):
     h = combo["h"]
     racer = pilots.sebulba(combo["pilot"], combo["track"], h)
-    unroll = lox.spool(lox.strip(racer.unroll, tags=["evaluation"]))
-    update = lox.spool(racer.update)
+    unroll = racer.unroll
+    update = racer.update
 
     def initialize(key):
         environment_key, algorithm_key, lap_key, step_key, call_key = jax.random.split(
@@ -202,8 +201,7 @@ def build_sebulba(directory, combo):
         environment_state, timestep = racer.environment.init(
             jax.random.fold_in(environment_key, 0)
         )
-        algorithm_state = racer.algorithm.init(algorithm_key, timestep)
-        carry = getattr(algorithm_state, "carry", None)
+        algorithm_state, carry = racer.algorithm.init(algorithm_key, timestep)
         actor_state = ActorState(
             timestep=timestep,
             environment_state=environment_state,
@@ -271,7 +269,7 @@ def build_sebulba(directory, combo):
         algorithm_state = algorithm_state.replace(
             step=algorithm_state.step + num_laps[0].astype(algorithm_state.step.dtype)
         )
-        algorithm_state, _ = update(algorithm_state, wrap(key), transitions)
+        (algorithm_state, _), _ = update(algorithm_state, None, wrap(key), transitions)
         return tuple(jax.tree.leaves(algorithm_state))
 
     laps = jax.ShapeDtypeStruct((1,), jnp.int32)
@@ -358,15 +356,13 @@ def build_quadinaros(directory, combo):
         racer = racer_for(arrays)
         state = jax.tree.unflatten(treedef, args[: len(leaves)])
         state = state.replace(dataset_state=racer.dataset.init())
-        state, logs = lox.spool(lox.strip(racer.fit, tags=["evaluation"]))(
-            state, wrap(args[-1]), updates
-        )
+        state, logs = racer.fit(state, wrap(args[-1]), updates)
         fitted = tuple(jax.tree.leaves(state.replace(dataset_state=None)))
         if "loss" not in combo:
             return fitted
         return (*fitted, jnp.asarray(logs[combo["loss"]], jnp.float32).reshape(updates))
 
-    evaluate = lox.spool(lox.strip(template.evaluate, tags=["training"]))
+    evaluate = template.evaluate
 
     def evaluate_call(*args):
         state = jax.tree.unflatten(treedef, args[:-1])
@@ -402,7 +398,8 @@ def build(combo):
     directory = BUILD / identity(combo)
     directory.mkdir(parents=True, exist_ok=True)
     print(identity(combo), flush=True)
-    manifest, algorithm = BUILDERS[combo["podracer"]](directory, combo)
+    with jax.set_mesh(mesh(1)):
+        manifest, algorithm = BUILDERS[combo["podracer"]](directory, combo)
     manifest["watch"] = watch(directory, combo, algorithm)
     manifest.update(
         podracer=combo["podracer"],

@@ -7,6 +7,7 @@ import lox
 import numpy as np
 import pytest
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 import zoo
 from boonta.environments.gymnasium import Gymnasium, convert, make
@@ -28,7 +29,7 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           TransformAction, TransformObservation,
                                           TransformReward, UED, Vectorize,
                                           Wrapper)
-from boonta.utils import Timestep, sharded
+from boonta.utils import Timestep, get_partition_spec
 
 from dummies import Corridor, Dial, Team, recall, reach
 
@@ -700,10 +701,10 @@ def test_ued_runs_without_a_set_of_theta():
 
 def test_the_set_of_theta_stays_replicated_inside_a_sharded_state():
     environment, state, _ = ued(Dial())
-    axes = sharded(state, "data")
-    assert jax.tree.leaves(axes.theta, is_leaf=lambda leaf: leaf is None) == [None]
-    assert axes.weights is None
-    assert axes.playing == "data"
+    specs = get_partition_spec(state, P("data"))
+    assert jax.tree.leaves(specs.theta) == [P()]
+    assert specs.weights == P()
+    assert specs.playing == P("data")
 
 
 JAXUED = pytest.mark.skipif(
@@ -953,9 +954,9 @@ def test_a_pole_terminates_when_it_falls_and_a_pendulum_truncates_at_its_time_li
 
 def test_rival_parameters_stay_replicated_inside_a_sharded_state():
     state, _ = duel().init(jax.random.key(0))
-    axes = sharded(state, "data")
-    assert jax.tree.leaves(axes.params, is_leaf=lambda leaf: leaf is None) == [None]
-    assert axes.carry == "data"
+    specs = get_partition_spec(state, P("data"))
+    assert jax.tree.leaves(specs.params) == [P()]
+    assert specs.carry == P("data")
 
 
 def cartpole(num_envs=4):

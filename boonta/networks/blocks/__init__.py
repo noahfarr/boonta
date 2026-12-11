@@ -19,6 +19,7 @@ from .residual import Residual
 from .rnn import RNN, RNNCellBase, reset_carry
 from .rtu import RTUCarry, RTUCell
 from .self_attention import (SelfAttention, SelfAttentionCarry,
+                             TensorParallelSelfAttentionCarry,
                              causal_attention_mask, joint_attention_mask)
 from .ssm import SSM, SSMCellBase
 from .stack import Stack
@@ -47,6 +48,7 @@ __all__ = [
     "SSMCellBase",
     "SelfAttention",
     "SelfAttentionCarry",
+    "TensorParallelSelfAttentionCarry",
     "SinusoidalPositionalEmbedding",
     "Stack",
     "Stateless",

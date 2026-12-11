@@ -2,4 +2,4 @@ namespace: minari
 dataset_id: mujoco/${oc.select:environment.task,${environment.env_id}}/expert-v0
 kwargs:
   pool_size: 0
-  num_devices: ${podracer.config.mesh.count}
+  num_devices: ${mesh.num_devices}

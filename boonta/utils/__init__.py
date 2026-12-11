@@ -40,7 +40,7 @@ from .quantization import (
 )
 from .checkpoint import load_checkpoint, resolve_checkpoint
 from .system_monitor import SystemMonitor
-from .sharding import mesh, sharded, vary
+from .sharding import get_partition_spec, mesh
 from .timestep import Timestep
 from .transition import Transition
 from .typing import Array, Key, PyTree
@@ -73,6 +73,7 @@ __all__ = [
     "load_weights",
     "log_schedule",
     "mesh",
+    "get_partition_spec",
     "place",
     "quantize",
     "quantized_dot_general",
@@ -80,9 +81,7 @@ __all__ = [
     "remove_batch_axis",
     "remove_feature_axis",
     "remove_time_axis",
-    "sharded",
     "take",
-    "vary",
     "vmap",
 ]
 

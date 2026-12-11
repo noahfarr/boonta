@@ -215,7 +215,7 @@ def test_the_config_hands_the_device_count_and_pool_size_to_the_dataset(monkeypa
         datasets.registry, "minari", lambda dataset_id, **kwargs: received.update(kwargs)
     )
     run = OmegaConf.merge(
-        {"environment": {"env_id": "hopper"}, "podracer": {"config": {"mesh": {"count": 2}}}},
+        {"environment": {"env_id": "hopper"}, "mesh": {"num_devices": 2}},
         {"dataset": OmegaConf.load(CONFIGS / "minari/mujoco/expert.yaml")},
     )
     datasets.make(**run.dataset)
