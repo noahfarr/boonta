@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import optax
 from flax import struct
+from jax.sharding import PartitionSpec as P
 
 from boonta import environments
 from boonta.algorithms.bc import BC, BCConfig
@@ -25,7 +26,7 @@ from boonta.utils import Transition, mesh
 
 @struct.dataclass(frozen=True)
 class BundledState:
-    transitions: Transition = struct.field(metadata={"axis": "data"})
+    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Bundled:
@@ -41,7 +42,7 @@ class Bundled:
     def sample(self, state, key, batch_shape):
         leaf, *_ = jax.tree.leaves(state.transitions)
         index = jax.random.randint(key, batch_shape, 0, leaf.shape[0])
-        return jax.tree.map(lambda x: x[index], state.transitions)
+        return state, jax.tree.map(lambda x: x[index], state.transitions)
 
     def close(self):
         pass
@@ -310,23 +311,19 @@ def policy(pilot, algorithm):
 def anakin(pilot, track, h):
     algorithm = PILOTS[pilot](track, h)
     environment = wrap(game(track), h["num_envs"])
-    config = AnakinConfig(rollout_length=h["num_steps"], mesh=mesh(1))
+    config = AnakinConfig(rollout_length=h["num_steps"])
     return Anakin(config, algorithm, environment)
 
 
 def sebulba(pilot, track, h):
     algorithm = PILOTS[pilot](track, h)
     environment = wrap(game(track), h["num_envs"])
-    config = SebulbaConfig(
-        rollout_length=h["num_steps"],
-        learner=mesh(1),
-        actor=mesh(1),
-    )
+    config = SebulbaConfig(rollout_length=h["num_steps"], actor=mesh(1))
     return Sebulba(config, algorithm, environment)
 
 
 def quadinaros(pilot, track, h, transitions):
     algorithm = PILOTS[pilot](track, h)
     environment = wrap(game(track), h["num_envs"])
-    config = QuadinarosConfig(batch_shape=(h["batch_size"],), mesh=mesh(1))
+    config = QuadinarosConfig(batch_shape=(h["batch_size"],))
     return Quadinaros(config, algorithm, environment, Bundled(transitions))

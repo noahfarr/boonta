@@ -9,7 +9,7 @@ import jax
 import lox
 import numpy as np
 
-from boonta.podracers import anakin
+from boonta.utils import mesh
 
 import pilots
 from menu import DATASETS, HYPERPARAMETERS
@@ -19,7 +19,8 @@ DATA = pathlib.Path(__file__).resolve().parent / "data"
 
 def train(pilot, track, num_steps, seed=0):
     racer = pilots.anakin(pilot, track, HYPERPARAMETERS[pilot, track])
-    podracer = anakin.make(racer.config, racer.algorithm, racer.environment)
+    jax.set_mesh(mesh(1))
+    podracer = racer
     state = podracer.init(jax.random.key(seed))
     updates = num_steps // podracer.batch_size
     chunk = max(1, updates // 10)
