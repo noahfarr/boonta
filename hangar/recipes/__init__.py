@@ -9,21 +9,28 @@ from omegaconf import OmegaConf
 
 from .. import resolvers  # noqa: F401 -- registers OmegaConf resolvers on import
 
-ENVIRONMENTS = Path(__file__).parents[1] / "config" / "environment"
+ENVIRONMENT_CONFIGS = Path(__file__).parents[1] / "config" / "environment"
 
 
-def environments(prefix: str) -> list[str]:
-    files = [ENVIRONMENTS / f"{prefix}.yaml", *sorted((ENVIRONMENTS / prefix).rglob("*.yaml"))]
-    found = [str(file.relative_to(ENVIRONMENTS).with_suffix("")) for file in files if file.exists()]
-    assert found, f"there is no environment config at {prefix}"
-    return found
+def environment_paths(prefix: str) -> list[str]:
+    configs = [
+        ENVIRONMENT_CONFIGS / f"{prefix}.yaml",
+        *sorted((ENVIRONMENT_CONFIGS / prefix).rglob("*.yaml")),
+    ]
+    paths = [
+        str(config.relative_to(ENVIRONMENT_CONFIGS).with_suffix(""))
+        for config in configs
+        if config.exists()
+    ]
+    assert paths, f"there is no environment config at {prefix}"
+    return paths
 
 
-def covering(entries: dict, path: str) -> list:
+def covering_settings(settings_by_prefix: dict, environment_path: str) -> list:
     return [
-        entries[key]
-        for key in sorted(entries, key=len)
-        if key == "" or f"{path}/".startswith(f"{key}/")
+        settings_by_prefix[prefix]
+        for prefix in sorted(settings_by_prefix, key=len)
+        if prefix == "" or f"{environment_path}/".startswith(f"{prefix}/")
     ]
 
 
@@ -38,28 +45,54 @@ def recipe(
     groups: dict | None = None,
     search_space: dict | None = None,
 ):
+    prefixes = [environment] if isinstance(environment, str) else environment
+    hyperparameters = hyperparameters or {}
+    curricula = {"default": {}, **(curricula or {})}
     inputs = {
         name: f"${{{name}}}"
         for name, parameter in inspect.signature(make).parameters.items()
         if parameter.default is parameter.empty
     }
-    defaults = [{"/podracer": podracer}, *({f"/{group}": option} for group, option in (groups or {}).items()), "_self_"]
-    space = {"search_space": search_space} if search_space else {}
-    curricula = {"default": {}, **(curricula or {})}
+    defaults = [
+        {"/podracer": podracer},
+        *({f"/{group}": option} for group, option in (groups or {}).items()),
+        "_self_",
+    ]
 
-    for prefix in [environment] if isinstance(environment, str) else environment:
-        for path in environments(prefix):
-            for curriculum, extra in curricula.items():
-                if curriculum != "default" and not covering(extra, path):
-                    continue
-                values = OmegaConf.to_container(
-                    OmegaConf.merge({}, *covering(hyperparameters or {}, path), *covering(extra, path))
+    for prefix in prefixes:
+        for environment_path in environment_paths(prefix):
+            for curriculum, curriculum_hyperparameters in curricula.items():
+                curriculum_settings = covering_settings(
+                    curriculum_hyperparameters, environment_path
                 )
-                knobs = values.pop("recipe", {})
-                node = builds(make, populate_full_signature=True, hydra_recursive=False, **inputs, **knobs)
+                if curriculum != "default" and not curriculum_settings:
+                    continue
+
+                settings = OmegaConf.to_container(
+                    OmegaConf.merge(
+                        {},
+                        *covering_settings(hyperparameters, environment_path),
+                        *curriculum_settings,
+                    )
+                )
+                knobs = settings.pop("recipe", {})
+                config = {
+                    "defaults": list(defaults),
+                    "recipe": builds(
+                        make,
+                        populate_full_signature=True,
+                        hydra_recursive=False,
+                        **inputs,
+                        **knobs,
+                    ),
+                    **settings,
+                }
+                if search_space is not None:
+                    config["search_space"] = search_space
+
                 store(
-                    {"defaults": list(defaults), "recipe": node, **values, **space},
-                    group=f"recipe/{algorithm}/{path}",
+                    config,
+                    group=f"recipe/{algorithm}/{environment_path}",
                     name=curriculum,
                     package="_global_",
                 )
