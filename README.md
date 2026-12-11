@@ -28,7 +28,7 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 ## In the hangar
 
 **Algorithms**
-- On-policy: [PPO](https://arxiv.org/abs/1707.06347), [REPPO](https://arxiv.org/abs/2507.11019), [PQN](https://arxiv.org/abs/2407.04811), [GRPO](https://arxiv.org/abs/2402.03300)
+- On-policy: [PPO](https://arxiv.org/abs/1707.06347), [REPPO](https://arxiv.org/abs/2507.11019), [PQN](https://arxiv.org/abs/2407.04811), [GRPO](https://arxiv.org/abs/2402.03300), [Flow-GRPO](https://arxiv.org/abs/2505.05470)
 - Off-policy: [DQN](https://arxiv.org/abs/1312.5602), [SAC](https://arxiv.org/abs/1801.01290)
 - Offline: BC, [IQL](https://arxiv.org/abs/2110.06169)
 - Recurrent: PPO, PQN, GRPO, DQN, SAC, BC
