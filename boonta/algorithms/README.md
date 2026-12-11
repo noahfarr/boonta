@@ -183,3 +183,11 @@ Each candidate gets `num_envs / population_size` rollouts, and fitness
 averages their first episode returns up to `podracer.config.rollout_length`. For
 Brax, set that horizon to 1000 to score full-length episodes under the default
 environment limit.
+
+## Flow-GRPO
+
+[Flow-GRPO](https://arxiv.org/abs/2505.05470) trains a flow-matching policy with GRPO. The network is a velocity field, called as `network(obs, x, time)` with one time per sample, not a head returning a distribution: time runs from 1, which is noise, to 0, the action, and the velocity points from the action towards the noise. `step` starts from Gaussian noise and takes `num_denoising_steps` steps of the SDE the paper derives from the flow's ODE, whose noise grows with `noise_level`, `a` in the paper. Each step is Gaussian, so it has a log-probability, which is the mean of its log-density over the action's dimensions, as in the official code. `step` returns the last latent as the action and stores the whole chain and every step's log-probability in `aux`.
+
+`update` replays each step of each chain: the ratio of a step's log-probability now to when it was sampled is clipped as in GRPO, and every step of a transition shares its group-relative advantage, clipped to `advantage_clip`. With `kl_coefficient` above 0, the loss adds the Gaussian KL from each step to the same step under the initial parameters. A minibatch holds transitions, as in GRPO, and the loss covers all their denoising steps. Temperature scales the noise level, so evaluation at temperature 0 integrates the ODE with Euler steps.
+
+As in GRPO, a group shares its start: wrap the environment in `Group(num_steps=<rollout length>, group_size=algorithm.group_size)` after its auto-reset. A policy that acts in chunks, such as π0, wraps the environment in `ChunkAction` and takes the chunk as its action.

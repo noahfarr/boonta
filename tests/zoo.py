@@ -1,3 +1,4 @@
+import math
 from functools import partial
 
 import flax.linen as nn
@@ -8,6 +9,7 @@ from jax.sharding import NamedSharding
 
 from boonta.algorithms.bc import BC, BCConfig
 from boonta.algorithms.dqn import DQN, DQNConfig
+from boonta.algorithms.flow_grpo import FlowGRPO, FlowGRPOConfig
 from boonta.algorithms.grpo import GRPO, GRPOConfig
 from boonta.algorithms.iql import IQL, IQLConfig
 from boonta.algorithms.mmd import MMD, MMDConfig
@@ -300,6 +302,55 @@ def grpo(
             gamma=0.99,
         ),
         network=Network(feature_extractor=encoder(), head=policy(environment)),
+        optimizer=optimizer or adam(),
+        auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(
+        algorithm,
+        group(environment, num_envs, num_steps, group_size),
+        num_envs,
+        num_steps,
+    )
+
+
+class Velocity(nn.Module):
+    @nn.compact
+    def __call__(self, obs, x, time):
+        batch_size, *shape = x.shape
+        h = jnp.concatenate(
+            [
+                obs.reshape(batch_size, -1),
+                x.reshape(batch_size, -1),
+                jnp.expand_dims(time, -1),
+            ],
+            axis=-1,
+        )
+        h = nn.relu(nn.Dense(WIDTH)(h))
+        h = nn.relu(nn.Dense(WIDTH)(h))
+        return nn.Dense(math.prod(shape))(h).reshape(x.shape)
+
+
+def flow_grpo(
+    environment,
+    num_envs=64,
+    num_steps=1,
+    podracer=online,
+    optimizer=None,
+    auxiliary_losses=(),
+    group_size=8,
+    kl_coefficient=0.0,
+):
+    algorithm = FlowGRPO(
+        cfg=FlowGRPOConfig(
+            group_size=group_size,
+            num_minibatches=4,
+            update_epochs=2,
+            clip_coefficient=0.2,
+            kl_coefficient=kl_coefficient,
+            gamma=0.99,
+            num_denoising_steps=4,
+        ),
+        network=Velocity(),
         optimizer=optimizer or adam(),
         auxiliary_losses=auxiliary_losses,
     )

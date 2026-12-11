@@ -3,6 +3,7 @@ from .auxiliary_losses import DR3, Anchor
 from .bc import BC
 from .dqn import DQN
 from .eggroll import EGGROLL
+from .flow_grpo import FlowGRPO
 from .grpo import GRPO
 from .iql import IQL
 from .mmd import MMD
@@ -22,6 +23,7 @@ __all__ = [
     "DQN",
     "DR3",
     "EGGROLL",
+    "FlowGRPO",
     "GRPO",
     "IQL",
     "MMD",
