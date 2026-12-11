@@ -5,4 +5,4 @@ defaults:
   - _self_
 
 environment:
-  env_id: Isaac-Repose-Cube-Shadow-Direct-v0
+  env_id: Isaac-Reorient-Cube-Shadow-Direct
