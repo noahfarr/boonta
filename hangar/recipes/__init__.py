@@ -26,10 +26,10 @@ def environment_paths(prefix: str) -> list[str]:
     return paths
 
 
-def covering_settings(settings_by_prefix: dict, environment_path: str) -> list:
+def covering_settings(settings: dict, environment_path: str) -> list:
     return [
-        settings_by_prefix[prefix]
-        for prefix in sorted(settings_by_prefix, key=len)
+        settings[prefix]
+        for prefix in sorted(settings, key=len)
         if prefix == "" or f"{environment_path}/".startswith(f"{prefix}/")
     ]
 
