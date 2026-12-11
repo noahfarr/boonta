@@ -514,7 +514,7 @@ def test_debrief_prints_the_evaluation_command_of_a_run_that_saved_a_checkpoint(
     debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 20_000_000, 3.5, 4000.0)
 
     printed = capsys.readouterr().out
-    for shown in ("20,000,000", "training/return", "3.5", "1:06:40", "saved"):
+    for shown in ("20,000,000", "training/return", "3.5", "1:06:40"):
         assert shown in printed
     assert f"boonta evaluate checkpoint={tmp_path} algorithm=ippo" in printed
 
@@ -523,7 +523,7 @@ def test_debrief_says_so_when_no_checkpoint_was_saved(capsys, tmp_path):
     debrief(OmegaConf.create({"metric": "training/return"}), tmp_path, TRAINED_WITH, 1_000, float("-inf"), 30.0)
 
     printed = capsys.readouterr().out
-    assert "not saved" in printed and "n/a" in printed
+    assert "no checkpoint saved" in printed and "n/a" in printed
     assert "boonta evaluate" not in printed
     assert "logger=[dashboard,orbax] artisan=checkpoint" in printed
 

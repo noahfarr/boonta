@@ -124,27 +124,22 @@ def brief(cfg) -> None:
 
 
 def debrief(cfg, run_dir, overrides, step: int, score: float, duration: float) -> None:
-    has_checkpoint = (Path(run_dir) / "checkpoints").is_dir()
-    rows = [
-        ("steps", f"{step:,}"),
-        (str(cfg.metric), f"{score:.4g}" if np.isfinite(score) else "n/a"),
-        ("time", str(datetime.timedelta(seconds=int(duration)))),
-        ("run", str(run_dir)),
-        ("checkpoint", "saved" if has_checkpoint else "not saved"),
+    result = f"{score:.4g}" if np.isfinite(score) else "n/a"
+    lines = [
+        "",
+        f"finished {step:,} steps in {datetime.timedelta(seconds=int(duration))}",
+        f"  {cfg.metric}  {result}",
+        f"  run  {run_dir}",
+        "",
     ]
-    lines = panel(("finished", "value"), rows, None, set(), shutil.get_terminal_size().columns)
-    if has_checkpoint:
+    if (Path(run_dir) / "checkpoints").is_dir():
         overrides = [
             override
             for override in overrides
             if re.split(r"[./=]", override.lstrip("+~"))[0] not in DROPPED_OVERRIDES
         ]
         command = "boonta evaluate " + shlex.join([f"checkpoint={run_dir}", *overrides])
-        lines += ["", "evaluate this run with", "", f"  {command}"]
+        lines += ["evaluate with", f"  {command}"]
     else:
-        lines += [
-            "",
-            "no checkpoint was saved, so there is nothing to evaluate",
-            "train again with logger=[dashboard,orbax] artisan=checkpoint to keep one",
-        ]
-    print("\n".join(["", *lines, ""]), flush=True)
+        lines += ["no checkpoint saved; add logger=[dashboard,orbax] artisan=checkpoint to keep one"]
+    print("\n".join([*lines, ""]), flush=True)
