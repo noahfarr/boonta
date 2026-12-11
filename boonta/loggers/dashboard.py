@@ -1,15 +1,3 @@
-"""A live terminal dashboard for a training run.
-
-Its layout follows the terminal dashboard of PufferLib
-(https://github.com/PufferAI/PufferLib): one box, as wide as the terminal up to
-120 columns, with the run, its
-speed and the system's use, then every other logged group, all as equal
-columns of three,
-dimmed labels and units, and a single line when the terminal is too narrow.
-It is monochrome. When output is not a
-terminal, it prints one plain line per epoch instead.
-"""
-
 import atexit
 import signal
 import sys
@@ -38,7 +26,6 @@ SPEEDS = (
     ("Rollout", "rollout/SPS"),
     ("Update", "update/SPS"),
 )
-# The system monitor's keys, shown in the System column.
 SYSTEM = (
     ("GPU", "gpu/utilization", "percent"),
     ("VRAM", "gpu/memory_consumption", "G"),
@@ -48,8 +35,6 @@ SYSTEM = (
     ("Overhead", "monitor/overhead", "s"),
 )
 COMPILE = "monitor/compilation_time"
-# Monochrome, in the terminal's own colors, so it reads on light and dark
-# terminals: bold headings, dimmed labels and units, plain values.
 THEME = Theme(
     {
         "boonta.name": "bold",
@@ -94,7 +79,6 @@ def number(value: float) -> str:
 
 
 def cell(value: str) -> RichText:
-    """A value with its unit letters dimmed."""
     text = RichText(justify="right")
     numeric = any(character.isdigit() for character in value)
     for character in value:
@@ -205,7 +189,6 @@ class DashboardLogger:
         return f"{done}/{self.num_epochs}"
 
     def line(self) -> str:
-        """One plain line per epoch, for logs that are not a terminal."""
         parts = [f"step {abbreviate(self.step)}"]
         if self.total_timesteps:
             parts[0] += f"/{abbreviate(self.total_timesteps)}"
@@ -220,8 +203,6 @@ class DashboardLogger:
         return " · ".join(parts)
 
     def groups(self) -> dict[str, list[tuple[str, float]]]:
-        """Every logged group, in logged order, without the keys the header,
-        the run and the speed columns already show."""
         shown = {key for _, key in SPEEDS} | {key for _, key, _ in SYSTEM} | {COMPILE}
         groups = {}
         for key, value in self.metrics.items():
@@ -276,7 +257,6 @@ class DashboardLogger:
         return sections
 
     def rows(self) -> list:
-        """Every section in rows of three equal columns."""
         sections, rows = self.sections(), []
         for index in range(0, len(sections), 3):
             row = Table.grid(padding=(0, 2), expand=True)
