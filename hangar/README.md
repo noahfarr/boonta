@@ -41,7 +41,7 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `scoring` | `best`, `final`, `mean`: how a run's returns become its score for a sweeper | `best` |
 | `recipe` | `<algorithm>/<environment>/<curriculum>`, stored by the recipes in Python | picked from `algorithm`, `environment` and `curriculum` |
 
-Loggers and artisans combine as lists, for example `logger=[file,wandb] artisan=[checkpoint]`. Saving checkpoints to disk takes both the `checkpoint` artisan and the `orbax` logger.
+The `dashboard` logger's layout follows the terminal dashboard of [PufferLib](https://github.com/PufferAI/PufferLib). When output is not a terminal, as in a SLURM log, it prints one plain line per epoch instead. Loggers and artisans combine as lists, for example `logger=[file,wandb] artisan=[checkpoint]`. Saving checkpoints to disk takes both the `checkpoint` artisan and the `orbax` logger.
 
 ## Recipes
 

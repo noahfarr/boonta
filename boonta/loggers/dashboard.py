@@ -1,21 +1,45 @@
+"""A live terminal dashboard for a training run.
+
+Its layout follows the terminal dashboard of PufferLib
+(https://github.com/PufferAI/PufferLib): one fixed-width box with the run, its
+speed and its losses side by side, the episode statistics below, units in grey,
+and a single line when the terminal is too narrow. When output is not a
+terminal, it prints one plain line per epoch instead.
+"""
+
 import atexit
 import signal
 import sys
 import threading
-from collections import defaultdict
-from typing import Any
+import time
+from datetime import timedelta
 
 import jax
 import numpy as np
 from rich import box
-from rich.console import Console
+from rich.console import Console, Group
 from rich.live import Live
-from rich.progress import (BarColumn, Progress, SpinnerColumn, TextColumn,
-                           TimeElapsedColumn, TimeRemainingColumn)
+from rich.panel import Panel
+from rich.progress import BarColumn, Progress, TimeElapsedColumn, TimeRemainingColumn
 from rich.table import Table
+from rich.text import Text as RichText
 
 from boonta.artisans import Metrics, Text
 from boonta.utils import PyTree
+
+WIDTH = 80
+SPEEDS = (
+    ("Training", "training/SPS"),
+    ("Environment", "environment/SPS"),
+    ("Rollout", "rollout/SPS"),
+    ("Update", "update/SPS"),
+)
+HEADER_GROUPS = ("monitor", "gpu", "cpu", "summary")
+SPEED_GROUPS = ("environment", "rollout", "update")
+EPISODE_GROUP = "training"
+PODRACER = "🏎️"
+TRACK = 18
+
 
 def _uncover() -> None:
     stream = sys.__stdout__
@@ -24,47 +48,76 @@ def _uncover() -> None:
         stream.flush()
 
 
+def abbreviate(value: float) -> str:
+    for suffix in ("", "K", "M", "B"):
+        if abs(value) < 1000:
+            return f"{value:.1f}{suffix}" if suffix else f"{value:.0f}"
+        value /= 1000
+    return f"{value:.1f}T"
+
+
+def number(value: float) -> str:
+    if value != 0 and abs(value) < 0.001:
+        return f"{value:.2e}"
+    if abs(value) >= 10_000:
+        return abbreviate(value)
+    if abs(value) >= 100:
+        return f"{value:.1f}"
+    if abs(value) >= 10:
+        return f"{value:.2f}"
+    return f"{value:.3f}"
+
+
+def cell(value: str) -> RichText:
+    """A value with its unit letters greyed, as in PufferLib's dashboard."""
+    text = RichText(justify="right")
+    numeric = any(character.isdigit() for character in value)
+    for character in value:
+        text.append(character, style="grey50" if numeric and character in "%KMBTGs" else "white")
+    return text
+
+
 class DashboardLogger:
     def __init__(
         self,
         total_timesteps=0,
         refresh_per_second=10,
         summary=None,
-        max_rows=12,
+        num_epochs=None,
+        max_rows=10,
         **kwargs,
     ):
         if jax.process_index() != 0:
             return
         self.summary = {**(summary or {})}
-        if total_timesteps:
-            self.summary["Total Timesteps"] = total_timesteps
+        self.total_timesteps = total_timesteps
+        self.num_epochs = num_epochs
         self.max_rows = max_rows
         self.generations = {}
-        self._metrics = {}
-        self._step = 0
+        self.metrics = {}
+        self.step = 0
+        self.frame = 0
+        self.start = time.monotonic()
 
         self.console = Console()
-
         self.progress = Progress(
-            TextColumn("[progress.description]{task.description}"),
-            SpinnerColumn(),
             TimeElapsedColumn(),
             BarColumn(bar_width=None),
             TimeRemainingColumn(),
             expand=True,
             console=self.console,
         )
-        self.progress_task = self.progress.add_task("Progress", total=total_timesteps)
+        self.task = self.progress.add_task("", total=total_timesteps or None)
 
-        dashboard = self.build_dashboard({}, 0, self.progress, self.progress_task)
-
-        self.live = Live(
-            dashboard,
-            console=self.console,
-            refresh_per_second=refresh_per_second,
-            transient=False,
-        )
-        self.live.start()
+        self.live = None
+        if self.console.is_terminal:
+            self.live = Live(
+                self,
+                console=self.console,
+                refresh_per_second=refresh_per_second,
+                transient=False,
+            )
+            self.live.start()
         atexit.register(_uncover)
         if threading.current_thread() is threading.main_thread():
             for received in (signal.SIGINT, signal.SIGTERM):
@@ -75,33 +128,28 @@ class DashboardLogger:
         if jax.process_index() != 0:
             return
         step = int(np.asarray(steps).max())
-        metrics = {
-            k: np.array([np.asarray(row).mean() for row in v], dtype=np.float64)
-            for k, v in data.items()
-        }
-        if step == self._step:
-            metrics = {**self._metrics, **metrics}
-        self._metrics, self._step = metrics, step
-        self.progress.update(self.progress_task, completed=step)
-        dashboard = self.build_dashboard(
-            metrics, step, self.progress, self.progress_task
-        )
-        self.live.update(dashboard, refresh=True)
+        metrics = {key: float(np.mean([np.mean(row) for row in value])) for key, value in data.items()}
+        self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
+        self.step = step
+        self.progress.update(self.task, completed=step)
+        if self.live is not None:
+            self.live.refresh()
+        else:
+            self.console.print(self.line(), soft_wrap=True)
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
             self.log({k: np.reshape(v, (1, 1)) for k, v in artifact.data.items()}, steps=step)
         if jax.process_index() == 0 and isinstance(artifact, Text):
             self.generations[artifact.name] = artifact.data
-            self.live.update(
-                self.build_dashboard(
-                    self._metrics, self._step, self.progress, self.progress_task
-                ),
-                refresh=True,
-            )
+            if self.live is not None:
+                self.live.refresh()
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
-        pass
+        if jax.process_index() != 0:
+            return
+        for key, value in data.items():
+            self.summary[key] = abbreviate(float(value)) if np.isscalar(value) else value
 
     def interrupted(self, previous):
         def handle(received, frame):
@@ -120,106 +168,128 @@ class DashboardLogger:
     def finish(self) -> None:
         if jax.process_index() != 0:
             return
-        self.live.stop()
-        self.console.show_cursor(True)
+        if self.live is not None:
+            self.live.stop()
+            self.console.show_cursor(True)
         _uncover()
         atexit.unregister(_uncover)
 
-    def group(self, data: dict[str, PyTree]) -> dict[str, dict[str, Any]]:
-        groups = defaultdict(dict)
-        for key, value in data.items():
-            if "/" in key:
-                prefix, name = key.split("/", 1)
-                groups[prefix][name] = value
-            else:
-                groups[""][key] = value
-        return dict(groups)
+    def epoch(self) -> str:
+        if not (self.total_timesteps and self.num_epochs):
+            return ""
+        done = round(self.step * self.num_epochs / self.total_timesteps)
+        return f"{done}/{self.num_epochs}"
 
-    def build_table(self, heading: str, metrics: dict[str, PyTree]) -> Table:
-        table = Table(box=None, expand=True)
-        table.add_column(heading, justify="left", width=20, style="yellow")
-        table.add_column("Value", justify="right", width=10, style="green")
-        items = list(metrics.items())
-        cap = self.max_rows
-        hidden = 0
-        if cap and len(items) > cap:
-            items = sorted(items, key=lambda kv: -abs(float(np.mean(kv[1]))))
-            hidden = len(items) - (cap - 1)
-            items = items[: cap - 1]
-        for name, value in items:
-            mean, std = np.mean(value), np.std(value)
-            if 0 < abs(mean) < 0.001:
-                fmt = ".3e"
-            elif abs(mean) >= 10000:
-                fmt = "_.0f"
-            else:
-                fmt = ".3f"
-            value_str = f"{mean:{fmt}} ± {std:{fmt}}" if std != 0 else f"{mean:{fmt}}"
-            table.add_row(name, value_str)
-        if hidden:
-            table.add_row(f"(+{hidden} more)", "", style="dim")
-        return table
+    def line(self) -> str:
+        """One plain line per epoch, for logs that are not a terminal."""
+        parts = [f"step {abbreviate(self.step)}"]
+        if self.total_timesteps:
+            parts[0] += f"/{abbreviate(self.total_timesteps)}"
+        if self.epoch():
+            parts.append(f"epoch {self.epoch()}")
+        if "training/SPS" in self.metrics:
+            parts.append(f"{abbreviate(self.metrics['training/SPS'])} SPS")
+        parts += [f"{name} {number(value)}" for name, value in self.episode_statistics()[:2]]
+        parts.append(f"{timedelta(seconds=int(time.monotonic() - self.start))} elapsed")
+        return " · ".join(parts)
 
-    def preview(self, text: str, head: int = 6, tail: int = 6) -> str:
-        words = text.split()
-        if len(words) <= head + tail:
-            return " ".join(words)
-        return " ".join(words[:head]) + " … " + " ".join(words[-tail:])
+    def episode_statistics(self) -> list[tuple[str, float]]:
+        return [
+            (key.split("/", 1)[1], value)
+            for key, value in self.metrics.items()
+            if key.startswith(f"{EPISODE_GROUP}/") and not key.endswith("/SPS")
+        ]
 
-    def build_artifacts(self) -> Table:
-        table = Table(box=None, expand=True)
-        table.add_column("Artifact", justify="left", width=20, style="cyan")
-        table.add_column("Preview", justify="left", style="white", overflow="ellipsis")
+    def losses(self) -> list[tuple[str, float]]:
+        hidden = (*HEADER_GROUPS, *SPEED_GROUPS, EPISODE_GROUP)
+        return [
+            (key, value)
+            for key, value in self.metrics.items()
+            if "/" in key and key.split("/", 1)[0] not in hidden
+        ]
+
+    def header(self) -> Table:
+        self.frame += 1
+        position = (TRACK - 1) - self.frame % TRACK
+        track = RichText(" " * position + PODRACER + " " * (TRACK - 1 - position))
+        usage = RichText()
+        for label, key, scale, unit in (
+            ("GPU", "gpu/utilization", 100, "%"),
+            ("VRAM", "gpu/memory_consumption", 1, "G"),
+            ("RAM", "cpu/memory_consumption", 1, "G"),
+        ):
+            if key in self.metrics:
+                usage.append(f"  {label} ", style="cyan")
+                usage.append_text(cell(f"{self.metrics[key] * scale:.0f}{unit}" if unit == "%" else f"{self.metrics[key]:.1f}{unit}"))
+        grid = Table.grid(expand=True)
+        grid.add_column(justify="left")
+        grid.add_column(justify="center")
+        grid.add_column(justify="right")
+        grid.add_row(RichText("boonta", style="bold cyan"), track, usage)
+        return grid
+
+    def columns(self) -> Table:
+        run = [(key, str(value)) for key, value in self.summary.items()]
+        run += [(key.split("/", 1)[1], number(value)) for key, value in self.metrics.items() if key.startswith("summary/")]
+        run.append(("Steps", abbreviate(self.step)))
+        if self.epoch():
+            run.append(("Epoch", self.epoch()))
+        speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
+        if "monitor/compilation_time" in self.metrics:
+            speed.append(("Compile", f"{self.metrics['monitor/compilation_time']:.0f}s"))
+        losses = []
+        for key, value in self.losses():
+            group, name = key.split("/", 1)
+            if not losses or losses[-1][2] != group:
+                losses.append((group, "", group))
+            losses.append((f"  {name}", number(value), group))
+        if len(losses) > self.max_rows:
+            losses = [*losses[: self.max_rows - 1], (f"+{len(losses) - self.max_rows + 1} more", "", "")]
+        losses = [(label, value) for label, value, _ in losses]
+
+        grid = Table.grid(padding=(0, 1), expand=True)
+        for width, justify in ((11, "left"), (14, "right"), (11, "left"), (6, "right"), (18, "left"), (8, "right")):
+            grid.add_column(width=width, justify=justify)
+        heads = [("Run", ""), ("Speed", "SPS"), ("Losses", "")]
+        grid.add_row(*(item for label, unit in heads for item in (RichText(label, style="bold"), RichText(unit, style="grey50"))))
+        for index in range(max(len(run), len(speed), len(losses))):
+            row = []
+            for entries in (run, speed, losses):
+                label, value = entries[index] if index < len(entries) else ("", "")
+                heading = entries is losses and label and not label.startswith(("  ", "+"))
+                row += [RichText(label, style="bold" if heading else "cyan"), cell(value)]
+            grid.add_row(*row)
+        return grid
+
+    def statistics(self) -> Table:
+        grid = Table.grid(padding=(0, 1), expand=True)
+        for width, justify in ((24, "left"), (10, "right"), (24, "left"), (10, "right")):
+            grid.add_column(width=width, justify=justify)
+        entries = self.episode_statistics()[: 2 * self.max_rows]
+        for index in range(0, len(entries), 2):
+            row = []
+            for name, value in entries[index : index + 2]:
+                row += [RichText(name, style="cyan"), cell(number(value))]
+            grid.add_row(*row)
+        return grid
+
+    def generations_table(self) -> Table:
+        grid = Table.grid(padding=(0, 1), expand=True)
+        grid.add_column(width=18, style="cyan")
+        grid.add_column(overflow="ellipsis", no_wrap=True)
         for name, text in self.generations.items():
-            table.add_row(name, self.preview(text))
-        return table
+            grid.add_row(name, " ".join(text.split()))
+        return grid
 
-    def build_dashboard(
-        self, data: dict[str, PyTree], step: int, progress: Progress, task: Any
-    ) -> Table:
-        dashboard = Table(
-            box=box.ROUNDED,
-            expand=True,
-            show_header=False,
-            border_style="white",
-        )
-
-        dynamic_summary = {
-            k.split("/", 1)[1]: v for k, v in data.items() if k.startswith("summary/")
-        }
-        items = [*self.summary.items(), *dynamic_summary.items()]
-        if data:
-            items.append(("Step", f"{int(step):_}"))
-        left = Table(box=None, expand=True)
-        left.add_column("Summary", justify="left", width=16, style="white")
-        left.add_column("Value", justify="right", width=8, style="white")
-        right = Table(box=None, expand=True)
-        right.add_column("Summary", justify="left", width=16, style="white")
-        right.add_column("Value", justify="right", width=8, style="white")
-        for i, (key, value) in enumerate(items):
-            table = left if i % 2 == 0 else right
-            value_str = f"{value:_}" if isinstance(value, int) else f"{value}"
-            table.add_row(key, value_str, style="white")
-        summary_row = Table(box=None, expand=True, pad_edge=False)
-        summary_row.add_row(left, right)
-        dashboard.add_row(summary_row)
-
-        groups = self.group(data)
-        groups.pop("summary", None)
-        group_names = list(groups.keys())
-
-        for i in range(0, len(group_names), 2):
-            pair = group_names[i : i + 2]
-            tables = [self.build_table(name, groups[name]) for name in pair]
-            row = Table(box=None, expand=True, pad_edge=False)
-            row.add_row(*tables)
-            dashboard.add_row(row)
-
+    def __rich__(self):
+        if self.console.width < WIDTH:
+            line = RichText(self.line(), no_wrap=True)
+            line.truncate(self.console.width, overflow="ellipsis")
+            return line
+        parts = [self.header(), "", self.columns()]
+        if self.episode_statistics():
+            parts += ["", self.statistics()]
         if self.generations:
-            dashboard.add_row(self.build_artifacts())
-
-        dashboard.add_row("")
-        progress.update(task, completed=int(step))
-        dashboard.add_row(progress)
-
-        return dashboard
+            parts += ["", self.generations_table()]
+        parts += ["", self.progress]
+        return Panel(Group(*parts), box=box.ROUNDED, width=WIDTH, padding=(0, 1))
