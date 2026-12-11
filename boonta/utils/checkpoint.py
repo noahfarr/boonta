@@ -122,7 +122,13 @@ def load_checkpoint(path, target=None):
         data = path.read_bytes()
         if target is None:
             return serialization.msgpack_restore(data)
-        return serialization.from_bytes(target, data)
+        return jax.tree.map(
+            lambda leaf, reference: jax.device_put(leaf, reference.sharding)
+            if isinstance(reference, jax.Array)
+            else leaf,
+            serialization.from_bytes(target, data),
+            target,
+        )
 
     import orbax.checkpoint as ocp
 
