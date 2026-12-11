@@ -14,7 +14,9 @@ recipe(
     "ppo",
     "gymnax/minatar",
     groups={"intrinsic_reward": "none"},
-    search_space="ppo/gymnax/minatar",
+    search_space={
+        "recipe.learning_rate": {"distribution": "log_normal", "min": 2.5e-5, "max": 2.5e-3, "center": 2.5e-4},
+    },
     hyperparameters={
         "gymnax/minatar": {"num_steps": 20_000_000},
     },
@@ -160,10 +162,14 @@ curricula={
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(curriculum)(agent, env)`, and Hydra builds the factories when the curriculum is instantiated.
 
-`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": "none"}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen. `search_space` names the sweepers' search space in `config/search_space/`.
+`groups` picks config groups for this recipe's runs only, such as `{"cell": "gru", "stack": "default"}` for a recipe that builds a recurrent stack. `{"intrinsic_reward": "none"}` lets `intrinsic_reward=rnd` select RND. `rnd.yaml` is a partial of `RND` with its settings, and the recipe builds RND's networks and optimizer and passes them in, so a recipe supports each intrinsic reward it builds networks for and rejects the others, and `{"dataset": "fineweb"}` picks a dataset. A group the recipe does not list cannot be chosen.
 
 Run the recipe with
 
 ```bash
 uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 ```
+
+## Search space
+
+`search_space` is the space the sweepers search, written in the recipe next to the knobs and hyperparameters it tunes. It maps each config key to its `distribution`, `min` and `max`, and optionally its `center`, `scale` and `rounding_factor`, and lands in the run's top-level `search_space` key. Keys can be anything the run's config has, such as `recipe.learning_rate`, `algorithm.entropy_coefficient` or `environment.num_envs`. See [Sweeps](../README.md#sweeps).

@@ -101,7 +101,20 @@ recipe(
     groups={
         "intrinsic_reward": "none",
     },
-    search_space="ppo/gymnax/minatar",
+    search_space={
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 2.5e-5,
+            "max": 2.5e-3,
+            "center": 2.5e-4,
+        },
+        "algorithm.entropy_coefficient": {
+            "distribution": "log_normal",
+            "min": 1e-3,
+            "max": 3e-1,
+            "center": 1e-2,
+        },
+    },
     hyperparameters={
         "": {
             "podracer": {
