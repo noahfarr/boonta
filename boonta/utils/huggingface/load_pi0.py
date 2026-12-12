@@ -1,3 +1,4 @@
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
@@ -129,15 +130,20 @@ def load_pi0(
     def leaf(path, target):
         keys = tuple(entry.key for entry in path)
         source, transform = sources[keys]
-        weight = transform(jnp.asarray(state[source]), target.shape)
-        return weight.astype(target.dtype)
+        value = nn.unbox(target)
+        weight = transform(jnp.asarray(state[source]), value.shape).astype(value.dtype)
+        return target.replace_boxed(weight) if isinstance(target, nn.meta.AxisMetadata) else weight
 
     full_template = template(
         stack, image_size, proprioception_dim, language_length, num_cameras
     )
     rest_template = {k: v for k, v in full_template.items() if k != "vision"}
 
-    params = dict(jax.tree_util.tree_map_with_path(leaf, rest_template))
+    params = dict(
+        jax.tree_util.tree_map_with_path(
+            leaf, rest_template, is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata)
+        )
+    )
     params["vision"] = load_siglip(
         stack.vision, state, image_size, prefix=VISION_PREFIX
     )["params"]

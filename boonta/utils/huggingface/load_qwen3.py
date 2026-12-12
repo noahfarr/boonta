@@ -1,3 +1,4 @@
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
@@ -60,8 +61,11 @@ def load_qwen3(stack, state: dict[str, jax.Array]) -> dict:
     def leaf(path, target):
         keys = tuple(entry.key for entry in path)
         source, transform = sources[keys]
-        weight = transform(jnp.asarray(state[source]), target.shape)
-        return weight.astype(target.dtype)
+        value = nn.unbox(target)
+        weight = transform(jnp.asarray(state[source]), value.shape).astype(value.dtype)
+        return target.replace_boxed(weight) if isinstance(target, nn.meta.AxisMetadata) else weight
 
-    params = jax.tree_util.tree_map_with_path(leaf, template(stack))
+    params = jax.tree_util.tree_map_with_path(
+        leaf, template(stack), is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata)
+    )
     return {"params": params}
