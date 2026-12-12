@@ -1,5 +1,7 @@
+# CheetahRun settles for 200 physics steps in every reset, so restarts draw from a pool made once
+
 defaults:
-  - /environment/auto_reset@auto_reset: same_step
+  - /environment/auto_reset@auto_reset: pooled
   - _self_
 
 namespace: mujoco_playground

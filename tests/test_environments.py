@@ -19,7 +19,7 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           LogInfo,
                                           MaskObservation,
                                           NormalizeObservation, NormalizeReward,
-                                          Opponent, OptimisticAutoReset,
+                                          Opponent, OptimisticAutoReset, PooledAutoReset,
                                           PadAction, PadObservation,
                                           Reasoning, RecordEpisodeStatistics,
                                           RecordMultiAgentEpisodeStatistics,
@@ -52,6 +52,7 @@ STACKS = [
         lambda: UED(SameStepAutoReset(Dial(), NUM_ENVS)), id="ued"
     ),
     pytest.param(lambda: OptimisticAutoReset(Dial(), NUM_ENVS, ratio=2), id="optimistic_auto_reset"),
+    pytest.param(lambda: PooledAutoReset(Dial(), NUM_ENVS, size=3), id="pooled_auto_reset"),
     pytest.param(
         lambda: Group(SameStepAutoReset(Dial(), NUM_ENVS), num_steps=4),
         id="group",
@@ -255,6 +256,23 @@ def test_optimistic_auto_reset_restarts_every_finished_environment():
     state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 3)
     assert bool(timesteps[-1].terminated.all())
     np.testing.assert_array_equal(state.clock, 0)
+
+
+def test_pooled_auto_reset_starts_and_restarts_every_environment_from_its_pool():
+    environment = PooledAutoReset(recall(), NUM_ENVS, size=3)
+    pool = set(np.asarray(environment.pool.cue).tolist())
+    state, _ = environment.init(jax.random.key(0))
+    assert set(np.asarray(state.cue).tolist()) <= pool
+    state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 3)
+    assert bool(timesteps[-1].terminated.all())
+    np.testing.assert_array_equal(state.clock, 0)
+    assert set(np.asarray(state.cue).tolist()) <= pool
+
+
+def test_a_pool_of_one_gives_every_environment_the_same_start():
+    environment = PooledAutoReset(Dial(), NUM_ENVS, size=1)
+    state, _ = environment.init(jax.random.key(0))
+    assert len(np.unique(np.asarray(state.noise))) == 1
 
 
 def test_a_group_restarts_each_group_from_one_start():
