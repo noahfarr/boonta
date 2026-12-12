@@ -179,6 +179,8 @@ CASES = [
     ("recurrent_ppo", "jaxued/acrobot", installed("jaxued"), False),
     ("recurrent_ppo", "jaxued/pendulum", installed("jaxued"), False),
     ("ppo", "jumanji/sokoban", installed("jumanji"), False),
+    ("ppo", "jumanji/pac_man", installed("jumanji"), False),
+    ("ppo", "jumanji/game_2048", installed("jumanji"), False),
     ("recurrent_ppo", "jumanji/sokoban", installed("jumanji"), False),
     ("ppo", "mujoco_playground/dm_control_suite/cartpole_balance", installed("mujoco_playground"), False),
     ("ppo", "craftax/craftax_classic/symbolic", installed("craftax"), few_resets),

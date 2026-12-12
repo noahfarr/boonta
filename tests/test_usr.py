@@ -57,9 +57,12 @@ def test_a_restart_share_of_one_is_plain_training():
     assert np.isfinite(np.asarray(logs["episode_statistics/rho_return"])).any()
 
 
-@pytest.mark.parametrize("environment", ["gymnax/minatar/breakout", "dune_sea/chain_of_forks"])
+@pytest.mark.parametrize(
+    "environment",
+    ["gymnax/minatar/breakout", "dune_sea/chain_of_forks", "jumanji/pac_man", "jumanji/game_2048"],
+)
 @pytest.mark.parametrize("curriculum", ["usr", "psr"])
-def test_the_minatar_and_forks_recipes_serve_usr_and_psr(environment, curriculum):
+def test_the_replay_recipes_serve_usr_and_psr(environment, curriculum):
     cfg = shrink(configure("ppo", environment, *SMALL, f"curriculum={curriculum}", "curriculum.k=2.0"))
     HydraConfig.instance().set_config(cfg)
     podracer = recipes.make(cfg)
