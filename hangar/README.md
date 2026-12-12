@@ -31,7 +31,7 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `environment` | paths under `config/environment/`, for example `gymnax/minatar/breakout` | `gymnax/minatar/breakout` |
 | `podracer` | `anakin` (on-policy), `sebulba` (actor/learner split), `quadinaros` (offline) | picked by the recipe: `anakin`, or `quadinaros` for the offline ones |
 | `logger` | `dashboard`, `file`, `wandb`, `orbax` | `dashboard` |
-| `artisan` | `checkpoint`, `render` (plays the first environment greedily each epoch and draws it as a GIF; needs an environment with `render`), `transcript` | none |
+| `artisan` | `checkpoint`, `render` (plays the first environment greedily each epoch and draws it as an MP4; needs an environment with `render`), `transcript` | none |
 | `cell`, `stack` | recurrent network parts | picked by the recipes that build a stack |
 | `environment/auto_reset` | `same_step`, `optimistic` | picked by each JAX environment config; environments that reset themselves have none |
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
