@@ -8,10 +8,12 @@ from flax import struct
 
 from boonta.algorithms import Algorithm
 from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
-from boonta.environments.wrappers.state_buffer import StateBuffer, StateBufferState
+from boonta.environments.wrappers import StateBuffer
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
+
+from .usr import binned, depth_bins, find_buffer, restart, restored_depths, spread
 
 
 @struct.dataclass
@@ -21,16 +23,15 @@ class Ledger:
     power: Array
 
 
-def uniform(worth: Array, committed: Array, budget: float, filled: Array) -> Array:
+def even(filled: Array) -> Array:
     return filled / jnp.maximum(filled.sum(), 1)
 
 
 def proportional(worth: Array, committed: Array, budget: float, filled: Array) -> Array:
+    """Restarts in proportion to each bin's worth."""
     weights = jnp.where(filled, worth, 0.0)
     total = weights.sum()
-    return jnp.where(
-        total > 0, weights / jnp.where(total > 0, total, 1.0), uniform(worth, committed, budget, filled)
-    )
+    return jnp.where(total > 0, weights / jnp.where(total > 0, total, 1.0), even(filled))
 
 
 def water_filling(worth: Array, committed: Array, budget: float, filled: Array) -> Array:
@@ -52,33 +53,17 @@ def water_filling(worth: Array, committed: Array, budget: float, filled: Array) 
     _, level = jax.lax.fori_loop(0, 64, halve, (0.0, ceiling))
     filling = restarts(level)
     total = filling.sum()
-    return jnp.where(
-        total > 0, filling / jnp.where(total > 0, total, 1.0), uniform(worth, committed, budget, filled)
-    )
-
-
-def depth_bins(depths: Array, span: Array, num_bins: int) -> Array:
-    return jnp.minimum(depths * num_bins // jnp.maximum(span, 1), num_bins - 1)
-
-
-def find_buffer(environment_state: PyTree) -> StateBufferState:
-    (node,) = [
-        node
-        for node in jax.tree.leaves(
-            environment_state, is_leaf=lambda node: isinstance(node, StateBufferState)
-        )
-        if isinstance(node, StateBufferState)
-    ]
-    return node
+    return jnp.where(total > 0, filling / jnp.where(total > 0, total, 1.0), even(filled))
 
 
 @dataclass
-class StateReplay(Pit):
-    """Restarts the buffer's restored envs at every rollout from stored states, chosen by depth bin.
+class PSR(Pit):
+    """Prioritized State Replay: USR's restarts, with depth bins weighed by their worth.
 
-    The bins split the depths the buffer holds into `num_bins` equal widths. `allocate` turns each
-    bin's worth (reach of the start distribution times advantage power) into restart probabilities:
-    `uniform` is USR, `proportional` and `water_filling` are PSR. Within a bin, states are uniform.
+    A bin's worth is the start distribution's reach into it times the advantage power measured
+    there. `allocate` turns worth into restart probabilities, given the samples the start
+    distribution already commits to each bin and the restarts there are to give. A `floor` of the
+    probability stays uniform over the filled bins.
     """
 
     environment: StateBuffer
@@ -119,31 +104,25 @@ class StateReplay(Pit):
             power=decay * ledger.power
             + tally(advantages.reshape(depth.shape).astype(jnp.float32) ** 2),
         )
-        self.report(ledger, transitions.first.info["depth"][0])
+        if self.environment.num_restored > 0:
+            self.report(ledger, restored_depths(self.environment, transitions))
         return ledger
 
-    def report(self, ledger: Ledger, depth: Array) -> None:
-        num_restored = self.environment.num_restored
-        if num_restored == 0:
-            return
+    def report(self, ledger: Ledger, depths: Array) -> None:
         density = ledger.reach / jnp.maximum(ledger.reach.sum(), 1e-30)
-        restored = jnp.clip(depth[:num_restored], 0, self.max_depth - 1)
+        depths = jnp.clip(depths, 0, self.max_depth - 1)
         lox.log(
             {
-                "replay/restore_depth": restored.astype(jnp.float32).mean(),
-                "replay/restore_reach": density[restored].mean()
+                "replay/restore_depth": depths.astype(jnp.float32).mean(),
+                "replay/restore_reach": density[depths].mean()
                 / jnp.maximum((density**2).sum(), 1e-30),
                 "replay/rho_depth": (density * jnp.arange(self.max_depth)).sum(),
             }
         )
 
     def probabilities(self, ledger: Ledger, depths: Array) -> Array:
-        filled_slots = depths >= 0
-        span = jnp.max(depths) + 1
-        slot_bins = depth_bins(jnp.maximum(depths, 0), span, self.num_bins)
-        counts = jnp.zeros(self.num_bins).at[slot_bins].add(filled_slots.astype(jnp.float32))
+        slot_bins, counts, span = binned(depths, self.num_bins)
         filled = counts > 0
-
         unit_bins = depth_bins(jnp.arange(self.max_depth), span, self.num_bins)
 
         def pool(values):
@@ -156,34 +135,16 @@ class StateReplay(Pit):
         bins = self.allocate(
             reach * gain, num_from_start * reach, self.environment.num_restored, filled
         )
-        bins = (1.0 - self.floor) * bins + self.floor * filled / jnp.maximum(filled.sum(), 1)
-        return jnp.where(filled_slots, bins[slot_bins] / jnp.maximum(counts[slot_bins], 1.0), 0.0)
+        bins = (1.0 - self.floor) * bins + self.floor * even(filled)
+        return spread(bins, depths, slot_bins, counts)
 
     def __call__(self, key: Key, state):
-        num_restored = self.environment.num_restored
-        if num_restored == 0:
+        if self.environment.num_restored == 0:
             return state
         node = find_buffer(state.environment_state)
-        probabilities = self.probabilities(state.pit_state, node.depths)
-        stocked = probabilities.sum() > 0
-        slots = jax.random.choice(
-            key,
-            self.environment.capacity,
-            (num_restored,),
-            p=jnp.where(stocked, probabilities, 1.0),
-        ).astype(jnp.int32)
-        node, obs = self.environment.restore(
-            node, jnp.where(stocked, slots, -1), state.timestep.obs
+        return restart(
+            key, self.environment, state, node, self.probabilities(state.pit_state, node.depths)
         )
-        environment_state = jax.tree.map(
-            lambda held: node if isinstance(held, StateBufferState) else held,
-            state.environment_state,
-            is_leaf=lambda held: isinstance(held, StateBufferState),
-        )
-        timestep = state.timestep.replace(
-            obs=obs, info={**state.timestep.info, "depth": node.depth}
-        )
-        return state.replace(environment_state=environment_state, timestep=timestep)
 
 
 def make(
@@ -199,9 +160,9 @@ def make(
     gamma: float,
     gae_lambda: float,
     allocate: Callable[[Array, Array, float, Array], Array] = water_filling,
-) -> tuple[Algorithm, StateBuffer, StateReplay, Lap]:
+) -> tuple[Algorithm, StateBuffer, PSR, Lap]:
     num_restored = round((1.0 - 1.0 / k) * environment.num_envs)
-    pit = StateReplay(
+    pit = PSR(
         StateBuffer(environment, capacity=capacity, stride=stride, num_restored=num_restored),
         num_bins=num_bins,
         max_depth=max_depth,

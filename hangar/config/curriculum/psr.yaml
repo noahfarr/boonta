@@ -1,4 +1,4 @@
-_target_: boonta.curricula.state_replay.make
+_target_: boonta.curricula.psr.make
 _partial_: true
 k: 4.0
 capacity: 32768
@@ -10,5 +10,5 @@ floor: 0.1
 gamma: ${algorithm.gamma}
 gae_lambda: ${algorithm.gae_lambda}
 allocate:
-  _target_: boonta.curricula.state_replay.water_filling
+  _target_: boonta.curricula.psr.water_filling
   _partial_: true
