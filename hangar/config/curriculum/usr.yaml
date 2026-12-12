@@ -1,6 +1,11 @@
-_target_: boonta.curricula.usr.make
-_partial_: true
-k: 4.0
-capacity: 32768
-stride: 32
-num_bins: 32
+# @package _global_
+
+defaults:
+  - override /environment/auto_reset@environment.auto_reset: archive
+  - _self_
+
+curriculum:
+  _target_: boonta.curricula.usr.make
+  _partial_: true
+  k: 4.0
+  num_bins: 32

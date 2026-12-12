@@ -1,14 +1,19 @@
-_target_: boonta.curricula.psr.make
-_partial_: true
-k: 4.0
-capacity: 32768
-stride: 32
-num_bins: 32
-max_depth: 10_000
-rate: 0.1
-floor: 0.1
-gamma: ${algorithm.gamma}
-gae_lambda: ${algorithm.gae_lambda}
-allocate:
-  _target_: boonta.curricula.psr.water_filling
+# @package _global_
+
+defaults:
+  - override /environment/auto_reset@environment.auto_reset: archive
+  - _self_
+
+curriculum:
+  _target_: boonta.curricula.psr.make
   _partial_: true
+  k: 4.0
+  num_bins: 32
+  max_depth: 10_000
+  rate: 0.1
+  floor: 0.1
+  gamma: ${algorithm.gamma}
+  gae_lambda: ${algorithm.gae_lambda}
+  allocate:
+    _target_: boonta.curricula.psr.water_filling
+    _partial_: true

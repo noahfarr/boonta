@@ -4,8 +4,8 @@ import pytest
 
 from boonta.curricula import psr
 from boonta.curricula.psr import PSR, Ledger, proportional, water_filling
-from test_state_buffer import buffer
-from test_usr import assert_restored_at_their_depths, replay
+from test_archive_auto_reset import archive
+from test_usr import assert_placed_and_restored, replay
 
 FILLED = jnp.array([True, True, False, True])
 WORTH = jnp.array([4.0, 1.0, 9.0, 1.0])
@@ -37,7 +37,8 @@ def test_allocations_fall_back_to_uniform_without_worth():
 
 def pit(allocate, floor=0.0):
     return PSR(
-        buffer(),
+        archive(),
+        k=2.0,
         num_bins=4,
         max_depth=8,
         rate=0.5,
@@ -71,10 +72,10 @@ def test_without_records_psr_is_as_uniform_as_usr():
 
 
 @pytest.mark.parametrize("allocate", [proportional, water_filling])
-def test_psr_restores_the_restored_envs_at_every_rollout(allocate):
+def test_psr_places_its_share_of_envs_at_every_rollout(allocate):
     state, logs = replay(
         psr.make, max_depth=16, rate=0.1, floor=0.1, gamma=0.99, gae_lambda=0.95, allocate=allocate
     )
-    assert_restored_at_their_depths(state, logs)
+    assert_placed_and_restored(state, logs)
     assert np.isfinite(np.asarray(logs["replay/restore_reach"])).all()
     assert float(state.pit_state.reach.sum()) > 0
