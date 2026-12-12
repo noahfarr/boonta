@@ -1,0 +1,6 @@
+_target_: boonta.curricula.usr.make
+_partial_: true
+k: 4.0
+capacity: 32768
+stride: 32
+num_bins: 32

@@ -1,0 +1,7 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
+namespace: jumanji
+env_id: PacMan-v1
+kwargs: {}
