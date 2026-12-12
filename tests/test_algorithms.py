@@ -456,8 +456,7 @@ STATEFUL = [
 
 def trained(algorithm_state):
     if hasattr(algorithm_state, "algorithm_states"):
-        for inner in algorithm_state.algorithm_states:
-            yield from trained(inner)
+        yield from trained(algorithm_state.algorithm_states)
         return
     names = {field.name for field in dataclasses.fields(algorithm_state)}
     for name in sorted(names):
@@ -468,9 +467,10 @@ def trained(algorithm_state):
 
 def counts(algorithm_state):
     return [
-        np.asarray(leaf)
+        count
         for _, variables in trained(algorithm_state)
         for leaf in jax.tree.leaves(variables["counts"])
+        for count in np.ravel(np.asarray(leaf))
     ]
 
 
