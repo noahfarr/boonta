@@ -14,15 +14,14 @@ class USR(Pit):
 
     environment: ArchiveAutoReset
     k: float
-    num_bins: int
 
     def select(self, key: Key, times: Array) -> Array:
         filled = times >= 0
-        bins = jnp.minimum(
-            jnp.maximum(times, 0) * self.num_bins // (jnp.max(times) + 1), self.num_bins - 1
+        ordered = jnp.sort(times)
+        same = jnp.searchsorted(ordered, times, side="right") - jnp.searchsorted(
+            ordered, times, side="left"
         )
-        counts = jnp.zeros(self.num_bins).at[bins].add(filled)
-        weights = jnp.where(filled, 1.0 / jnp.maximum(counts[bins], 1.0), 0.0)
+        weights = jnp.where(filled, 1.0 / jnp.maximum(same, 1), 0.0)
         weights = weights / jnp.maximum(weights.sum(), 1e-30)
         num_placed = round((1.0 - 1.0 / self.k) * self.environment.num_envs)
         slots = jax.random.choice(
@@ -47,7 +46,7 @@ class USR(Pit):
 
 
 def make(
-    algorithm: Algorithm, environment: ArchiveAutoReset, k: float, num_bins: int
+    algorithm: Algorithm, environment: ArchiveAutoReset, k: float
 ) -> tuple[Algorithm, ArchiveAutoReset, USR, Lap]:
     assert isinstance(environment, ArchiveAutoReset), "USR restarts from an ArchiveAutoReset"
-    return algorithm, environment, USR(environment, k, num_bins), Lap()
+    return algorithm, environment, USR(environment, k), Lap()

@@ -19,9 +19,9 @@ from test_recipes import SMALL, configure, shrink
 
 def test_every_filled_bin_is_equally_likely_and_its_states_share_it():
     times = jnp.array([0, 0, 0, 4, 7, -1])
-    slots = USR(archive(num_envs=4), k=4.0, num_bins=4).select(jax.random.key(0), times)
+    slots = USR(archive(num_envs=4), k=4.0).select(jax.random.key(0), times)
     assert slots.shape == (4,) and int(slots[-1]) == -1
-    draws = jax.vmap(lambda key: USR(archive(num_envs=4), 4.0, 4).select(key, times)[:3])(
+    draws = jax.vmap(lambda key: USR(archive(num_envs=4), 4.0).select(key, times)[:3])(
         jax.random.split(jax.random.key(1), 3000)
     )
     frequencies = np.bincount(np.asarray(draws).ravel(), minlength=6) / draws.size
@@ -29,13 +29,13 @@ def test_every_filled_bin_is_equally_likely_and_its_states_share_it():
 
 
 def test_an_empty_archive_places_no_env():
-    slots = USR(archive(num_envs=4), 4.0, 4).select(jax.random.key(0), jnp.full(6, -1))
+    slots = USR(archive(num_envs=4), 4.0).select(jax.random.key(0), jnp.full(6, -1))
     np.testing.assert_array_equal(slots, -1)
 
 
 def replay(make, k=2.0, num_updates=6, **kwargs):
     algorithm, environment, pit, lap = make(
-        ppo(), ArchiveAutoReset(Lasting(), 8, capacity=32, stride=2), k=k, num_bins=4, **kwargs
+        ppo(), ArchiveAutoReset(Lasting(), 8, capacity=32, stride=2), k=k, **kwargs
     )
     environment = RecordEpisodeStatistics(environment)
     jax.set_mesh(mesh(1))
