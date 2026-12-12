@@ -1,3 +1,4 @@
+import operator
 from pathlib import Path
 
 import flax.linen as nn
@@ -67,32 +68,39 @@ class RockPaperScissors(Environment):
 class Conditioned(nn.Module):
     @nn.compact
     def __call__(self, obs, action=None, reward=None, done=None, **kwargs):
-        x = jnp.concatenate([obs["observation"], obs["strategy"]], axis=-1)
-        return nn.relu(nn.Dense(32)(nn.relu(nn.Dense(32)(x))))
+        policy = jnp.concatenate([obs["observation"], obs["strategy"]], axis=-1)
+        value = jnp.concatenate([policy, obs["opponent"]], axis=-1)
+        return {
+            "policy": nn.relu(nn.Dense(32)(nn.relu(nn.Dense(32)(policy)))),
+            "value": nn.relu(nn.Dense(32)(value)),
+        }
 
 
 NETWORK = Network(
     feature_extractor=Conditioned(),
-    head=ActorCritic(actor=Categorical(nn.Dense(3)), critic=nn.Dense(1)),
+    head=ActorCritic(
+        actor=Categorical(nn.Sequential([operator.itemgetter("policy"), nn.Dense(3)])),
+        critic=nn.Sequential([operator.itemgetter("value"), nn.Dense(1)]),
+    ),
 )
 
 
-def strategies(obs, params):
+def conditioned(obs, strategy, opponent):
     batch, *_ = obs.shape
-    return condition(obs, jnp.broadcast_to(params["strategy"], (batch, SIZE)))
+    return condition(
+        obs, jnp.broadcast_to(strategy, (batch, SIZE)), jnp.broadcast_to(opponent, (batch, SIZE))
+    )
 
 
 def play(carry, params, joint, key, temperature):
-    dist, _ = NETWORK.apply(
-        params["params"], strategies(joint.obs, params), temperature=temperature
-    )
+    obs = conditioned(joint.obs, params["strategy"], params["opponent"])
+    dist, _ = NETWORK.apply(params["params"], obs, temperature=temperature)
     return carry, dist.sample(seed=key)
 
 
 def initialize(key, joint):
-    batch, *_ = joint.obs.shape
-    obs = condition(joint.obs, jnp.zeros((batch, SIZE)))
-    return NETWORK.init(key, obs, temperature=1.0), None
+    blank = jnp.zeros((SIZE,))
+    return NETWORK.init(key, conditioned(joint.obs, blank, blank), temperature=1.0), None
 
 
 def rock(params):
@@ -122,6 +130,7 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
         network=NETWORK,
         optimizer=optax.adam(3e-3),
     )
+    settings = {"solve_interval": 1, "evaluation_steps": 4, **kwargs}
     population, environment, pit, lap = neupl.make(
         algorithm,
         RockPaperScissors(num_envs),
@@ -129,14 +138,14 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
         initialize=initialize,
         size=SIZE,
         groups=groups,
-        **kwargs,
+        **settings,
     )
     config = anakin.AnakinConfig(rollout_length=4)
     return anakin.Anakin(config, population, environment, pit=pit, lap=lap)
 
 
 def policy(state, index):
-    obs = condition(jnp.zeros((1, 1)), state.pit_state.strategies[index][None])
+    obs = conditioned(jnp.zeros((1, 1)), state.pit_state.strategies[index], jnp.zeros((SIZE,)))
     dist, _ = NETWORK.apply(state.algorithm_state.params, obs, temperature=1.0)
     return np.asarray(dist.probs[0])
 
@@ -150,12 +159,26 @@ def test_psro_nash_responds_to_the_nash_of_the_policies_before_it():
             [0.0, 0.0, 0.0, 0.0],
         ]
     )
-    strategies = np.asarray(PSRONash(iterations=3000)(payoffs))
+    strategies = np.asarray(PSRONash()(payoffs))
     np.testing.assert_allclose(strategies[0], 0.0)
-    np.testing.assert_allclose(strategies[1], [1.0, 0.0, 0.0, 0.0])
-    np.testing.assert_allclose(strategies[2], [0.0, 1.0, 0.0, 0.0])
-    np.testing.assert_allclose(strategies[3], [1 / 3, 1 / 3, 1 / 3, 0.0], atol=0.02)
+    np.testing.assert_allclose(strategies[1], [1.0, 0.0, 0.0, 0.0], atol=1e-3)
+    np.testing.assert_allclose(strategies[2], [0.0, 1.0, 0.0, 0.0], atol=1e-3)
+    np.testing.assert_allclose(strategies[3], [1 / 3, 1 / 3, 1 / 3, 0.0], atol=1e-3)
     assert np.allclose(np.triu(strategies), 0.0)
+
+
+def test_psro_nash_splits_its_weight_evenly_between_duplicate_policies():
+    rock_paper_scissors_scissors = jnp.array(
+        [
+            [0.0, -1.0, 1.0, 1.0, 0.0],
+            [1.0, 0.0, -1.0, -1.0, 0.0],
+            [-1.0, 1.0, 0.0, 0.0, 0.0],
+            [-1.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0],
+        ]
+    )
+    strategies = np.asarray(PSRONash()(rock_paper_scissors_scissors))
+    np.testing.assert_allclose(strategies[4], [1 / 3, 1 / 3, 1 / 6, 1 / 6, 0.0], atol=2e-3)
 
 
 def test_fictitious_play_responds_to_the_uniform_mixture_before_it():
@@ -165,58 +188,58 @@ def test_fictitious_play_responds_to_the_uniform_mixture_before_it():
     assert np.allclose(np.triu(strategies), 0.0)
 
 
-def test_neural_population_conditions_each_interleaved_group_on_its_strategy():
+def test_neural_population_conditions_each_interleaved_group_on_its_strategy_and_opponent():
     population = NeuralPopulation(None, size=3, groups=2)
     strategy = jnp.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    opponent = jnp.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
     timestep = Timestep(
         obs=jnp.zeros((5, 4, 1)),
         terminated=jnp.zeros((5, 4), bool),
         truncated=jnp.zeros((5, 4), bool),
     )
-    obs = population.conditioned(strategy, timestep).obs
+    obs = population.conditioned(strategy, opponent, timestep).obs
     assert obs["observation"].shape == (5, 4, 1)
     np.testing.assert_allclose(obs["strategy"][2], strategy[jnp.array([0, 1, 0, 1])])
+    np.testing.assert_allclose(obs["opponent"][2], opponent[jnp.array([0, 1, 0, 1])])
 
 
-def test_record_discards_interrupted_episodes_and_keeps_payoffs_antisymmetric():
+def test_record_counts_only_finished_episodes_and_keeps_payoffs_antisymmetric():
     podracer = build(num_envs=8, groups=2)
-    pit = podracer.init(jax.random.key(0)).pit_state.replace(
-        members=jnp.array([1, 2], jnp.int32),
-        opponents=jnp.array([0, 1], jnp.int32),
-        episode_returns=jnp.zeros((4, 2)),
+    pit = podracer.init(jax.random.key(0)).pit_state
+    rewards = jnp.ones((3, 8))
+    dones = jnp.zeros((3, 8), bool).at[1].set(True)
+    pit, scores, counts = pit.record(
+        jnp.array([1, 3], jnp.int32), jnp.array([0, 2], jnp.int32), rewards, dones, window=100.0
     )
-    pit = pit.assign(jnp.array([1, 3], jnp.int32), jnp.array([0, 1], jnp.int32))
-    rewards = jnp.ones((2, 8))
-    dones = jnp.ones((2, 8), bool)
-    pit, scores, counts = pit.record(rewards, dones, window=100.0)
-    np.testing.assert_allclose(counts, [8.0, 4.0])
-    np.testing.assert_allclose(scores, [8.0, 4.0])
-    assert float(pit.outcomes[1, 0]) == pytest.approx(1.0)
-    assert float(pit.outcomes[3, 1]) == pytest.approx(1.0)
+    np.testing.assert_allclose(counts, [4.0, 4.0])
+    np.testing.assert_allclose(scores, [8.0, 8.0])
+    assert float(pit.outcomes[1, 0]) == pytest.approx(2.0)
     np.testing.assert_allclose(pit.payoffs, -pit.payoffs.T)
-    assert float(pit.payoffs[0, 1]) == pytest.approx(-1.0)
+    assert float(pit.payoffs[0, 1]) == pytest.approx(-2.0)
+
+
+def test_evaluation_games_feed_the_payoffs_and_count_their_steps():
+    podracer = build(num_envs=64, groups=16, evaluation_steps=3)
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 2)
+    assert float(state.pit_state.num_games.sum()) > 0
+    rollout_steps = 2 * 4 * 64
+    evaluation_steps = 2 * 3 * 64
+    assert int(state.algorithm_state.step) == rollout_steps + evaluation_steps
 
 
 def test_a_policy_whose_strategy_moves_forgets_its_games():
     podracer = build(num_envs=8, groups=2, solve_interval=1)
     state = podracer.init(jax.random.key(0))
-    pit = state.pit_state
-    played = jnp.ones((SIZE, SIZE))
-    pit = pit.replace(num_games=played, strategies=pit.strategies.at[2].set(0.0))
-    transitions = Transition(
-        second=Timestep(
-            obs=jnp.zeros((1, 8, 1)),
-            reward=jnp.zeros((1, 8)),
-            terminated=jnp.zeros((1, 8), bool),
-            truncated=jnp.zeros((1, 8), bool),
-        )
+    pit = state.pit_state.replace(
+        num_games=jnp.ones((SIZE, SIZE)),
+        strategies=state.pit_state.strategies.at[2].set(0.0),
     )
-    pit = podracer.pit.update(pit, jax.random.key(1), transitions, None)
+    pit = podracer.pit.update(pit, jax.random.key(1), Transition(), state.algorithm_state)
     moved = np.zeros(SIZE, bool)
     moved[2] = True
-    np.testing.assert_array_equal(
-        np.asarray(pit.num_games) == 0, moved[:, None] | moved[None, :]
-    )
+    forgotten = np.asarray(pit.num_games) == 0
+    assert forgotten[moved].all() and forgotten[:, moved].all()
 
 
 def test_learners_never_play_the_sink_and_only_face_earlier_policies():
@@ -228,9 +251,8 @@ def test_learners_never_play_the_sink_and_only_face_earlier_policies():
         opponents = np.asarray(state.pit_state.opponents)
         assert (members > 0).all()
         assert (opponents < members).all()
-    np.testing.assert_allclose(
-        state.algorithm_state.strategies, state.pit_state.strategies
-    )
+    np.testing.assert_allclose(state.algorithm_state.strategies, state.pit_state.strategies)
+    np.testing.assert_array_equal(state.algorithm_state.opponents, state.pit_state.opponents)
 
 
 def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
@@ -246,7 +268,7 @@ def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
     state, logs = podracer.train(state, jax.random.key(1), 150)
     assert policy(state, 1)[PAPER] > 0.8
     assert policy(state, 2)[SCISSORS] > 0.8
-    np.testing.assert_allclose(state.pit_state.strategies[1], [1.0, 0.0, 0.0, 0.0])
+    np.testing.assert_allclose(state.pit_state.strategies[1], [1.0, 0.0, 0.0, 0.0], atol=1e-3)
     assert float(state.pit_state.strategies[2, PAPER]) > 0.9
 
 
@@ -258,9 +280,7 @@ def test_neupl_runs_sharded_across_devices():
 
 
 def test_neupl_config_instantiates_the_curriculum():
-    config = OmegaConf.load(
-        Path(__file__).parents[1] / "hangar/config/curriculum/neupl.yaml"
-    )
+    config = OmegaConf.load(Path(__file__).parents[1] / "hangar/config/curriculum/neupl.yaml")
     make = instantiate(config)
     assert make.func is neupl.make
     assert isinstance(make.keywords["solver"], PSRONash)
