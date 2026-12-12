@@ -56,8 +56,8 @@ def test_a_slot_cuts_its_env_into_the_stored_state_at_the_next_step():
     np.testing.assert_array_equal(state.env_state.clock, [4.0, 4.0, 4.0, 4.0])
     np.testing.assert_array_equal(timestep.truncated, [True, False, False, False])
     np.testing.assert_array_equal(timestep.info["time"], [4, 4, 4, 4])
-    np.testing.assert_array_equal(state.placed, [True, False, False, False])
-    np.testing.assert_array_equal(state.pending, -1)
+    np.testing.assert_array_equal(state.restarted, [True, False, False, False])
+    np.testing.assert_array_equal(state.upcoming_slots, -1)
     state, timestep = play(environment, 1, state)
     np.testing.assert_array_equal(state.env_state.clock, [5.0, 5.0, 5.0, 5.0])
 

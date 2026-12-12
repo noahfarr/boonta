@@ -17,9 +17,9 @@ class ArchiveAutoResetState(WrapperState):
     times: Array = struct.field(metadata={"partition_spec": P()})
     cursor: Array = struct.field(metadata={"partition_spec": P()})
     time: Array
-    returns: Array
-    placed: Array
-    pending: Array
+    episode_returns: Array
+    restarted: Array
+    upcoming_slots: Array
 
 
 class ArchiveAutoReset(Vectorize):
@@ -51,9 +51,9 @@ class ArchiveAutoReset(Vectorize):
             times=jnp.full(self.capacity, -1, jnp.int32),
             cursor=jnp.int32(0),
             time=jnp.zeros(self.num_envs, jnp.int32),
-            returns=jnp.zeros(self.num_envs, jnp.float32),
-            placed=jnp.zeros(self.num_envs, bool),
-            pending=jnp.full(self.num_envs, -1, jnp.int32),
+            episode_returns=jnp.zeros(self.num_envs, jnp.float32),
+            restarted=jnp.zeros(self.num_envs, bool),
+            upcoming_slots=jnp.full(self.num_envs, -1, jnp.int32),
         )
         return self.record(state, timestep.obs), self.tag(timestep, state.time)
 
@@ -79,9 +79,9 @@ class ArchiveAutoReset(Vectorize):
         env_state, timestep = super().step(step_key, state.env_state, action)
         fresh, initial = super().init(reset_key)
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-        returns = state.returns + timestep.reward.reshape(self.num_envs, -1).sum(axis=-1)
+        episode_returns = state.episode_returns + timestep.reward.reshape(self.num_envs, -1).sum(axis=-1)
         lox.log(
-            {"episode_statistics/rho_return": jnp.where(done & ~state.placed, returns, jnp.nan)}
+            {"episode_statistics/rho_return": jnp.where(done & ~state.restarted, episode_returns, jnp.nan)}
         )
 
         def select(mask, new, old):
@@ -92,20 +92,20 @@ class ArchiveAutoReset(Vectorize):
             state.replace(
                 env_state=select(done, fresh, env_state),
                 time=jnp.where(done, 0, state.time + 1),
-                returns=jnp.where(done, 0.0, returns),
+                episode_returns=jnp.where(done, 0.0, episode_returns),
             ),
             obs,
         )
 
-        chosen = jnp.maximum(state.pending, 0)
-        cut = (state.pending >= 0) & (state.times[chosen] >= 0)
+        chosen = jnp.maximum(state.upcoming_slots, 0)
+        cut = (state.upcoming_slots >= 0) & (state.times[chosen] >= 0)
         stored = jax.tree.map(lambda leaf: leaf[chosen], state.env_states)
         obs = select(cut, jax.tree.map(lambda leaf: leaf[chosen], state.observations), obs)
         state = state.replace(
             env_state=select(cut, stored, state.env_state),
             time=jnp.where(cut, state.times[chosen], state.time),
-            returns=jnp.where(cut, 0.0, state.returns),
-            pending=jnp.full(self.num_envs, -1, jnp.int32),
+            episode_returns=jnp.where(cut, 0.0, state.episode_returns),
+            upcoming_slots=jnp.full(self.num_envs, -1, jnp.int32),
         )
         truncated = timestep.truncated | (broadcast(cut, timestep.truncated) & ~timestep.terminated)
         timestep = timestep.replace(obs=obs, truncated=truncated)
@@ -115,7 +115,7 @@ class ArchiveAutoReset(Vectorize):
         if kwargs:
             state = state.replace(env_state=self._env.update(state.env_state, key, **kwargs))
         if slots is not None:
-            state = state.replace(pending=slots, placed=state.placed | (slots >= 0))
+            state = state.replace(upcoming_slots=slots, restarted=state.restarted | (slots >= 0))
         return state
 
     def observe(self, state: ArchiveAutoResetState) -> PyTree:

@@ -48,8 +48,8 @@ def assert_placed_and_restored(state, logs, num_placed=4):
     held = state.environment_state.env_state
     np.testing.assert_array_equal(np.asarray(held.env_state.clock, np.int32), held.time)
     np.testing.assert_array_equal(np.asarray(state.timestep.obs[:, 0], np.int32), held.time)
-    np.testing.assert_array_equal(held.placed, np.arange(8) < num_placed)
-    assert (np.asarray(held.pending)[:num_placed] >= 0).all()
+    np.testing.assert_array_equal(held.restarted, np.arange(8) < num_placed)
+    assert (np.asarray(held.upcoming_slots)[:num_placed] >= 0).all()
     assert np.isfinite(np.asarray(logs["episode_statistics/rho_return"])).any()
 
 
@@ -59,7 +59,7 @@ def test_usr_places_its_share_of_envs_at_every_rollout():
 
 def test_a_restart_share_of_one_is_plain_training():
     state, logs = replay(usr.make, k=1.0)
-    assert not np.asarray(state.environment_state.env_state.placed).any()
+    assert not np.asarray(state.environment_state.env_state.restarted).any()
 
 
 @pytest.mark.parametrize(
@@ -74,5 +74,5 @@ def test_the_replay_recipes_serve_usr_and_psr(environment, curriculum):
     jax.set_mesh(instantiate(cfg.mesh))
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 2)
-    assert int(np.asarray(state.environment_state.env_state.placed).sum()) == 16
+    assert int(np.asarray(state.environment_state.env_state.restarted).sum()) == 16
     podracer.close(state)
