@@ -69,7 +69,7 @@ class ArchiveAutoReset(Vectorize):
     def step(self, key: Key, state: ArchiveAutoResetState, action: Array):
         step_key, reset_key = jax.random.split(key)
         env_state, timestep = super().step(step_key, state.env_state, action)
-        fresh, initial = super().init(reset_key)
+        initial_state, initial_timestep = super().init(reset_key)
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
         episode_returns = state.episode_returns + timestep.reward.reshape(self.num_envs, -1).sum(axis=-1)
         lox.log(
@@ -79,10 +79,10 @@ class ArchiveAutoReset(Vectorize):
         def select(mask, new, old):
             return jax.tree.map(lambda new, old: jnp.where(broadcast(mask, old), new, old), new, old)
 
-        obs = select(done, initial.obs, timestep.obs)
+        obs = select(done, initial_timestep.obs, timestep.obs)
         state = self.record(
             state.replace(
-                env_state=select(done, fresh, env_state),
+                env_state=select(done, initial_state, env_state),
                 time=jnp.where(done, 0, state.time + 1),
                 episode_returns=jnp.where(done, 0.0, episode_returns),
             ),
