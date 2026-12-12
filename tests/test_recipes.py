@@ -26,7 +26,11 @@ SMALL = ["environment.num_envs=32", "++buffer.max_size=1024", "mesh.num_devices=
 
 
 def installed(*modules):
-    missing = [module for module in modules if importlib.util.find_spec(module) is None]
+    def found(module):
+        spec = importlib.util.find_spec(module)
+        return spec is not None and spec.origin is not None
+
+    missing = [module for module in modules if not found(module)]
     return f"needs {', '.join(missing)}" if missing else None
 
 
