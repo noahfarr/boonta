@@ -290,6 +290,9 @@ class DashboardLogger:
         parts = [RichText("boonta", style="boonta.name"), "", *self.rows()]
         if self.generations:
             parts += [self.generations_table(), ""]
-        parts.append(self.progress)
+        if self.total_timesteps:
+            parts.append(self.progress)
+        else:
+            parts.pop()
         width = min(self.console.width, MAX_WIDTH)
         return Panel(Group(*parts), box=box.ROUNDED, width=width, padding=(0, 1), border_style="boonta.border")
