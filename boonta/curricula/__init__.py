@@ -3,7 +3,7 @@ from boonta.utils.typing import Environment
 
 from boonta.podracers.podracer import Lap, Pit
 
-from . import plr, psro
+from . import plr, psro, state_replay
 from .curriculum import Curriculum
 
 
@@ -18,4 +18,5 @@ __all__ = [
     "default",
     "plr",
     "psro",
+    "state_replay",
 ]

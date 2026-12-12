@@ -25,6 +25,7 @@ from .record_restart_statistics import (RecordRestartStatistics,
                                         RecordRestartStatisticsState)
 from .same_step_auto_reset import SameStepAutoReset
 from .stagger import Stagger, StaggerState
+from .state_buffer import StateBuffer, StateBufferState
 from .sticky_action import StickyAction
 from .time_aware_observation import (TimeAwareObservation,
                                      TimeAwareObservationState)
@@ -71,6 +72,8 @@ __all__ = [
     "SameStepAutoReset",
     "Stagger",
     "StaggerState",
+    "StateBuffer",
+    "StateBufferState",
     "StickyAction",
     "TimeAwareObservation",
     "TimeAwareObservationState",

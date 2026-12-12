@@ -89,4 +89,8 @@ recipe(
             },
         },
     },
+    curricula={
+        "usr": {"dune_sea/chain_of_forks": {}},
+        "psr": {"dune_sea/chain_of_forks": {}},
+    },
 )
