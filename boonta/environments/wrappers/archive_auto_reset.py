@@ -18,19 +18,11 @@ class ArchiveAutoResetState(WrapperState):
     cursor: Array = struct.field(metadata={"partition_spec": P()})
     time: Array
     episode_returns: Array
-    restarted: Array
+    rho_mask: Array
     upcoming_slots: Array
 
 
 class ArchiveAutoReset(Vectorize):
-    """Resets finished episodes to the start distribution and keeps an archive of the states its
-    envs pass through.
-
-    Every env writes its state, observation and episode step to a ring every `stride` steps.
-    `update(state, key, slots=...)` cuts the envs given a slot into that stored state at the next
-    step, as an auto reset into the archive. Envs that are never given a slot only play from the
-    start distribution, and their returns are logged as `episode_statistics/rho_return`.
-    """
 
     def __init__(self, env, num_envs: int, capacity: int, stride: int):
         super().__init__(env, num_envs=num_envs)
@@ -52,7 +44,7 @@ class ArchiveAutoReset(Vectorize):
             cursor=jnp.int32(0),
             time=jnp.zeros(self.num_envs, jnp.int32),
             episode_returns=jnp.zeros(self.num_envs, jnp.float32),
-            restarted=jnp.zeros(self.num_envs, bool),
+            rho_mask=jnp.ones(self.num_envs, bool),
             upcoming_slots=jnp.full(self.num_envs, -1, jnp.int32),
         )
         return self.record(state, timestep.obs), self.tag(timestep, state.time)
@@ -81,7 +73,7 @@ class ArchiveAutoReset(Vectorize):
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
         episode_returns = state.episode_returns + timestep.reward.reshape(self.num_envs, -1).sum(axis=-1)
         lox.log(
-            {"episode_statistics/rho_return": jnp.where(done & ~state.restarted, episode_returns, jnp.nan)}
+            {"episode_statistics/rho_return": jnp.where(done & state.rho_mask, episode_returns, jnp.nan)}
         )
 
         def select(mask, new, old):
@@ -115,7 +107,7 @@ class ArchiveAutoReset(Vectorize):
         if kwargs:
             state = state.replace(env_state=self._env.update(state.env_state, key, **kwargs))
         if slots is not None:
-            state = state.replace(upcoming_slots=slots, restarted=state.restarted | (slots >= 0))
+            state = state.replace(upcoming_slots=slots, rho_mask=state.rho_mask & (slots < 0))
         return state
 
     def observe(self, state: ArchiveAutoResetState) -> PyTree:

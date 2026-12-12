@@ -25,15 +25,12 @@ def even(filled: Array) -> Array:
 
 
 def proportional(worth: Array, committed: Array, budget: float, filled: Array) -> Array:
-    """Restarts in proportion to each bin's worth."""
     weights = jnp.where(filled, worth, 0.0)
     total = weights.sum()
     return jnp.where(total > 0, weights / jnp.where(total > 0, total, 1.0), even(filled))
 
 
 def water_filling(worth: Array, committed: Array, budget: float, filled: Array) -> Array:
-    """Restarts that bring each bin's samples, the start distribution's included, to a level times
-    the square root of its worth, where the restarts add up to the budget."""
     root = jnp.sqrt(jnp.where(filled, worth, 0.0))
     committed = jnp.where(filled, committed, 0.0)
 
@@ -55,14 +52,6 @@ def water_filling(worth: Array, committed: Array, budget: float, filled: Array) 
 
 @dataclass
 class PSR(Pit):
-    """Prioritized State Replay: at every rollout, cuts a share 1 - 1/k of the envs into archived
-    states, chosen by time bin and uniform within each bin.
-
-    A bin's worth is the start distribution's reach into it times the advantage power measured
-    there. `allocate` turns worth into bin probabilities, given the samples the envs playing from
-    the start distribution already commit to each bin and the restarts to give. A `floor` of the
-    probability stays uniform over the filled bins.
-    """
 
     environment: ArchiveAutoReset
     k: float
@@ -98,7 +87,6 @@ class PSR(Pit):
         zeros = jnp.zeros(self.max_time, jnp.float32)
         decay = 1.0 - self.rate
 
-        # A cut into the archive, like a time limit, truncates its transition and leaves no advantage.
         kept = ~transitions.second.truncated[:-1].reshape(time.shape)
 
         def tally(value):

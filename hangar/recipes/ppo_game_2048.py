@@ -18,8 +18,6 @@ MASKED_LOGIT = -1e9
 
 
 class Board(nn.Module):
-    """PufferLib's 2048 encoder: the 16 tile exponents as floats into one linear layer without bias,
-    followed here by dense layers instead of PufferLib's MinGRU stack."""
 
     features: int = 256
     layers: int = 2
@@ -59,11 +57,7 @@ def make(
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    # Jumanji pays the value of every merged tile, which grows to thousands. A merge into 2**k pays
-    # about k after log2, close to PufferLib's slowly growing per-merge rewards.
     env = TransformReward(env, lambda reward: jnp.log2(1.0 + reward))
-    # Jumanji's 2048 runs until the board locks; evaluation needs a longest episode, so long games
-    # are truncated.
     env = TimeLimit(env, time_limit=time_limit)
     env = instantiate(environment.auto_reset, env)
 
@@ -105,8 +99,6 @@ recipe(
     make,
     "ppo",
     "jumanji/game_2048",
-    # PufferLib's tuned 2048 settings (config/g2048.ini), as the psr branch carried them over to
-    # feedforward PPO; its runs used 20M steps.
     hyperparameters={
         "": {
             "num_steps": 20_000_000,

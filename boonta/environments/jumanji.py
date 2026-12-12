@@ -12,7 +12,7 @@ TARGET = 2
 AGENT = 3
 BOX = 4
 MOVES = np.array([[-1, 0], [0, 1], [1, 0], [0, -1]], np.int32)
-FRIGHTENED = 30  # steps of frightened ghosts after a power-up, fixed by Jumanji's PacMan
+FRIGHTENED = 30
 NEVER = 2**30
 
 
@@ -65,9 +65,6 @@ def _unsolve(state, key: Key, iters: int):
 
 
 def pac_man_planes(observation) -> Array:
-    """Jumanji's PacMan observation as image planes: the open floor (Jumanji's grid, 1 where PacMan
-    can walk), PacMan, ghosts, power-ups, pellets and the frightened time left. Ghosts, power-ups and
-    pellets are stored as (column, row), and eaten ones move to (0, 0), a wall."""
     grid = observation.grid.astype(jnp.float32)
 
     def plane(points):
@@ -97,7 +94,6 @@ class Jumanji(Environment):
         pulled: float = 0.5,
     ):
         self._env = env
-        # Board games such as Game2048 observe a board of integers and carry their legal moves.
         self._board = hasattr(env.observation_spec, "board")
         self._pac_man = hasattr(env.observation_spec, "pellet_locations")
         self._fixed = fixed
@@ -164,7 +160,6 @@ class Jumanji(Environment):
         if self._board:
             spec = self._env.observation_spec.board
             rows, columns = spec.shape
-            # A board of n cells holds tiles up to 2**(n + 1), stored as their exponents.
             mask = self._env.observation_spec.action_mask
             return {
                 "board": Space(shape=spec.shape, dtype=spec.dtype, low=0, high=rows * columns + 1),
@@ -227,8 +222,6 @@ def make(
 
         kwargs["reward_fn"] = Scaled()
     if env_id.startswith("PacMan"):
-        # PacMan ends at its time limit with a termination, so running out of time would read as
-        # dying. Boonta's limit truncates instead.
         from .wrappers import TimeLimit
 
         time_limit = kwargs.pop("time_limit", 1000)

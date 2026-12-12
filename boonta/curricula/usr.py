@@ -11,8 +11,6 @@ from boonta.utils import Array, Key
 
 @dataclass
 class USR(Pit):
-    """Uniform State Replay: at every rollout, cuts a share 1 - 1/k of the envs into archived
-    states, uniform over `num_bins` equal widths of episode step and uniform within each."""
 
     environment: ArchiveAutoReset
     k: float

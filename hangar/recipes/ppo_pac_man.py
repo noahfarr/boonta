@@ -12,15 +12,10 @@ from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
 
-# The planes the Jumanji adapter builds for PacMan, in order.
 FLOOR, PLAYER, GHOSTS, POWER_UPS, PELLETS, SCARED = range(6)
 
 
 def centred(planes, radius: int):
-    """The board shifted so PacMan sits in the middle, cropped to 2 * radius + 1 cells a side.
-
-    Jumanji's PacMan wraps at the edges of the board, so shifting with wrap-around matches the game.
-    """
     rows, columns, _ = planes.shape
     where = jnp.argmax(planes[..., PLAYER].reshape(-1))
     row, column = where // columns, where % columns
@@ -32,13 +27,6 @@ def centred(planes, radius: int):
 
 
 class Egocentric(nn.Module):
-    """Every piece on every walkable cell, plus a local view centred on PacMan.
-
-    The maze is the same in every episode, so the global part reads PacMan, the ghosts, the
-    power-ups and the pellets on the walkable cells alone (`floor`). The local view shows the
-    floor, ghosts, power-ups and pellets within `radius` cells of PacMan. The frightened time left
-    joins both.
-    """
 
     floor: tuple
     features: int = 256
@@ -66,7 +54,6 @@ class Egocentric(nn.Module):
 
 
 def walkable(env) -> tuple:
-    """The cells PacMan can stand on, as indices into the flattened board. The maze never changes."""
     _, timestep = env.init(jax.random.key(0))
     return tuple(int(cell) for cell in np.flatnonzero(np.asarray(timestep.obs)[..., FLOOR]))
 
@@ -84,7 +71,6 @@ def make(
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
     floor = walkable(env)
-    # Jumanji pays 10 per pellet and 50 per power-up; scaled by 0.1, a pellet is worth one.
     env = TransformReward(env, lambda reward: reward_scale * reward)
     env = instantiate(environment.auto_reset, env)
 
@@ -113,7 +99,6 @@ recipe(
     make,
     "ppo",
     "jumanji/pac_man",
-    # The settings of the psr branch's PacMan runs (hyperparameters/ppo/jumanji/pac_man.yaml there).
     hyperparameters={
         "": {
             "num_steps": 30_000_000,
