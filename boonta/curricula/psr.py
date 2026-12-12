@@ -19,7 +19,6 @@ class Ledger:
     lengths_cursor: Array
     scores: Array
     scored: Array
-    restored_from: Array
     archive_cursor: Array
 
 
@@ -75,7 +74,6 @@ class PSR(Pit):
             lengths_cursor=jnp.int32(0),
             scores=jnp.zeros(capacity, jnp.float32),
             scored=jnp.zeros(capacity, bool),
-            restored_from=jnp.full(self.environment.num_envs, -1, jnp.int32),
             archive_cursor=jnp.int32(0),
         )
 
@@ -102,7 +100,6 @@ class PSR(Pit):
             self.gae_lambda,
         )
         done = transitions.second.done[:-1]
-        num_steps = done.shape[0]
         lanes = jnp.arange(self.environment.num_envs)
 
         ends = done & (lanes >= self.num_placed)
@@ -113,15 +110,12 @@ class PSR(Pit):
             (transitions.first.info["time"][:-1] + 1).reshape(-1), mode="drop"
         )
 
-        steps = jnp.arange(num_steps)[:, None]
-        cut = done.at[0].set(False)
-        before = jnp.cumsum(cut, axis=0) - cut
-        segment = (steps >= 1) & (before == 0) & (ledger.restored_from >= 0)
-        power = jnp.where(segment, advantages.astype(jnp.float32) ** 2, 0.0).sum(axis=0)
-        counted = segment.sum(axis=0)
-        measured = counted > 0
-        target = jnp.where(measured, ledger.restored_from, self.environment.capacity)
-        sums = jnp.zeros(self.environment.capacity).at[target].add(power / jnp.maximum(counted, 1), mode="drop")
+        slot = transitions.first.info["slot"][:-1]
+        kept = (slot >= 0) & ~transitions.second.truncated[:-1]
+        target = jnp.where(kept, slot, self.environment.capacity).reshape(-1)
+        sums = jnp.zeros(self.environment.capacity).at[target].add(
+            (advantages.astype(jnp.float32) ** 2).reshape(-1), mode="drop"
+        )
         hits = jnp.zeros(self.environment.capacity).at[target].add(1.0, mode="drop")
 
         ledger = ledger.replace(
@@ -171,14 +165,8 @@ class PSR(Pit):
         units = (1.0 - self.floor) * units + self.floor * even(present)
         return jnp.where(filled, units[unit] / jnp.maximum(count[unit], 1.0), 0.0)
 
-    def select(self, key: Key, ledger: Ledger, times: Array) -> Array:
-        probabilities = self.probabilities(ledger, times)
-        stocked = probabilities.sum() > 0
-        slots = jax.random.choice(
-            key, times.shape[0], (self.num_placed,), p=jnp.where(stocked, probabilities, 1.0)
-        )
-        slots = jnp.where(stocked, slots, -1).astype(jnp.int32)
-        return jnp.full(self.environment.num_envs, -1, jnp.int32).at[: self.num_placed].set(slots)
+    def rho_mask(self) -> Array:
+        return jnp.arange(self.environment.num_envs) >= self.num_placed
 
     def __call__(self, key: Key, state):
         ledger = state.pit_state
@@ -194,11 +182,11 @@ class PSR(Pit):
             node.cursor - ledger.archive_cursor
         ) % capacity
         ledger = ledger.replace(scored=ledger.scored & ~written, archive_cursor=node.cursor)
-        slots = self.select(key, ledger, node.times)
+        weights = self.probabilities(ledger, node.times)
 
         def restart(held):
             if isinstance(held, ArchiveAutoResetState):
-                return self.environment.update(held, key, slots=slots)
+                return self.environment.update(held, key, weights=weights, rho_mask=self.rho_mask())
             return held
 
         return state.replace(
@@ -207,7 +195,7 @@ class PSR(Pit):
                 state.environment_state,
                 is_leaf=lambda held: isinstance(held, ArchiveAutoResetState),
             ),
-            pit_state=ledger.replace(restored_from=slots),
+            pit_state=ledger,
         )
 
 

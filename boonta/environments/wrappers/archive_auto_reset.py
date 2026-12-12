@@ -16,10 +16,12 @@ class ArchiveAutoResetState(WrapperState):
     observations: PyTree = struct.field(metadata={"partition_spec": P()})
     times: Array = struct.field(metadata={"partition_spec": P()})
     cursor: Array = struct.field(metadata={"partition_spec": P()})
+    weights: Array = struct.field(metadata={"partition_spec": P()})
+    restarting: Array = struct.field(metadata={"partition_spec": P()})
     time: Array
+    slot: Array
     episode_returns: Array
     rho_mask: Array
-    upcoming_slots: Array
 
 
 class ArchiveAutoReset(Vectorize):
@@ -42,15 +44,17 @@ class ArchiveAutoReset(Vectorize):
             observations=jax.tree.map(ring, timestep.obs),
             times=jnp.full(self.capacity, -1, jnp.int32),
             cursor=jnp.int32(0),
+            weights=jnp.zeros(self.capacity, jnp.float32),
+            restarting=jnp.bool_(False),
             time=jnp.zeros(self.num_envs, jnp.int32),
+            slot=jnp.full(self.num_envs, -1, jnp.int32),
             episode_returns=jnp.zeros(self.num_envs, jnp.float32),
             rho_mask=jnp.ones(self.num_envs, bool),
-            upcoming_slots=jnp.full(self.num_envs, -1, jnp.int32),
         )
-        return self.record(state, timestep.obs), self.tag(timestep, state.time)
+        return self.record(state, timestep.obs), self.tag(timestep, state)
 
-    def tag(self, timestep: Timestep, time: Array) -> Timestep:
-        return timestep.replace(info={**(timestep.info or {}), "time": time})
+    def tag(self, timestep: Timestep, state: ArchiveAutoResetState) -> Timestep:
+        return timestep.replace(info={**(timestep.info or {}), "time": state.time, "slot": state.slot})
 
     def record(self, state: ArchiveAutoResetState, obs: PyTree) -> ArchiveAutoResetState:
         due = (state.time + jnp.arange(self.num_envs)) % self.stride == 0
@@ -67,7 +71,7 @@ class ArchiveAutoReset(Vectorize):
         )
 
     def step(self, key: Key, state: ArchiveAutoResetState, action: Array):
-        step_key, reset_key = jax.random.split(key)
+        step_key, reset_key, slot_key = jax.random.split(key, 3)
         env_state, timestep = super().step(step_key, state.env_state, action)
         initial_state, initial_timestep = super().init(reset_key)
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
@@ -84,30 +88,41 @@ class ArchiveAutoReset(Vectorize):
             state.replace(
                 env_state=select(done, initial_state, env_state),
                 time=jnp.where(done, 0, state.time + 1),
+                slot=jnp.where(done, -1, state.slot),
                 episode_returns=jnp.where(done, 0.0, episode_returns),
             ),
             obs,
         )
 
-        chosen = jnp.maximum(state.upcoming_slots, 0)
-        cut = (state.upcoming_slots >= 0) & (state.times[chosen] >= 0)
-        stored = jax.tree.map(lambda leaf: leaf[chosen], state.env_states)
-        obs = select(cut, jax.tree.map(lambda leaf: leaf[chosen], state.observations), obs)
+        stocked = (state.weights * (state.times >= 0)).sum() > 0
+        drawn = jax.random.choice(
+            slot_key, self.capacity, (self.num_envs,), p=jnp.where(stocked, state.weights, 1.0)
+        ).astype(jnp.int32)
+        cut = ~state.rho_mask & stocked & (done | state.restarting) & (state.times[drawn] >= 0)
+        obs = select(cut, jax.tree.map(lambda leaf: leaf[drawn], state.observations), obs)
         state = state.replace(
-            env_state=select(cut, stored, state.env_state),
-            time=jnp.where(cut, state.times[chosen], state.time),
+            env_state=select(cut, jax.tree.map(lambda leaf: leaf[drawn], state.env_states), state.env_state),
+            time=jnp.where(cut, state.times[drawn], state.time),
+            slot=jnp.where(cut, drawn, state.slot),
             episode_returns=jnp.where(cut, 0.0, state.episode_returns),
-            upcoming_slots=jnp.full(self.num_envs, -1, jnp.int32),
+            restarting=jnp.bool_(False),
         )
         truncated = timestep.truncated | (broadcast(cut, timestep.truncated) & ~timestep.terminated)
         timestep = timestep.replace(obs=obs, truncated=truncated)
-        return state, self.tag(timestep, state.time)
+        return state, self.tag(timestep, state)
 
-    def update(self, state: ArchiveAutoResetState, key: Key, slots: Array | None = None, **kwargs):
+    def update(
+        self,
+        state: ArchiveAutoResetState,
+        key: Key,
+        weights: Array | None = None,
+        rho_mask: Array | None = None,
+        **kwargs,
+    ):
         if kwargs:
             state = state.replace(env_state=self._env.update(state.env_state, key, **kwargs))
-        if slots is not None:
-            state = state.replace(upcoming_slots=slots, rho_mask=state.rho_mask & (slots < 0))
+        if weights is not None:
+            state = state.replace(weights=weights, rho_mask=rho_mask, restarting=jnp.bool_(True))
         return state
 
     def observe(self, state: ArchiveAutoResetState) -> PyTree:

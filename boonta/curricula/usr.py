@@ -15,25 +15,24 @@ class USR(Pit):
     environment: ArchiveAutoReset
     k: float
 
-    def select(self, key: Key, times: Array) -> Array:
-        filled = times >= 0
+    def weights(self, times: Array) -> Array:
         ordered = jnp.sort(times)
         same = jnp.searchsorted(ordered, times, side="right") - jnp.searchsorted(
             ordered, times, side="left"
         )
-        weights = jnp.where(filled, 1.0 / jnp.maximum(same, 1), 0.0)
-        weights = weights / jnp.maximum(weights.sum(), 1e-30)
-        num_placed = round((1.0 - 1.0 / self.k) * self.environment.num_envs)
-        slots = jax.random.choice(
-            key, times.shape[0], (num_placed,), p=jnp.where(filled.any(), weights, 1.0)
-        )
-        slots = jnp.where(filled.any(), slots, -1).astype(jnp.int32)
-        return jnp.full(self.environment.num_envs, -1, jnp.int32).at[:num_placed].set(slots)
+        weights = jnp.where(times >= 0, 1.0 / jnp.maximum(same, 1), 0.0)
+        return weights / jnp.maximum(weights.sum(), 1e-30)
+
+    def rho_mask(self) -> Array:
+        num_envs = self.environment.num_envs
+        return jnp.arange(num_envs) >= round((1.0 - 1.0 / self.k) * num_envs)
 
     def __call__(self, key: Key, state):
         def restart(node):
             if isinstance(node, ArchiveAutoResetState):
-                return self.environment.update(node, key, slots=self.select(key, node.times))
+                return self.environment.update(
+                    node, key, weights=self.weights(node.times), rho_mask=self.rho_mask()
+                )
             return node
 
         return state.replace(

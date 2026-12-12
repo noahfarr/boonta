@@ -43,29 +43,34 @@ def test_the_stride_staggers_writes_across_envs():
     np.testing.assert_array_equal(np.sort(np.asarray(state.times)[:4]), [0, 0, 1, 1])
 
 
-def test_a_slot_cuts_its_env_into_the_stored_state_at_the_next_step():
-    environment = archive()
+def one_hot(slot, capacity=16):
+    return jnp.zeros(capacity).at[slot].set(1.0)
+
+
+def test_restarted_envs_are_cut_into_a_drawn_state_and_return_to_it_when_their_episode_ends():
+    environment = archive(capacity=64)
     state, _ = play(environment, 3)
     state = state.replace(
         times=state.times.at[5].set(4),
         env_states=state.env_states.replace(clock=state.env_states.clock.at[5].set(4.0)),
         observations=state.observations.at[5, 0].set(4.0),
     )
-    state = environment.update(state, jax.random.key(0), slots=jnp.array([5, -1, -1, -1]))
+    rho_mask = jnp.array([False, True, True, True])
+    state = environment.update(state, jax.random.key(0), weights=one_hot(5, 64), rho_mask=rho_mask)
     state, timestep = play(environment, 1, state)
     np.testing.assert_array_equal(state.env_state.clock, [4.0, 4.0, 4.0, 4.0])
     np.testing.assert_array_equal(timestep.truncated, [True, False, False, False])
-    np.testing.assert_array_equal(timestep.info["time"], [4, 4, 4, 4])
-    np.testing.assert_array_equal(state.rho_mask, [False, True, True, True])
-    np.testing.assert_array_equal(state.upcoming_slots, -1)
-    state, timestep = play(environment, 1, state)
-    np.testing.assert_array_equal(state.env_state.clock, [5.0, 5.0, 5.0, 5.0])
+    np.testing.assert_array_equal(timestep.info["slot"], [5, -1, -1, -1])
+    state, timestep = play(environment, 2, state)
+    np.testing.assert_array_equal(timestep.terminated, [True, True, True, True])
+    np.testing.assert_array_equal(timestep.info["time"], [4, 0, 0, 0])
+    np.testing.assert_array_equal(timestep.info["slot"], [5, -1, -1, -1])
 
 
 def test_an_empty_slot_is_never_restored():
     environment = archive(capacity=64)
     state, _ = play(environment, 1)
-    state = environment.update(state, jax.random.key(0), slots=jnp.full(4, 63))
+    state = environment.update(state, jax.random.key(0), weights=one_hot(63, 64), rho_mask=jnp.zeros(4, bool))
     state, timestep = play(environment, 1, state)
     np.testing.assert_array_equal(state.env_state.clock, 2.0)
     np.testing.assert_array_equal(timestep.truncated, False)
