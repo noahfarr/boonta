@@ -552,3 +552,14 @@ def test_an_artisan_seed_can_be_built_from_a_step_count_beyond_32_bits():
 
     assert folded.shape == key.shape
 
+
+
+def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):
+    from boonta.utils import system_monitor
+
+    clock = iter([0.0, 10.0, 20.0])
+    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
+    monitor = system_monitor.SystemMonitor()
+
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 50.0
+    assert monitor.metrics(num_steps=1000)["monitor/SPS"].item() == 100.0
