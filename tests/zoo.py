@@ -271,7 +271,7 @@ def mmd(
             gae_lambda=0.95,
             magnet_coefficient=0.01,
             magnet_decay=0.99,
-            magnet_anneal=1.0,
+            magnet_power=0.0,
         ),
         network=Network(
             feature_extractor=encoder(),

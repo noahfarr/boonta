@@ -540,3 +540,32 @@ def test_the_tail_of_a_rollout_bootstraps_the_value_the_next_step_would_have_see
         np.asarray(aux["value"], np.float32),
         atol=1e-2,
     )
+
+
+def test_mmd_anneals_its_magnet_coefficient_on_a_power_law():
+    from boonta.algorithms.mmd import MMD, MMDConfig
+
+    algorithm = MMD(
+        cfg=MMDConfig(
+            num_minibatches=1,
+            update_epochs=1,
+            clip_coefficient=0.2,
+            clip_value_loss=True,
+            entropy_coefficient=0.0,
+            value_coefficient=0.5,
+            gamma=0.99,
+            gae_lambda=0.95,
+            magnet_coefficient=0.05,
+            magnet_decay=1.0,
+            magnet_power=1 / 3,
+        ),
+        network=None,
+        optimizer=None,
+    )
+
+    class Counted:
+        def __init__(self, iteration):
+            self.iteration = jnp.int32(iteration)
+
+    np.testing.assert_allclose(algorithm.alpha(Counted(1)), 0.05, rtol=1e-6)
+    np.testing.assert_allclose(algorithm.alpha(Counted(8)), 0.025, rtol=1e-6)

@@ -26,7 +26,7 @@ class MMDConfig:
     gae_lambda: float
     magnet_coefficient: float
     magnet_decay: float
-    magnet_anneal: float
+    magnet_power: float
     normalize_advantage: bool = False
 
 
@@ -36,7 +36,7 @@ class MMDState:
     params: PyTree
     optimizer_state: optax.OptState
     magnet_params: PyTree
-    alpha: Array
+    iteration: Array
 
 
 @dataclass
@@ -56,7 +56,7 @@ class MMD:
             params=params,
             optimizer_state=optimizer_state,
             magnet_params=params,
-            alpha=jnp.asarray(self.cfg.magnet_coefficient, dtype=jnp.float32),
+            iteration=jnp.ones((), jnp.int32),
         )
 
         return state, None
@@ -79,6 +79,10 @@ class MMD:
             action,
             {"log_prob": log_prob, "value": remove_feature_axis(value)},
         )
+
+    def alpha(self, state: MMDState) -> Array:
+        iteration = state.iteration.astype(jnp.float32)
+        return self.cfg.magnet_coefficient / iteration**self.cfg.magnet_power
 
     def update(self, state: MMDState, key: Key, transitions: Transition) -> MMDState:
         def loss_fn(
@@ -206,7 +210,7 @@ class MMD:
 
             (_, aux), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, state.magnet_params, state.alpha, minibatch)
+            )(state.params, state.magnet_params, self.alpha(state), minibatch)
             (
                 variables,
                 actor_loss,
@@ -228,7 +232,7 @@ class MMD:
                     "actor/clip_fraction": clip_fraction,
                     "actor/advantage": advantages.mean(),
                     "actor/magnet_kl": magnet_kl,
-                    "actor/magnet_coefficient": state.alpha,
+                    "actor/magnet_coefficient": self.alpha(state),
                     "critic/loss": critic_loss,
                     "critic/explained_variance": explained_variance,
                     "critic/value": value.mean(),
@@ -274,5 +278,4 @@ class MMD:
                 state.params["params"],
             ),
         }
-        alpha = state.alpha * self.cfg.magnet_anneal
-        return state.replace(magnet_params=magnet_params, alpha=alpha)
+        return state.replace(magnet_params=magnet_params, iteration=state.iteration + 1)
