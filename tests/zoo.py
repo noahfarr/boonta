@@ -12,7 +12,6 @@ from boonta.algorithms.dqn import DQN, DQNConfig
 from boonta.algorithms.flow_grpo import FlowGRPO, FlowGRPOConfig
 from boonta.algorithms.grpo import GRPO, GRPOConfig
 from boonta.algorithms.iql import IQL, IQLConfig
-from boonta.algorithms.mmd import MMD, MMDConfig
 from boonta.algorithms.ppo import PPO, PPOConfig
 from boonta.algorithms.pqn import PQN, PQNConfig
 from boonta.algorithms.recurrent_bc import RecurrentBC, RecurrentBCConfig
@@ -23,6 +22,7 @@ from boonta.algorithms.recurrent_pqn import RecurrentPQN, RecurrentPQNConfig
 from boonta.algorithms.recurrent_sac import RecurrentSAC, RecurrentSACConfig
 from boonta.algorithms.reppo import REPPO, REPPOConfig
 from boonta.algorithms.sac import SAC, SACConfig
+from boonta.algorithms.wrappers import Magnet
 from boonta.buffers import make_blockwise_buffer
 from boonta.environments.wrappers import (Group,
                                           RecordEpisodeStatistics,
@@ -251,7 +251,7 @@ def ppo(
     return podracer(algorithm, wrapper(environment, num_envs), num_envs, num_steps)
 
 
-def mmd(
+def magnet(
     environment,
     num_envs=32,
     num_steps=16,
@@ -259,26 +259,27 @@ def mmd(
     optimizer=None,
     auxiliary_losses=(),
 ):
-    algorithm = MMD(
-        cfg=MMDConfig(
-            num_minibatches=4,
-            update_epochs=4,
-            clip_coefficient=0.2,
-            clip_value_loss=True,
-            entropy_coefficient=0.0,
-            value_coefficient=0.5,
-            gamma=0.99,
-            gae_lambda=0.95,
-            magnet_coefficient=0.01,
-            magnet_decay=0.99,
-            magnet_anneal=1.0,
+    algorithm = Magnet(
+        PPO(
+            cfg=PPOConfig(
+                num_minibatches=4,
+                update_epochs=4,
+                clip_coefficient=0.2,
+                clip_value_loss=True,
+                entropy_coefficient=0.0,
+                value_coefficient=0.5,
+                gamma=0.99,
+                gae_lambda=0.95,
+            ),
+            network=Network(
+                feature_extractor=encoder(),
+                head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
+            ),
+            optimizer=optimizer or adam(),
+            auxiliary_losses=auxiliary_losses,
         ),
-        network=Network(
-            feature_extractor=encoder(),
-            head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
-        ),
-        optimizer=optimizer or adam(),
-        auxiliary_losses=auxiliary_losses,
+        coefficient=0.01,
+        decay=0.99,
     )
     return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
 

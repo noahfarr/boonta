@@ -21,7 +21,8 @@ LEARNERS = [
     pytest.param(zoo.ppo, corridor, 100, id="ppo-corridor"),
     pytest.param(zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"),
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
-    pytest.param(zoo.mmd, corridor, 100, id="mmd-corridor"),
+    pytest.param(zoo.magnet, corridor, 100, id="magnet-corridor"),
+    pytest.param(zoo.magnet, reach, 100, id="magnet-reach"),
     pytest.param(zoo.grpo, corridor, 100, id="grpo-corridor"),
     pytest.param(zoo.flow_grpo, reach, 300, id="flow_grpo-reach"),
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),
@@ -45,7 +46,7 @@ def team(environment):
 
 TEAMS = [
     pytest.param(zoo.ppo, team(match), 100, id="ppo-match"),
-    pytest.param(zoo.mmd, team(match), 100, id="mmd-match"),
+    pytest.param(zoo.magnet, team(match), 100, id="magnet-match"),
     pytest.param(zoo.recurrent_ppo, team(recall), 100, id="recurrent_ppo-recall"),
 ]
 
@@ -209,7 +210,7 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
 
 DATA_PARALLEL = [
     pytest.param(zoo.ppo, corridor, 3, id="ppo"),
-    pytest.param(zoo.mmd, corridor, 3, id="mmd"),
+    pytest.param(zoo.magnet, corridor, 3, id="magnet"),
     pytest.param(zoo.grpo, corridor, 3, id="grpo"),
     pytest.param(zoo.flow_grpo, reach, 3, id="flow_grpo"),
     pytest.param(zoo.pqn, corridor, 3, id="pqn"),
@@ -309,7 +310,7 @@ def targets(build, environment, key, boundary, perturbed):
 
 BOUNDED = [
     pytest.param(zoo.ppo, corridor, "advantages", id="ppo"),
-    pytest.param(zoo.mmd, corridor, "advantages", id="mmd"),
+    pytest.param(zoo.magnet, corridor, "advantages", id="magnet"),
     pytest.param(zoo.grpo, corridor, "advantages", id="grpo"),
     pytest.param(zoo.reppo, reach, "target_values", id="reppo"),
     pytest.param(zoo.recurrent_ppo, corridor, "advantages", id="recurrent_ppo"),
@@ -378,7 +379,7 @@ PODRACERS = [
 
 REPLAYERS = [
     pytest.param(zoo.ppo, corridor, log_prob_gap, id="ppo"),
-    pytest.param(zoo.mmd, corridor, log_prob_gap, id="mmd"),
+    pytest.param(zoo.magnet, corridor, log_prob_gap, id="magnet"),
     pytest.param(zoo.grpo, corridor, log_prob_gap, id="grpo"),
     pytest.param(zoo.flow_grpo, reach, denoising_log_prob_gap, id="flow_grpo"),
     pytest.param(zoo.pqn, corridor, q_value_gap, id="pqn"),
@@ -433,7 +434,7 @@ def populated(algorithm, *args):
 
 STATEFUL = [
     pytest.param(zoo.ppo, corridor, id="ppo"),
-    pytest.param(zoo.mmd, corridor, id="mmd"),
+    pytest.param(zoo.magnet, corridor, id="magnet"),
     pytest.param(zoo.grpo, corridor, id="grpo"),
     pytest.param(zoo.pqn, corridor, id="pqn"),
     pytest.param(zoo.dqn, corridor, id="dqn"),
@@ -457,6 +458,9 @@ STATEFUL = [
 def trained(algorithm_state):
     if hasattr(algorithm_state, "algorithm_states"):
         yield from trained(algorithm_state.algorithm_states)
+        return
+    if "algorithm_state" in {field.name for field in dataclasses.fields(algorithm_state)}:
+        yield from trained(algorithm_state.algorithm_state)
         return
     names = {field.name for field in dataclasses.fields(algorithm_state)}
     for name in sorted(names):

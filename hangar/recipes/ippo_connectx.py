@@ -7,6 +7,7 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.algorithms.ppo import PPO
+from boonta.algorithms.wrappers import Magnet
 from boonta.environments.wrappers import RecordMultiAgentEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
@@ -46,6 +47,8 @@ def make(
     max_grad_norm: float = 0.5,
     features: int = 256,
     layers: int = 2,
+    magnet_coefficient: float = 0.0,
+    magnet_decay: float = 0.99,
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
@@ -70,6 +73,8 @@ def make(
             optax.adam(learning_rate),
         ),
     )
+    if magnet_coefficient > 0.0:
+        agent = Magnet(agent, coefficient=magnet_coefficient, decay=magnet_decay)
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordMultiAgentEpisodeStatistics(env, gamma=algorithm.gamma)
