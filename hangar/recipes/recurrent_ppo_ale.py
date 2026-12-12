@@ -7,8 +7,7 @@ from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
 from boonta.algorithms.recurrent_ppo import RecurrentPPO
-from boonta.environments.wrappers import (RecordEpisodeStatistics,
-                                          RecordRestartStatistics)
+from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
 
@@ -85,7 +84,6 @@ def make(
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-    env = RecordRestartStatistics(env)
     return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 

@@ -22,8 +22,6 @@ from .record_episode_statistics import (RecordEpisodeStatistics,
                                         RecordEpisodeStatisticsState)
 from .record_multi_agent_episode_statistics import (
     RecordMultiAgentEpisodeStatistics, RecordMultiAgentEpisodeStatisticsState)
-from .record_restart_statistics import (RecordRestartStatistics,
-                                        RecordRestartStatisticsState)
 from .same_step_auto_reset import SameStepAutoReset
 from .stagger import Stagger, StaggerState
 from .sticky_action import StickyAction
@@ -68,8 +66,6 @@ __all__ = [
     "RecordEpisodeStatisticsState",
     "RecordMultiAgentEpisodeStatistics",
     "RecordMultiAgentEpisodeStatisticsState",
-    "RecordRestartStatistics",
-    "RecordRestartStatisticsState",
     "SameStepAutoReset",
     "Stagger",
     "StaggerState",
