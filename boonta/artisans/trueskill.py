@@ -16,6 +16,11 @@ from .artifact import Metrics
 Bot = Callable[[PyTree, Key, Array], Array]
 Player = Callable[[PyTree, PyTree], PyTree]
 
+
+@dataclass(frozen=True)
+class Saved:
+    path: str
+
 MU = 25.0
 SIGMA = MU / 3.0
 BETA = MU / 6.0
@@ -42,8 +47,7 @@ def rate(ratings: dict[str, trueskill.Rating], results: list[tuple[str, str, flo
 
 @dataclass
 class TrueSkill:
-    opponents: Mapping[str, Bot] = field(default_factory=dict)
-    checkpoints: Mapping[str, str] = field(default_factory=dict)
+    opponents: Mapping[str, Bot | Saved] = field(default_factory=dict)
     player: Player | None = None
     num_games: int = 512
     name: str = "trueskill"
@@ -119,19 +123,28 @@ class TrueSkill:
             for name, subject in self.subjects(state).items()
         }
 
+    @property
+    def bots(self) -> dict[str, Bot]:
+        return {
+            name: opponent
+            for name, opponent in self.opponents.items()
+            if not isinstance(opponent, Saved)
+        }
+
     def checkpointed(self, state: PyTree) -> dict[str, PyTree]:
-        for name, path in self.checkpoints.items():
-            if name not in self.loaded:
-                self.loaded[name] = load_checkpoint(resolve_checkpoint(path), state).algorithm_state
+        for name, opponent in self.opponents.items():
+            if isinstance(opponent, Saved) and name not in self.loaded:
+                path = resolve_checkpoint(opponent.path)
+                self.loaded[name] = load_checkpoint(path, state).algorithm_state
         return self.loaded
 
     def score(self, podracer, first: str, second: str, players: dict, key: Key) -> np.ndarray:
-        bots = tuple(name if name in self.opponents else None for name in (first, second))
+        bots = tuple(name if name in self.bots else None for name in (first, second))
         if bots not in self.matches:
             self.matches[bots] = self.match(
                 podracer.algorithm,
                 podracer.environment,
-                *(None if name is None else self.opponents[name] for name in bots),
+                *(None if name is None else self.bots[name] for name in bots),
             )
         return np.asarray(self.matches[bots](players.get(first), players.get(second), key))
 
@@ -139,10 +152,10 @@ class TrueSkill:
         policies = self.policies(state)
         checkpoints = self.checkpointed(state)
         players = {**policies, **checkpoints}
-        for name in (*players, *self.opponents):
+        for name in (*players, *self.bots):
             self.ratings.setdefault(name, RATER.create_rating())
 
-        bots = sorted(self.opponents)
+        bots = sorted(self.bots)
         pairs = [(a, b) for i, a in enumerate(bots) for b in bots[i + 1 :]]
         pairs += [(a, b) for a in sorted(checkpoints) for b in bots]
         pairs += [(a, b) for a in sorted(policies) for b in (*sorted(checkpoints), *bots)]
@@ -161,6 +174,6 @@ class TrueSkill:
             data[f"{prefix}/rating"] = conservative(self.ratings[name])
             data[f"{prefix}/mu"] = self.ratings[name].mu
             data[f"{prefix}/sigma"] = self.ratings[name].sigma
-        for name in (*checkpoints, *self.opponents):
+        for name in self.opponents:
             data[f"{self.name}/{name}"] = conservative(self.ratings[name])
         return Metrics(self.name, data)
