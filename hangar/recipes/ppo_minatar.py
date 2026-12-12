@@ -129,5 +129,23 @@ recipe(
         "gymnax/minatar": {
             "num_steps": 20_000_000,
         },
+        "gymnax/minatar/breakout": {
+            "recipe": {
+                "learning_rate": 2.4e-3,
+                "max_grad_norm": 1.5,
+            },
+            "algorithm": {
+                "num_minibatches": 16,
+                "update_epochs": 4,
+                "clip_coefficient": 0.14,
+                "entropy_coefficient": 0.003,
+                "gamma": 0.989,
+                "gae_lambda": 0.77,
+                "normalize_advantage": True,
+            },
+            "environment": {
+                "num_envs": 8192,
+            },
+        },
     },
 )
