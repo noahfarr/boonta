@@ -1,17 +1,10 @@
-# @package _global_
-
-defaults:
-  - override /environment/auto_reset@environment.auto_reset: archive
-  - _self_
-
-curriculum:
-  _target_: boonta.curricula.psr.make
+_target_: boonta.curricula.psr.make
+_partial_: true
+k: 4.0
+num_lengths: 1024
+floor: 0.1
+gamma: ${algorithm.gamma}
+gae_lambda: ${algorithm.gae_lambda}
+allocate:
+  _target_: boonta.curricula.psr.water_filling
   _partial_: true
-  k: 4.0
-  num_lengths: 1024
-  floor: 0.1
-  gamma: ${algorithm.gamma}
-  gae_lambda: ${algorithm.gae_lambda}
-  allocate:
-    _target_: boonta.curricula.psr.water_filling
-    _partial_: true

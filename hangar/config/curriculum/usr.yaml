@@ -1,10 +1,3 @@
-# @package _global_
-
-defaults:
-  - override /environment/auto_reset@environment.auto_reset: archive
-  - _self_
-
-curriculum:
-  _target_: boonta.curricula.usr.make
-  _partial_: true
-  k: 4.0
+_target_: boonta.curricula.usr.make
+_partial_: true
+k: 4.0

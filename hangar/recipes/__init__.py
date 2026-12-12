@@ -12,6 +12,19 @@ from .. import resolvers  # noqa: F401 -- registers OmegaConf resolvers on impor
 ENVIRONMENT_CONFIGS = Path(__file__).parents[1] / "config" / "environment"
 
 
+def state_replay(prefix: str) -> dict:
+    archive = {
+        "environment": {
+            "auto_reset": {
+                "_target_": "boonta.environments.wrappers.ArchiveAutoReset",
+                "capacity": 32768,
+                "stride": 32,
+            }
+        }
+    }
+    return {"usr": {prefix: archive}, "psr": {prefix: archive}}
+
+
 def environment_paths(prefix: str) -> list[str]:
     configs = [
         ENVIRONMENT_CONFIGS / f"{prefix}.yaml",

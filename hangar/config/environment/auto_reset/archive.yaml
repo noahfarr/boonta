@@ -1,4 +1,0 @@
-_target_: boonta.environments.wrappers.ArchiveAutoReset
-num_envs: ${environment.num_envs}
-capacity: 32768
-stride: 32
