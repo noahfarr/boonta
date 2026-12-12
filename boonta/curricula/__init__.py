@@ -3,7 +3,7 @@ from boonta.utils.typing import Environment
 
 from boonta.podracers.podracer import Lap, Pit
 
-from . import plr, psro
+from . import league, plr
 from .curriculum import Curriculum
 
 
@@ -16,6 +16,6 @@ def default(
 __all__ = [
     "Curriculum",
     "default",
+    "league",
     "plr",
-    "psro",
 ]

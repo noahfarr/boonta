@@ -33,7 +33,7 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 - Offline: BC, [IQL](https://arxiv.org/abs/2110.06169)
 - Recurrent: PPO, PQN, GRPO, DQN, SAC, BC
 - Evolution strategies: [EGGROLL](https://arxiv.org/abs/2511.16652)
-- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533), [MAPPO](https://arxiv.org/abs/2103.01955), [MMD](https://arxiv.org/abs/2206.05825), [PSRO](https://arxiv.org/abs/1711.00832)
+- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533), [MAPPO](https://arxiv.org/abs/2103.01955), [MMD](https://arxiv.org/abs/2206.05825)
 
 **Environments**
 - Control: [Gymnax](https://github.com/RobertTLange/gymnax), [Brax](https://github.com/google/brax), [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground), [Isaac Lab](https://github.com/isaac-sim/IsaacLab), [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)
@@ -48,7 +48,7 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 
 **Curricula**
 - [PLR](https://arxiv.org/abs/2110.02439) replays the levels the agent learns most from
-- League trains against a pool of earlier policies: self-play, fictitious self-play, prioritised fictitious self-play and [PSRO](https://arxiv.org/abs/1711.00832)
+- League trains main players, main exploiters and league exploiters as in [AlphaStar](https://www.nature.com/articles/s41586-019-1724-z) against a pool of earlier policies, picked by prioritised fictitious self-play
 
 ## Compared with other libraries
 

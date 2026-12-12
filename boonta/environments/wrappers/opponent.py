@@ -35,6 +35,7 @@ class Opponent(Wrapper):
         seat: Callable[[Array], Array] = first,
         join: Callable[[Array, Array], Array] = stack,
         temperature: float = 1.0,
+        narrow: Callable[[Timestep], Timestep] | None = None,
     ):
         super().__init__(env)
         self._play = play
@@ -43,26 +44,21 @@ class Opponent(Wrapper):
         self._seat = seat
         self._join = join
         self._temperature = temperature
+        self._narrow = narrow
 
     @property
     def num_agents(self) -> int:
         return 1
 
     def narrow(self, joint: Timestep) -> Timestep:
+        if self._narrow is not None:
+            return self._narrow(joint)
         return joint.replace(
             action=self._seat(joint.action),
             reward=self._seat(joint.reward),
             terminated=self._seat(joint.terminated),
             truncated=self._seat(joint.truncated),
         )
-
-    def group(self, tree: PyTree, index: int) -> PyTree:
-        def take(leaf):
-            rows, *_ = leaf.shape
-            width = rows // self._groups
-            return leaf[index * width : (index + 1) * width]
-
-        return jax.tree.map(take, tree)
 
     def init(self, key: Key) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
@@ -78,19 +74,20 @@ class Opponent(Wrapper):
         self, key: Key, state: OpponentState, action: Array
     ) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
-        carries, rivals = [], []
-        for index in range(self._groups):
-            carry, rival = self._play(
-                self.group(state.carry, index),
-                jax.tree.map(lambda leaf: leaf[index], state.params),
-                self.group(state.joint, index),
-                jax.random.fold_in(opponent_key, index),
+        carry, joint = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, self._groups, *leaf.shape[1:]),
+            (state.carry, state.joint),
+        )
+        carry, rival = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            jax.vmap(self._play, in_axes=(1, 0, 1, 0, None), out_axes=1)(
+                carry,
+                state.params,
+                joint,
+                jax.random.split(opponent_key, self._groups),
                 self._temperature,
-            )
-            carries.append(carry)
-            rivals.append(rival)
-        carry = jax.tree.map(lambda *leaves: jnp.concatenate(leaves), *carries)
-        rival = jnp.concatenate(rivals)
+            ),
+        )
         env_state, joint = self._env.step(
             env_key, state.env_state, self._join(action, rival)
         )
@@ -115,5 +112,5 @@ class Opponent(Wrapper):
         params = jax.tree.map(
             lambda old, new: jnp.asarray(new, old.dtype), state.params, opponents
         )
-        _, carry = self._initialize(jax.random.key(0), state.joint)
+        _, carry = self._initialize(key, state.joint)
         return state.replace(params=params, carry=carry)

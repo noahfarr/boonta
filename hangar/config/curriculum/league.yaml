@@ -1,0 +1,4 @@
+_target_: boonta.curricula.league.make
+_partial_: true
+_convert_: object
+learners: ???

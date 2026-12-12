@@ -93,7 +93,8 @@ class TrueSkill:
             for key, child in node.items():
                 yield from walk(child, path + [str(key)])
 
-        return dict(walk(state.algorithm_state.params, []))
+        algorithm_state = state.algorithm_state
+        return dict(walk(getattr(algorithm_state, "roles", algorithm_state.params), []))
 
     def craft(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
         algorithm, environment = podracer.algorithm, podracer.environment

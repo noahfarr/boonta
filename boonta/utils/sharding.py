@@ -24,6 +24,8 @@ def mesh(num_devices: int, offset: int = 0, model: int = 1) -> Mesh:
 
 def get_partition_spec(tree, spec: P = P()):
     def visit(node):
+        if hasattr(node, "partition_spec"):
+            return node.partition_spec(spec)
         if isinstance(node, nn.Partitioned):
             return node.get_partition_spec()
         if dataclasses.is_dataclass(node) and not isinstance(node, type):

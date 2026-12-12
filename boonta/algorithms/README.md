@@ -151,7 +151,7 @@ Run one case with
 
 ## Wrappers
 
-[`wrappers/`](wrappers) wrap an algorithm in the same interface. `Population` runs N copies on slices of the batch. `Roster` is a `Population` that can start its copies from given `initial_params`, keeps their initial states and can anchor each one near them. The [`psro`](../curricula/psro.py) curriculum trains a `Roster`, and its `PSRO` pit keeps the pool, the payoffs and the opponent choice. `sebulba` rejects both. `RND` adds a random network distillation bonus, scored by its own critic and added to the advantage through the `advantage_estimator` of `PPO` or `RecurrentPPO`. It wraps the algorithm directly, inside any other wrapper.
+[`wrappers/`](wrappers) wrap an algorithm in the same interface. `Population` runs N copies vmapped over interleaved slices of the batch, and its `reset` restarts chosen copies from given states and empties their buffers. The [`league`](../curricula/league.py) curriculum trains a `Population`, and its `League` pit keeps the pool, the win rates and the opponent choice. `sebulba` rejects `Population`. `RND` adds a random network distillation bonus, scored by its own critic and added to the advantage through the `advantage_estimator` of `PPO` or `RecurrentPPO`. It wraps the algorithm directly, inside any other wrapper.
 
 ## EGGROLL
 
