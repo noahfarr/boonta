@@ -16,6 +16,7 @@ from .normalize_reward import NormalizeReward, NormalizeRewardState
 from .pad_action import PadAction
 from .pad_observation import PadObservation
 from .pbrs import PBRS, PBRSState
+from .pool_auto_reset import PoolAutoReset
 from .reasoning import Reasoning, ReasoningState
 from .record_episode_statistics import (RecordEpisodeStatistics,
                                         RecordEpisodeStatisticsState)
@@ -40,6 +41,7 @@ __all__ = [
     "MCP",
     "PBRS",
     "PBRSState",
+    "PoolAutoReset",
     "Batched",
     "ChunkAction",
     "ClipAction",

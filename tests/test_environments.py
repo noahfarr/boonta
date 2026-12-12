@@ -20,6 +20,7 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           MaskObservation,
                                           NormalizeObservation, NormalizeReward,
                                           Opponent, OptimisticAutoReset,
+                                          PoolAutoReset,
                                           PadAction, PadObservation,
                                           Reasoning, RecordEpisodeStatistics,
                                           RecordMultiAgentEpisodeStatistics,
@@ -52,6 +53,7 @@ STACKS = [
         lambda: UED(SameStepAutoReset(Dial(), NUM_ENVS)), id="ued"
     ),
     pytest.param(lambda: OptimisticAutoReset(Dial(), NUM_ENVS, ratio=2), id="optimistic_auto_reset"),
+    pytest.param(lambda: PoolAutoReset(Dial(), NUM_ENVS, size=4), id="pool_auto_reset"),
     pytest.param(
         lambda: Group(SameStepAutoReset(Dial(), NUM_ENVS), num_steps=4),
         id="group",
@@ -255,6 +257,17 @@ def test_optimistic_auto_reset_restarts_every_finished_environment():
     state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 3)
     assert bool(timesteps[-1].terminated.all())
     np.testing.assert_array_equal(state.clock, 0)
+
+
+def test_pool_auto_reset_starts_and_restarts_every_environment_from_its_pool():
+    environment = PoolAutoReset(recall(), NUM_ENVS, size=2)
+    pool = set(np.asarray(environment.initial.obs).reshape(2, -1).sum(axis=-1).tolist())
+    state, timestep = environment.init(jax.random.key(0))
+    assert set(np.asarray(timestep.obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist()) <= pool
+    state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 3)
+    assert bool(timesteps[-1].terminated.all())
+    np.testing.assert_array_equal(state.clock, 0)
+    assert set(np.asarray(timesteps[-1].obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist()) <= pool
 
 
 def test_a_group_restarts_each_group_from_one_start():
