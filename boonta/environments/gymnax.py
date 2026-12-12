@@ -84,6 +84,9 @@ class Gymnax(Environment):
             shape=space.shape, dtype=space.dtype, low=space.low, high=space.high
         )
 
+    def observe(self, state: GymnaxState) -> Array:
+        return self._env.get_obs(state.env_state, state.params)
+
     def time_limit(self) -> int:
         return int(self._params.max_steps_in_episode)
 

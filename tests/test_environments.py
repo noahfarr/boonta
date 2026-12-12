@@ -11,6 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 import zoo
 from boonta.environments.gymnasium import Gymnasium, convert, make
+from boonta import environments
 from boonta.environments import wrappers
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipAction,
@@ -1131,3 +1132,12 @@ def test_ppo_learns_cartpole_through_gymnasium_on_every_podracer(podracer):
 def test_a_gymnasium_environment_takes_its_time_limit_from_the_registered_spec():
     environment = make("CartPole-v1", num_envs=2, vectorization_mode="sync")
     assert environment.time_limit() == 500
+
+
+@pytest.mark.parametrize("env_id", ["Breakout-MinAtar", "CartPole-v1", "DeepSea-bsuite"])
+def test_gymnax_observes_a_state_as_its_step_does(env_id):
+    environment = environments.make(namespace="gymnax", env_id=env_id)
+    state, _ = environment.init(jax.random.key(0))
+    for step in range(5):
+        state, timestep = environment.step(jax.random.key(step), state, jnp.int32(0))
+    np.testing.assert_allclose(environment.observe(state), timestep.obs)
