@@ -188,7 +188,7 @@ class Dial(Environment):
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(False),
             truncated=jnp.bool_(False),
-            info={"clock": state.clock, "warm": jnp.bool_(False)},
+            info={"clock": state.clock},
         )
 
     def init(self, key):

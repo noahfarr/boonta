@@ -25,7 +25,6 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           PadAction, PadObservation,
                                           Reasoning, RecordEpisodeStatistics,
                                           RecordMultiAgentEpisodeStatistics,
-                                          RecordRestartStatistics,
                                           SameStepAutoReset, Stagger, StickyAction,
                                           TimeAwareObservation, TimeLimit,
                                           TransformAction, TransformObservation,
@@ -100,13 +99,6 @@ STACKS = [
     pytest.param(
         lambda: RecordMultiAgentEpisodeStatistics(Vectorize(Team(Dial(), 2), NUM_ENVS)),
         id="record_multi_agent_episode_statistics",
-    ),
-    pytest.param(
-        lambda: RecordRestartStatistics(
-            Vectorize(TransformObservation(Dial(), lambda obs: obs.astype(jnp.int32)), NUM_ENVS),
-            room_byte=0,
-        ),
-        id="record_restart_statistics",
     ),
     pytest.param(
         lambda: RecordEpisodeStatistics(LogInfo(Vectorize(TimeLimit(Dial(), 100), NUM_ENVS))),
