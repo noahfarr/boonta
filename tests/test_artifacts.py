@@ -1,4 +1,5 @@
 import dataclasses
+import io
 import signal
 import subprocess
 import sys
@@ -378,6 +379,22 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(rece
 
     assert process.wait(timeout=10) == status
     assert SHOW_CURSOR in process.stdout.read()
+
+
+@pytest.mark.parametrize("total_timesteps, bar", [(1000, True), (0, False)], ids=["training", "evaluation"])
+def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(total_timesteps, bar):
+    from rich.console import Console
+
+    from boonta.loggers import DashboardLogger
+    from boonta.loggers.dashboard import THEME
+
+    logger = DashboardLogger(total_timesteps=total_timesteps)
+    logger.log({"evaluation/episode_return": np.array([[1.0]])}, steps=np.array([500]))
+    console = Console(theme=THEME, width=100, record=True, file=io.StringIO())
+    console.print(logger)
+    logger.finish()
+
+    assert ("━" in console.export_text()) == bar
 
 
 class Layout:
