@@ -12,7 +12,7 @@ from .wrapper import WrapperState
 
 @struct.dataclass
 class ArchiveAutoResetState(WrapperState):
-    snapshots: PyTree = struct.field(metadata={"partition_spec": P()})
+    env_states: PyTree = struct.field(metadata={"partition_spec": P()})
     observations: PyTree = struct.field(metadata={"partition_spec": P()})
     depths: Array = struct.field(metadata={"partition_spec": P()})
     cursor: Array = struct.field(metadata={"partition_spec": P()})
@@ -46,7 +46,7 @@ class ArchiveAutoReset(Vectorize):
 
         state = ArchiveAutoResetState(
             env_state,
-            snapshots=jax.tree.map(ring, env_state),
+            env_states=jax.tree.map(ring, env_state),
             observations=jax.tree.map(ring, timestep.obs),
             depths=jnp.full(self.capacity, -1, jnp.int32),
             cursor=jnp.int32(0),
@@ -68,7 +68,7 @@ class ArchiveAutoReset(Vectorize):
             return held.at[slots].set(leaf, mode="drop")
 
         return state.replace(
-            snapshots=jax.tree.map(write, state.snapshots, state.env_state),
+            env_states=jax.tree.map(write, state.env_states, state.env_state),
             observations=jax.tree.map(write, state.observations, obs),
             depths=state.depths.at[slots].set(state.depth, mode="drop"),
             cursor=(state.cursor + due.sum()) % self.capacity,
@@ -99,7 +99,7 @@ class ArchiveAutoReset(Vectorize):
 
         chosen = jnp.maximum(state.pending, 0)
         cut = (state.pending >= 0) & (state.depths[chosen] >= 0)
-        stored = jax.tree.map(lambda leaf: leaf[chosen], state.snapshots)
+        stored = jax.tree.map(lambda leaf: leaf[chosen], state.env_states)
         obs = select(cut, jax.tree.map(lambda leaf: leaf[chosen], state.observations), obs)
         state = state.replace(
             env_state=select(cut, stored, state.env_state),
