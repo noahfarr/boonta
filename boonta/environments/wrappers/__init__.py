@@ -1,3 +1,4 @@
+from .archive_auto_reset import ArchiveAutoReset, ArchiveAutoResetState
 from .batched import Batched
 from .chunk_action import ChunkAction
 from .clip_action import ClipAction
@@ -37,6 +38,8 @@ from .vectorize import Vectorize
 from .wrapper import Wrapper, WrapperState
 
 __all__ = [
+    "ArchiveAutoReset",
+    "ArchiveAutoResetState",
     "MCP",
     "PBRS",
     "PBRSState",

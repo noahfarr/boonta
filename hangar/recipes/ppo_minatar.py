@@ -130,4 +130,8 @@ recipe(
             "num_steps": 20_000_000,
         },
     },
+    curricula={
+        "usr": {"gymnax/minatar": {}},
+        "psr": {"gymnax/minatar": {}},
+    },
 )

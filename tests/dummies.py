@@ -402,3 +402,9 @@ def recall_continuous() -> Cue:
 
 def corridor() -> Corridor:
     return Corridor()
+
+
+class Lasting(Dial):
+    def step(self, key, state, action):
+        state, timestep = super().step(key, state, action)
+        return state, timestep.replace(terminated=state.clock >= 6.0)
