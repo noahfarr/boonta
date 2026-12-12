@@ -21,7 +21,7 @@ from boonta.utils import PyTree
 
 MIN_WIDTH, MAX_WIDTH = 80, 120
 SPEEDS = (
-    ("Training", "monitor/SPS"),
+    ("Overall", "monitor/SPS"),
     ("Environment", "environment/SPS"),
     ("Rollout", "rollout/SPS"),
     ("Update", "update/SPS"),

@@ -84,7 +84,7 @@ def main(cfg):
     try:
         data = {}
         if epoch == 0:
-            data = monitor.metrics(step=0)
+            data = monitor.metrics(num_steps=0)
             logger.log(data, steps=jnp.array([0, 0]))
             craft(state, {}, 0)
 
@@ -107,7 +107,7 @@ def main(cfg):
             )
             craft(state, logs, int(steps.max()))
 
-            data |= monitor.metrics(step=int(steps.max()))
+            data |= monitor.metrics(num_steps=num_updates * podracer.batch_size)
             logger.log(data, steps=steps)
 
             returns = data.get(cfg.metric)
