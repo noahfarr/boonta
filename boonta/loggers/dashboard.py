@@ -35,17 +35,19 @@ SYSTEM = (
     ("Overhead", "monitor/overhead", "s"),
 )
 COMPILE = "monitor/compilation_time"
+PALETTE = ("rgb(206,206,92)", "rgb(130,200,120)", "rgb(120,130,230)", "rgb(230,150,100)", "rgb(232,120,120)")
 THEME = Theme(
     {
-        "boonta.name": "bold",
-        "boonta.heading": "bold",
+        "boonta.name": f"bold {PALETTE[0]}",
+        **{f"boonta.heading.{index}": f"bold {color}" for index, color in enumerate(PALETTE)},
+        **{f"boonta.value.{index}": color for index, color in enumerate(PALETTE)},
         "boonta.label": "dim",
         "boonta.unit": "bright_black",
         "boonta.border": "bright_black",
         "progress.elapsed": "dim",
         "progress.remaining": "dim",
-        "bar.complete": "default",
-        "bar.finished": "default",
+        "bar.complete": PALETTE[0],
+        "bar.finished": PALETTE[0],
         "bar.back": "bright_black",
     }
 )
@@ -78,11 +80,11 @@ def number(value: float) -> str:
     return f"{value:.3f}"
 
 
-def cell(value: str) -> RichText:
+def cell(value: str, style: str = "") -> RichText:
     text = RichText(justify="right")
     numeric = any(character.isdigit() for character in value)
     for character in value:
-        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGsW" else "")
+        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGsW" else style)
     return text
 
 
@@ -228,16 +230,17 @@ class DashboardLogger:
                 entries.append((label, f"{value:.1f}{unit}"))
         return entries
 
-    def section(self, heading: str, entries: list[tuple[str, str]], unit: str = "") -> Table:
+    def section(self, heading: str, entries: list[tuple[str, str]], unit: str = "", color: int = 0) -> Table:
+        color %= len(PALETTE)
         grid = Table.grid(padding=(0, 1), expand=True)
         grid.add_column(ratio=1, justify="left", no_wrap=True, overflow="ellipsis")
         grid.add_column(max_width=18, justify="right", no_wrap=True, overflow="ellipsis")
-        grid.add_row(RichText(heading, style="boonta.heading"), RichText(unit, style="boonta.unit"))
+        grid.add_row(RichText(heading, style=f"boonta.heading.{color}"), RichText(unit, style="boonta.unit"))
         if len(entries) > self.max_rows:
             hidden = len(entries) - self.max_rows + 1
             entries = [*entries[: self.max_rows - 1], (f"+{hidden} more", "")]
         for label, value in entries:
-            grid.add_row(RichText(label, style="boonta.label"), cell(value))
+            grid.add_row(RichText(label, style="boonta.label"), cell(value, f"boonta.value.{color}"))
         return grid
 
     def sections(self) -> list[Table]:
@@ -249,10 +252,14 @@ class DashboardLogger:
         speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
         if COMPILE in self.metrics:
             speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
-        sections = [self.section("Run", run), self.section("Speed", speed, "SPS"), self.section("System", self.system())]
+        sections = [
+            self.section("Run", run, color=0),
+            self.section("Speed", speed, "SPS", color=1),
+            self.section("System", self.system(), color=2),
+        ]
         sections += [
-            self.section(name, [(label, number(value)) for label, value in entries])
-            for name, entries in self.groups().items()
+            self.section(name, [(label, number(value)) for label, value in entries], color=index)
+            for index, (name, entries) in enumerate(self.groups().items(), start=3)
         ]
         return sections
 
