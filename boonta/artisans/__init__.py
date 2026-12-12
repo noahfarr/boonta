@@ -1,7 +1,6 @@
 from .artifact import Artifact, Checkpoint, Metrics, Text, Video
 from .artisan import Artisan
 from .checkpointer import Checkpointer
-from .gauntlet import Gauntlet
 from .render import Render
 from .transcript import Transcript
 
@@ -10,7 +9,6 @@ __all__ = [
     "Artisan",
     "Checkpoint",
     "Checkpointer",
-    "Gauntlet",
     "Metrics",
     "Render",
     "Text",

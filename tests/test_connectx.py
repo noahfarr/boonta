@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from boonta.artisans import Gauntlet
+from boonta.artisans import TrueSkill
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, uniform
 from boonta.environments.wrappers import Opponent, Vectorize
 
@@ -176,13 +176,18 @@ def scripted(bot):
     "learner, opponent, low, high",
     [(uniform, uniform, 0.35, 0.65), (Negamax(depth=2), uniform, 0.9, 1.0), (uniform, Negamax(depth=2), 0.0, 0.1)],
 )
-def test_the_gauntlet_scores_every_game_from_the_learners_seat(learner, opponent, low, high):
-    gauntlet = Gauntlet({"rival": opponent}, num_games=64)
-    play = gauntlet.match(scripted(learner), Vectorize(ConnectX(), 1), opponent)
-    score, over = play(None, jax.random.key(0))
-    assert bool(over.all())
+def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, low, high):
+    skill = TrueSkill(opponents={"rival": opponent}, num_games=64)
+    play = skill.match(scripted(learner), Vectorize(ConnectX(), 1), None, opponent)
+    score = play(None, None, jax.random.key(0))
     assert low <= float(score.mean()) <= high
 
     podracer = SimpleNamespace(algorithm=scripted(learner), environment=Vectorize(ConnectX(), 1))
-    metrics = gauntlet.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
-    assert set(metrics.data) == {"gauntlet/rival", "gauntlet/mean"}
+    metrics = skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
+    assert set(metrics.data) == {
+        "trueskill/score/rival",
+        "trueskill/rating",
+        "trueskill/mu",
+        "trueskill/sigma",
+        "trueskill/rival",
+    }

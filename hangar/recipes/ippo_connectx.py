@@ -206,10 +206,10 @@ recipe(
                 "gae_lambda": 0.95,
                 "entropy_coefficient": 0.01,
             },
-            "metric": "gauntlet/mean",
+            "metric": "trueskill/rating",
             "artisans": {
-                "gauntlet": {
-                    "_target_": "boonta.artisans.Gauntlet",
+                "trueskill": {
+                    "_target_": "boonta.artisans.TrueSkill",
                     "opponents": {
                         "random": {
                             "_target_": "boonta.environments.dune_sea.connectx.uniform",
