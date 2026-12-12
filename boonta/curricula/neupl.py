@@ -135,7 +135,6 @@ class NeuPLState:
 class NeuPL(Pit):
     population: NeuralPopulation
     opponent: Opponent
-    evaluation: Opponent
     solver: Callable[[Array], Array] = field(default_factory=PSRONash)
     sink: PyTree | None = None
     exploration_probability: float = 0.0
@@ -208,7 +207,7 @@ class NeuPL(Pit):
         sink = params if self.sink is None else self.sink
         strategies = self.solver(jnp.zeros((self.size, self.size), jnp.float32))
         members, opponents = self.sample(sample_key, strategies)
-        _, timestep = self.evaluation.init(evaluation_key)
+        _, timestep = self.opponent.init(evaluation_key)
         blank = jnp.zeros((self.groups, self.size), jnp.float32)
         _, carry = self.population.algorithm.init(
             carry_key, self.population.conditioned(blank, blank, timestep)
@@ -232,11 +231,11 @@ class NeuPL(Pit):
         members = jax.random.randint(member_key, (self.groups,), 1, self.size)
         opponents = jax.random.randint(opponent_key, (self.groups,), 0, self.size - 1)
         opponents = jnp.where(opponents >= members, opponents + 1, opponents)
-        env_state, timestep = self.evaluation.init(init_key)
+        env_state, timestep = self.opponent.init(init_key)
         rivals = self.rivals(
             state.sink, algorithm_state.params, state.strategies, members, opponents
         )
-        env_state = self.evaluation.update(env_state, update_key, opponents=rivals)
+        env_state = self.opponent.update(env_state, update_key, opponents=rivals)
         population = algorithm_state.replace(
             strategies=state.strategies, members=members, opponents=opponents
         )
@@ -247,7 +246,7 @@ class NeuPL(Pit):
             _, rnn, action, _ = self.population.step(
                 population, rnn, act_key, timestep, self.temperature
             )
-            env_state, timestep = self.evaluation.step(env_key, env_state, action)
+            env_state, timestep = self.opponent.step(env_key, env_state, action)
             return (env_state, timestep, rnn), (timestep.reward, timestep.done)
 
         _, (rewards, dones) = jax.lax.scan(
@@ -256,8 +255,8 @@ class NeuPL(Pit):
             jax.random.split(play_key, self.evaluation_steps),
         )
         state, scores, counts = state.record(members, opponents, rewards, dones, self.window)
-        num_envs = self.evaluation.num_envs
-        return state.replace(evaluated=state.evaluated + self.evaluation_steps * num_envs), scores, counts
+        evaluated = state.evaluated + self.evaluation_steps * self.opponent.num_envs
+        return state.replace(evaluated=evaluated), scores, counts
 
     def update(
         self, state: NeuPLState, key: Key, transitions: Transition, algorithm_state
@@ -355,24 +354,19 @@ def make(
         blank = jnp.zeros((size,), jnp.float32)
         return {"params": params, "strategy": blank, "opponent": blank}, carry
 
-    def opponent():
-        return Opponent(
-            environment,
-            play,
-            initialize_rival,
-            groups=groups,
-            seat=seat,
-            join=join,
-            temperature=temperature,
-            narrow=narrow,
-        )
-
-    evaluation = opponent()
-    environment = opponent()
+    environment = Opponent(
+        environment,
+        play,
+        initialize_rival,
+        groups=groups,
+        seat=seat,
+        join=join,
+        temperature=temperature,
+        narrow=narrow,
+    )
     pit = NeuPL(
         population=population,
         opponent=environment,
-        evaluation=evaluation,
         solver=solver or PSRONash(),
         sink=None if sink is None else load(sink),
         exploration_probability=exploration_probability,
