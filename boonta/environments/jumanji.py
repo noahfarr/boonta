@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -84,18 +87,61 @@ def pac_man_planes(observation) -> Array:
     return jnp.stack(planes, axis=-1)
 
 
+def grid_with_clock(observation) -> Array:
+    grid = observation.grid
+    clock = jnp.broadcast_to(
+        jnp.asarray(observation.step_count, grid.dtype), grid.shape[:-1] + (1,)
+    )
+    return jnp.concatenate([grid, clock], axis=-1)
+
+
+def grid_with_clock_space(spec) -> Space:
+    grid = spec.grid
+    return Space(shape=(*grid.shape[:-1], grid.shape[-1] + 1), dtype=grid.dtype, low=0, high=255)
+
+
+def pac_man_space(spec) -> Space:
+    return Space(shape=(*spec.grid.shape, 6), dtype=jnp.float32, low=0.0, high=4.0)
+
+
+def board(observation) -> dict[str, Array]:
+    return {"board": observation.board, "mask": observation.action_mask}
+
+
+def board_space(spec) -> dict[str, Space]:
+    rows, columns = spec.board.shape
+    return {
+        "board": Space(shape=spec.board.shape, dtype=spec.board.dtype, low=0, high=rows * columns + 1),
+        "mask": Space(shape=spec.action_mask.shape, dtype=jnp.bool_, low=0, high=1),
+    }
+
+
+@dataclass(frozen=True)
+class Game:
+    observe: Callable
+    space: Callable
+    mask: Callable | None = None
+
+
+GAMES = {
+    "Sokoban": Game(grid_with_clock, grid_with_clock_space),
+    "PacMan": Game(pac_man_planes, pac_man_space),
+    "Game2048": Game(board, board_space, lambda state: state.action_mask),
+}
+
+
 class Jumanji(Environment):
     def __init__(
         self,
         env,
+        game: Game,
         fixed: int | None = None,
         pool: int | None = None,
         pulls: int | None = None,
         pulled: float = 0.5,
     ):
         self._env = env
-        self._board = hasattr(env.observation_spec, "board")
-        self._pac_man = hasattr(env.observation_spec, "pellet_locations")
+        self._game = game
         self._fixed = fixed
         self._pool = pool
         self._pulls = pulls
@@ -109,20 +155,9 @@ class Jumanji(Environment):
             return jax.random.key(slot)
         return key
 
-    def stack(self, observation) -> Array:
-        if self._board:
-            return {"board": observation.board, "mask": observation.action_mask}
-        if self._pac_man:
-            return pac_man_planes(observation)
-        grid = observation.grid
-        clock = jnp.broadcast_to(
-            jnp.asarray(observation.step_count, grid.dtype), grid.shape[:-1] + (1,)
-        )
-        return jnp.concatenate([grid, clock], axis=-1)
-
     def frame(self, timestep, action: Array) -> Timestep:
         return Timestep(
-            obs=self.stack(timestep.observation),
+            obs=self._game.observe(timestep.observation),
             action=action,
             reward=jnp.asarray(timestep.reward, jnp.float32),
             terminated=timestep.step_type == 2,
@@ -157,19 +192,7 @@ class Jumanji(Environment):
         return state, self.frame(timestep, action)
 
     def observation_space(self) -> Space | dict[str, Space]:
-        if self._board:
-            spec = self._env.observation_spec.board
-            rows, columns = spec.shape
-            mask = self._env.observation_spec.action_mask
-            return {
-                "board": Space(shape=spec.shape, dtype=spec.dtype, low=0, high=rows * columns + 1),
-                "mask": Space(shape=mask.shape, dtype=jnp.bool_, low=0, high=1),
-            }
-        spec = self._env.observation_spec.grid
-        if self._pac_man:
-            return Space(shape=(*spec.shape, 6), dtype=jnp.float32, low=0.0, high=4.0)
-        shape = spec.shape[:-1] + (spec.shape[-1] + 1,)
-        return Space(shape=shape, dtype=spec.dtype, low=0, high=255)
+        return self._game.space(self._env.observation_spec)
 
     def action_space(self) -> Space:
         spec = self._env.action_spec
@@ -178,8 +201,8 @@ class Jumanji(Environment):
         )
 
     def action_mask(self, state) -> Array | None:
-        if self._board:
-            return state.action_mask
+        if self._game.mask is not None:
+            return self._game.mask(state)
         return super().action_mask(state)
 
     def time_limit(self) -> int:
@@ -225,9 +248,12 @@ def make(
         from .wrappers import TimeLimit
 
         time_limit = kwargs.pop("time_limit", 1000)
-        return TimeLimit(Jumanji(jumanji.make(env_id, time_limit=NEVER, **kwargs)), time_limit)
+        return TimeLimit(
+            Jumanji(jumanji.make(env_id, time_limit=NEVER, **kwargs), GAMES["PacMan"]), time_limit
+        )
     return Jumanji(
         jumanji.make(env_id, **kwargs),
+        GAMES[env_id.split("-")[0]],
         fixed=fixed,
         pool=pool,
         pulls=pulls,
