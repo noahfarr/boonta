@@ -18,10 +18,10 @@ from test_recipes import SMALL, configure, shrink
 
 
 def test_every_filled_bin_is_equally_likely_and_its_states_share_it():
-    depths = jnp.array([0, 0, 0, 4, 7, -1])
-    slots = USR(archive(num_envs=4), k=4.0, num_bins=4).select(jax.random.key(0), depths)
+    times = jnp.array([0, 0, 0, 4, 7, -1])
+    slots = USR(archive(num_envs=4), k=4.0, num_bins=4).select(jax.random.key(0), times)
     assert slots.shape == (4,) and int(slots[-1]) == -1
-    draws = jax.vmap(lambda key: USR(archive(num_envs=4), 4.0, 4).select(key, depths)[:3])(
+    draws = jax.vmap(lambda key: USR(archive(num_envs=4), 4.0, 4).select(key, times)[:3])(
         jax.random.split(jax.random.key(1), 3000)
     )
     frequencies = np.bincount(np.asarray(draws).ravel(), minlength=6) / draws.size
@@ -46,8 +46,8 @@ def replay(make, k=2.0, num_updates=6, **kwargs):
 
 def assert_placed_and_restored(state, logs, num_placed=4):
     held = state.environment_state.env_state
-    np.testing.assert_array_equal(np.asarray(held.env_state.clock, np.int32), held.depth)
-    np.testing.assert_array_equal(np.asarray(state.timestep.obs[:, 0], np.int32), held.depth)
+    np.testing.assert_array_equal(np.asarray(held.env_state.clock, np.int32), held.time)
+    np.testing.assert_array_equal(np.asarray(state.timestep.obs[:, 0], np.int32), held.time)
     np.testing.assert_array_equal(held.placed, np.arange(8) < num_placed)
     assert (np.asarray(held.pending)[:num_placed] >= 0).all()
     assert np.isfinite(np.asarray(logs["episode_statistics/rho_return"])).any()

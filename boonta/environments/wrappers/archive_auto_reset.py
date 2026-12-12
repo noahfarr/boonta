@@ -14,9 +14,9 @@ from .wrapper import WrapperState
 class ArchiveAutoResetState(WrapperState):
     env_states: PyTree = struct.field(metadata={"partition_spec": P()})
     observations: PyTree = struct.field(metadata={"partition_spec": P()})
-    depths: Array = struct.field(metadata={"partition_spec": P()})
+    times: Array = struct.field(metadata={"partition_spec": P()})
     cursor: Array = struct.field(metadata={"partition_spec": P()})
-    depth: Array
+    time: Array
     returns: Array
     placed: Array
     pending: Array
@@ -48,20 +48,20 @@ class ArchiveAutoReset(Vectorize):
             env_state,
             env_states=jax.tree.map(ring, env_state),
             observations=jax.tree.map(ring, timestep.obs),
-            depths=jnp.full(self.capacity, -1, jnp.int32),
+            times=jnp.full(self.capacity, -1, jnp.int32),
             cursor=jnp.int32(0),
-            depth=jnp.zeros(self.num_envs, jnp.int32),
+            time=jnp.zeros(self.num_envs, jnp.int32),
             returns=jnp.zeros(self.num_envs, jnp.float32),
             placed=jnp.zeros(self.num_envs, bool),
             pending=jnp.full(self.num_envs, -1, jnp.int32),
         )
-        return self.record(state, timestep.obs), self.tag(timestep, state.depth)
+        return self.record(state, timestep.obs), self.tag(timestep, state.time)
 
-    def tag(self, timestep: Timestep, depth: Array) -> Timestep:
-        return timestep.replace(info={**(timestep.info or {}), "depth": depth})
+    def tag(self, timestep: Timestep, time: Array) -> Timestep:
+        return timestep.replace(info={**(timestep.info or {}), "time": time})
 
     def record(self, state: ArchiveAutoResetState, obs: PyTree) -> ArchiveAutoResetState:
-        due = (state.depth + jnp.arange(self.num_envs)) % self.stride == 0
+        due = (state.time + jnp.arange(self.num_envs)) % self.stride == 0
         slots = jnp.where(due, (state.cursor + jnp.cumsum(due) - 1) % self.capacity, self.capacity)
 
         def write(held, leaf):
@@ -70,7 +70,7 @@ class ArchiveAutoReset(Vectorize):
         return state.replace(
             env_states=jax.tree.map(write, state.env_states, state.env_state),
             observations=jax.tree.map(write, state.observations, obs),
-            depths=state.depths.at[slots].set(state.depth, mode="drop"),
+            times=state.times.at[slots].set(state.time, mode="drop"),
             cursor=(state.cursor + due.sum()) % self.capacity,
         )
 
@@ -91,25 +91,25 @@ class ArchiveAutoReset(Vectorize):
         state = self.record(
             state.replace(
                 env_state=select(done, fresh, env_state),
-                depth=jnp.where(done, 0, state.depth + 1),
+                time=jnp.where(done, 0, state.time + 1),
                 returns=jnp.where(done, 0.0, returns),
             ),
             obs,
         )
 
         chosen = jnp.maximum(state.pending, 0)
-        cut = (state.pending >= 0) & (state.depths[chosen] >= 0)
+        cut = (state.pending >= 0) & (state.times[chosen] >= 0)
         stored = jax.tree.map(lambda leaf: leaf[chosen], state.env_states)
         obs = select(cut, jax.tree.map(lambda leaf: leaf[chosen], state.observations), obs)
         state = state.replace(
             env_state=select(cut, stored, state.env_state),
-            depth=jnp.where(cut, state.depths[chosen], state.depth),
+            time=jnp.where(cut, state.times[chosen], state.time),
             returns=jnp.where(cut, 0.0, state.returns),
             pending=jnp.full(self.num_envs, -1, jnp.int32),
         )
         truncated = timestep.truncated | (broadcast(cut, timestep.truncated) & ~timestep.terminated)
         timestep = timestep.replace(obs=obs, truncated=truncated)
-        return state, self.tag(timestep, state.depth)
+        return state, self.tag(timestep, state.time)
 
     def update(self, state: ArchiveAutoResetState, key: Key, slots: Array | None = None, **kwargs):
         if kwargs:

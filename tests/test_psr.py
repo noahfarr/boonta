@@ -40,7 +40,7 @@ def pit(allocate, floor=0.0):
         archive(),
         k=2.0,
         num_bins=4,
-        max_depth=8,
+        max_time=8,
         rate=0.5,
         floor=floor,
         gamma=0.99,
@@ -74,7 +74,7 @@ def test_without_records_psr_is_as_uniform_as_usr():
 @pytest.mark.parametrize("allocate", [proportional, water_filling])
 def test_psr_places_its_share_of_envs_at_every_rollout(allocate):
     state, logs = replay(
-        psr.make, max_depth=16, rate=0.1, floor=0.1, gamma=0.99, gae_lambda=0.95, allocate=allocate
+        psr.make, max_time=16, rate=0.1, floor=0.1, gamma=0.99, gae_lambda=0.95, allocate=allocate
     )
     assert_placed_and_restored(state, logs)
     assert np.isfinite(np.asarray(logs["replay/restore_reach"])).all()

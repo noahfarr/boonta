@@ -18,17 +18,17 @@ class USR(Pit):
     k: float
     num_bins: int
 
-    def select(self, key: Key, depths: Array) -> Array:
-        filled = depths >= 0
+    def select(self, key: Key, times: Array) -> Array:
+        filled = times >= 0
         bins = jnp.minimum(
-            jnp.maximum(depths, 0) * self.num_bins // (jnp.max(depths) + 1), self.num_bins - 1
+            jnp.maximum(times, 0) * self.num_bins // (jnp.max(times) + 1), self.num_bins - 1
         )
         counts = jnp.zeros(self.num_bins).at[bins].add(filled)
         weights = jnp.where(filled, 1.0 / jnp.maximum(counts[bins], 1.0), 0.0)
         weights = weights / jnp.maximum(weights.sum(), 1e-30)
         num_placed = round((1.0 - 1.0 / self.k) * self.environment.num_envs)
         slots = jax.random.choice(
-            key, depths.shape[0], (num_placed,), p=jnp.where(filled.any(), weights, 1.0)
+            key, times.shape[0], (num_placed,), p=jnp.where(filled.any(), weights, 1.0)
         )
         slots = jnp.where(filled.any(), slots, -1).astype(jnp.int32)
         return jnp.full(self.environment.num_envs, -1, jnp.int32).at[:num_placed].set(slots)
@@ -36,7 +36,7 @@ class USR(Pit):
     def __call__(self, key: Key, state):
         def restart(node):
             if isinstance(node, ArchiveAutoResetState):
-                return self.environment.update(node, key, slots=self.select(key, node.depths))
+                return self.environment.update(node, key, slots=self.select(key, node.times))
             return node
 
         return state.replace(

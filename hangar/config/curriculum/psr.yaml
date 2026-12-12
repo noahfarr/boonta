@@ -9,7 +9,7 @@ curriculum:
   _partial_: true
   k: 4.0
   num_bins: 32
-  max_depth: 10_000
+  max_time: 10_000
   rate: 0.1
   floor: 0.1
   gamma: ${algorithm.gamma}
