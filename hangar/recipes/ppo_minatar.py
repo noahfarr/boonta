@@ -10,7 +10,7 @@ from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
-from . import recipe, state_replay
+from . import ARCHIVE_AUTO_RESET, recipe
 
 
 def observation_extractor():
@@ -130,5 +130,8 @@ recipe(
             "num_steps": 20_000_000,
         },
     },
-    curricula=state_replay("gymnax/minatar"),
+    curricula={
+        "usr": {"gymnax/minatar": ARCHIVE_AUTO_RESET},
+        "psr": {"gymnax/minatar": ARCHIVE_AUTO_RESET},
+    },
 )

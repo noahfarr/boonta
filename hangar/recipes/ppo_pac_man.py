@@ -10,7 +10,7 @@ from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics, TransformReward
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
-from . import recipe, state_replay
+from . import ARCHIVE_AUTO_RESET, recipe
 
 FLOOR, PLAYER, GHOSTS, POWER_UPS, PELLETS, SCARED = range(6)
 
@@ -120,5 +120,8 @@ recipe(
             },
         },
     },
-    curricula=state_replay("jumanji/pac_man"),
+    curricula={
+        "usr": {"jumanji/pac_man": ARCHIVE_AUTO_RESET},
+        "psr": {"jumanji/pac_man": ARCHIVE_AUTO_RESET},
+    },
 )

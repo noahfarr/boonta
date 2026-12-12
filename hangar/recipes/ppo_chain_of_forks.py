@@ -7,7 +7,7 @@ from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
-from . import recipe, state_replay
+from . import ARCHIVE_AUTO_RESET, recipe
 
 
 def make(
@@ -89,5 +89,8 @@ recipe(
             },
         },
     },
-    curricula=state_replay("dune_sea/chain_of_forks"),
+    curricula={
+        "usr": {"dune_sea/chain_of_forks": ARCHIVE_AUTO_RESET},
+        "psr": {"dune_sea/chain_of_forks": ARCHIVE_AUTO_RESET},
+    },
 )

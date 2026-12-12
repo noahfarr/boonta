@@ -12,7 +12,7 @@ from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics, TimeLimit, TransformReward
 from boonta.networks import ActorCritic, Categorical, Network
 
-from . import recipe, state_replay
+from . import ARCHIVE_AUTO_RESET, recipe
 
 MASKED_LOGIT = -1e9
 
@@ -123,5 +123,8 @@ recipe(
             },
         },
     },
-    curricula=state_replay("jumanji/game_2048"),
+    curricula={
+        "usr": {"jumanji/game_2048": ARCHIVE_AUTO_RESET},
+        "psr": {"jumanji/game_2048": ARCHIVE_AUTO_RESET},
+    },
 )
