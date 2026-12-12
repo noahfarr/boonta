@@ -131,7 +131,7 @@ def small_population(directory):
 
 
 def small_imagination(directory):
-    return ["algorithm.num_imagined=256", "algorithm.horizon=4", "buffer.min_length_time_axis=8"]
+    return ["algorithm.horizon=4", "buffer.sample_batch_size=32"]
 
 
 def fineweb_dataset(directory):
@@ -170,6 +170,7 @@ CASES = [
     ("sac", HOPPER, installed("brax"), False),
     ("reppo", HOPPER, installed("brax"), False),
     ("mpi", HOPPER, installed("brax"), small_imagination),
+    ("mpi", "gymnax/classic_control/pendulum", installed("gymnax"), small_imagination),
     ("mpi", "mujoco_playground/dm_control_suite/cheetah_run", installed("mujoco_playground"), small_imagination),
     ("recurrent_sac", HOPPER, installed("brax"), False),
     ("bc", HOPPER, installed("brax"), hopper_dataset),

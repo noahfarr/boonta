@@ -47,7 +47,6 @@ def make(
         world_model=WorldModel(
             dynamics=mlp([512, 512, 512], obs_dim),
             reward=mlp([256, 256], 1),
-            termination=mlp([256, 256], 1),
         ),
         buffer=instantiate(buffer),
         actor_optimizer=adam(optax.clip(max_actor_grad)),

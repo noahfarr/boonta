@@ -80,7 +80,7 @@ The recurrent carry is rollout state, like the environment state, so the podrace
 
 ## Model-based algorithms
 
-[`MPI`](mpi.py) learns from imagination run in parallel. It fits an ensemble of world models to windows of its replay buffer, starting from nothing, and trains its policy only on imagined rollouts. Every timestep of a sampled window can start a rollout, and `num_imagined` sets how many run at once, independent of how many environments feed the buffer. The policy acts without noise in imagination and improves by backpropagating the imagined return through the ensemble's mean prediction, with the critic's value after `horizon` steps. Each imagined reward is lowered by `penalty` times the ensemble's disagreement, so the policy stays where the model is reliable. The world model predicts the change in observation. A running variance of that change weights its loss and normalizes the disagreement, so every dimension counts alike. Observations are flat arrays.
+[`MPI`](mpi.py) learns its policy in imagination. It fits a world model to transitions from its replay buffer, starting from nothing: the model predicts the change in observation and the reward. Each policy update starts one imagined rollout from every observation of a sampled batch, acts without noise for `horizon` steps and backpropagates the imagined return, plus the critic's value at the end, through the model into the actor. The critic fits λ-returns of the same rollouts. The model has no termination head, so imagined episodes never end, and observations are flat arrays.
 
 ## Add an algorithm
 

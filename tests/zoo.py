@@ -422,34 +422,21 @@ def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)
 
 
-def mpi(environment, num_envs=8, podracer=online, auxiliary_losses=(), horizon=4, window=4, ensemble_size=2):
+def mpi(environment, num_envs=8, podracer=online, auxiliary_losses=(), horizon=4):
     width, *_ = environment.observation_space().shape
 
     def mlp(outputs):
         return nn.Sequential([nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu, nn.Dense(outputs)])
 
     algorithm = MPI(
-        cfg=MPIConfig(
-            horizon=horizon,
-            window=window,
-            gamma=0.99,
-            td_lambda=0.95,
-            ensemble_size=ensemble_size,
-            penalty=1.0,
-            scale_decay=0.9,
-            world_model_updates=4,
-            policy_updates=4,
-            num_imagined=512,
-            critic_epochs=1,
-            critic_minibatches=1,
-        ),
+        cfg=MPIConfig(horizon=horizon, gamma=0.99, td_lambda=0.95, world_model_updates=4, policy_updates=4),
         actor=Network(
             feature_extractor=encoder(),
             head=FixedGaussian(nn.Dense(action_dim(environment)), scale=0.3),
         ),
         critic=Network(feature_extractor=encoder(), head=nn.Dense(1)),
-        world_model=WorldModel(dynamics=mlp(width), reward=mlp(1), termination=mlp(1)),
-        buffer=trajectories(num_envs, length=window, batch_size=64),
+        world_model=WorldModel(dynamics=mlp(width), reward=mlp(1)),
+        buffer=transitions(num_envs, batch_size=64),
         actor_optimizer=adam(1e-3),
         critic_optimizer=adam(1e-3),
         world_model_optimizer=adam(1e-3),

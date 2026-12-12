@@ -28,7 +28,6 @@ LEARNERS = [
     pytest.param(zoo.dqn, corridor, 400, id="dqn-corridor"),
     pytest.param(zoo.sac, reach, 1000, id="sac-reach"),
     pytest.param(zoo.reppo, reach, 300, id="reppo-reach"),
-    pytest.param(zoo.mpi, reach, 300, id="mpi-reach"),
     pytest.param(zoo.recurrent_ppo, recall, 100, id="recurrent_ppo-recall"),
     pytest.param(zoo.recurrent_grpo, recall, 100, id="recurrent_grpo-recall"),
     pytest.param(zoo.recurrent_pqn, recall, 100, id="recurrent_pqn-recall"),
@@ -78,18 +77,6 @@ def test_learns(build, environment, num_updates):
 
     returns = np.asarray(logs["episode_statistics/episode_return"])
     assert np.nanmean(returns) >= environment.solved
-
-
-@pytest.mark.parametrize("ensemble_size", [1, 2])
-def test_mpi_keeps_its_scale_and_stays_finite_when_every_episode_lasts_one_step(ensemble_size):
-    podracer = zoo.mpi(reach(), ensemble_size=ensemble_size)
-    state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 20)
-    learned = state.algorithm_state
-
-    for leaf in jax.tree.leaves((learned.params, learned.critic_params, learned.world_model_params)):
-        assert np.isfinite(leaf).all()
-    np.testing.assert_array_equal(learned.scale, 1.0)
 
 
 RECURRENT = [

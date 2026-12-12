@@ -1,26 +1,16 @@
 # @package _global_
 
 defaults:
-  - /buffer: trajectory
+  - /buffer: transition
 
-# horizon, window, gamma and td_lambda follow the official SuperMimic release, as do the recipe's optimizer and action noise defaults
 algorithm:
   _target_: boonta.algorithms.mpi.MPIConfig
-  horizon: 32
-  window: 8
+  horizon: 15
   gamma: 0.99
   td_lambda: 0.95
-  ensemble_size: 5
-  penalty: 1.0
-  scale_decay: 0.99
-  world_model_updates: 4
+  world_model_updates: 1
   policy_updates: 1
-  num_imagined: 16384
-  critic_epochs: 5
-  critic_minibatches: 4
 
-# the first update waits for 5000 real steps, as TD-MPC2 does on DMC
 buffer:
   max_size: 1_000_000
-  sample_sequence_length: ${algorithm.window}
-  min_length_time_axis: ${eval:'max(${buffer.sample_sequence_length}, 5000 // ${environment.num_envs})'}
+  sample_batch_size: 256

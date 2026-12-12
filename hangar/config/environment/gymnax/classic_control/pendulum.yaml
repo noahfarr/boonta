@@ -1,0 +1,6 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
+namespace: gymnax
+env_id: Pendulum-v1
