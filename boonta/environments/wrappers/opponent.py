@@ -25,24 +25,6 @@ def first(leaf: Array) -> Array:
     return jnp.take(leaf, 0, axis=-1)
 
 
-def _split(tree: PyTree, groups: int) -> PyTree:
-    return jax.tree.map(
-        lambda leaf: leaf.reshape(leaf.shape[0] // groups, groups, *leaf.shape[1:])
-        if leaf.ndim >= 1
-        else leaf,
-        tree,
-    )
-
-
-def _merge(tree: PyTree) -> PyTree:
-    return jax.tree.map(
-        lambda leaf: leaf.reshape(leaf.shape[0] * leaf.shape[1], *leaf.shape[2:])
-        if leaf.ndim >= 2
-        else leaf,
-        tree,
-    )
-
-
 class Opponent(Wrapper):
     def __init__(
         self,
@@ -92,19 +74,20 @@ class Opponent(Wrapper):
         self, key: Key, state: OpponentState, action: Array
     ) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
-        keys = jax.random.split(opponent_key, self._groups)
-        carry_split = _split(state.carry, self._groups)
-        joint_split = _split(state.joint, self._groups)
-        carry_axes = jax.tree.map(
-            lambda leaf: 1 if jnp.ndim(leaf) >= 2 else 0, carry_split
+        carry, joint = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, self._groups, *leaf.shape[1:]),
+            (state.carry, state.joint),
         )
-        carries, rivals = jax.vmap(
-            self._play,
-            in_axes=(carry_axes, 0, 1, 0, None),
-            out_axes=(carry_axes, 1),
-        )(carry_split, state.params, joint_split, keys, self._temperature)
-        carry = _merge(carries)
-        rival = _merge(rivals)
+        carry, rival = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            jax.vmap(self._play, in_axes=(1, 0, 1, 0, None), out_axes=1)(
+                carry,
+                state.params,
+                joint,
+                jax.random.split(opponent_key, self._groups),
+                self._temperature,
+            ),
+        )
         env_state, joint = self._env.step(
             env_key, state.env_state, self._join(action, rival)
         )

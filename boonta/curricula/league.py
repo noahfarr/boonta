@@ -7,16 +7,12 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta.algorithms import Algorithm
-from boonta.algorithms.wrappers.population import (
-    Population,
-    PopulationState,
-    replicated,
-)
+from boonta.algorithms.wrappers.population import Population, PopulationState
 from boonta.environments.wrappers import Opponent, OpponentState
 from boonta.environments.wrappers.opponent import first, stack
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
-from boonta.utils.typing import Environment
+from boonta.utils.typing import BufferState, Environment
 
 
 def pfsp(winrates: Array, valid: Array) -> Array:
@@ -270,7 +266,11 @@ class League(Pit):
                 params,
                 reference,
             )
-        initial_states = replicated(state.algorithm_state.algorithm_states)
+        initial_states = jax.tree.map(
+            lambda node: None if isinstance(node, BufferState) else node,
+            state.algorithm_state.algorithm_states,
+            is_leaf=lambda node: isinstance(node, BufferState),
+        )
         num_policies = jnp.int32(self.num_initial_policies)
         winrates = jnp.full((num_learners, self.capacity), 0.5, jnp.float32)
         lane_width = num_envs // num_groups
@@ -369,7 +369,11 @@ class League(Pit):
 
     def __call__(self, key, state):
         pit_state: LeagueState = state.pit_state
-        live = replicated(state.algorithm_state.algorithm_states)
+        live = jax.tree.map(
+            lambda node: None if isinstance(node, BufferState) else node,
+            state.algorithm_state.algorithm_states,
+            is_leaf=lambda node: isinstance(node, BufferState),
+        )
         targets = [
             restarted
             if (
