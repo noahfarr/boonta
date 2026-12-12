@@ -136,7 +136,6 @@ class NeuPL(Pit):
     opponent: Opponent
     solver: Callable[[Array], Array] = field(default_factory=PSRONash)
     sink: PyTree | None = None
-    exploration_probability: float = 0.0
     match_interval: int = 1
     solve_interval: int = 10
     evaluation_steps: int = 64
@@ -157,10 +156,6 @@ class NeuPL(Pit):
             raise ValueError(f"size ({self.size}) must hold the sink and one policy")
         if min(self.match_interval, self.solve_interval, self.evaluation_steps) < 1:
             raise ValueError("match_interval, solve_interval and evaluation_steps must be >= 1")
-        if not 0.0 <= self.exploration_probability <= 1.0:
-            raise ValueError(
-                f"exploration_probability ({self.exploration_probability}) must be in [0, 1]"
-            )
 
     def distinct(self, strategies: Array) -> Array:
         gaps = jnp.abs(strategies[:, None] - strategies[None]).sum(axis=-1)
@@ -172,11 +167,9 @@ class NeuPL(Pit):
         members = jax.random.categorical(
             member_key, jnp.log(self.distinct(strategies)), shape=(self.groups,)
         )
-        support = lower(self.size)[members]
-        uniform = support / support.sum(axis=1, keepdims=True)
-        probability = self.exploration_probability
-        probs = (1.0 - probability) * strategies[members] + probability * uniform
-        opponents = jax.random.categorical(opponent_key, jnp.log(probs), axis=-1)
+        opponents = jax.random.categorical(
+            opponent_key, jnp.log(strategies[members]), axis=-1
+        )
         return members.astype(jnp.int32), opponents.astype(jnp.int32)
 
     def rivals(
@@ -201,15 +194,14 @@ class NeuPL(Pit):
             raise ValueError(
                 f"num_envs ({num_envs}) must be divisible by groups ({self.groups})"
             )
-        sample_key, evaluation_key, carry_key = jax.random.split(key, 3)
+        sample_key, carry_key = jax.random.split(key)
         params = state.algorithm_state.params
         sink = params if self.sink is None else self.sink
         strategies = self.solver(jnp.zeros((self.size, self.size), jnp.float32))
         members, opponents = self.sample(sample_key, strategies)
-        _, timestep = self.opponent.init(evaluation_key)
         blank = jnp.zeros((self.groups, self.size), jnp.float32)
         _, carry = self.population.algorithm.init(
-            carry_key, self.population.conditioned(blank, blank, timestep)
+            carry_key, self.population.conditioned(blank, blank, state.timestep)
         )
         return NeuPLState(
             sink=jax.tree.map(lambda leaf, value: jnp.asarray(value, leaf.dtype), params, sink),
@@ -261,14 +253,15 @@ class NeuPL(Pit):
         self, state: NeuPLState, key: Key, transitions: Transition, algorithm_state
     ) -> NeuPLState:
         evaluation_key, sample_key = jax.random.split(key)
-        solving = jnp.mod(state.iteration + 1, self.solve_interval) == 0
-        state, scores, counts = jax.lax.cond(
-            solving,
-            lambda: self.evaluate(state, evaluation_key, algorithm_state),
-            lambda: (state, jnp.zeros(self.groups), jnp.zeros(self.groups)),
-        )
+        def solve(state):
+            state, scores, counts = self.evaluate(state, evaluation_key, algorithm_state)
+            return state, self.solver(state.payoffs), scores, counts
 
-        strategies = jnp.where(solving, self.solver(state.payoffs), state.strategies)
+        def keep(state):
+            return state, state.strategies, jnp.zeros(self.groups), jnp.zeros(self.groups)
+
+        solving = jnp.mod(state.iteration + 1, self.solve_interval) == 0
+        state, strategies, scores, counts = jax.lax.cond(solving, solve, keep, state)
         moved = jnp.abs(strategies - state.strategies).sum(axis=1) > self.tolerance
         rematch = jnp.mod(state.iteration + 1, self.match_interval) == 0
         members, opponents = self.sample(sample_key, strategies)
@@ -335,7 +328,6 @@ def make(
     solver: Callable[[Array], Array] | None = None,
     sink=None,
     load=lambda checkpoint: checkpoint,
-    exploration_probability: float = 0.0,
     match_interval: int = 1,
     solve_interval: int = 10,
     evaluation_steps: int = 64,
@@ -368,7 +360,6 @@ def make(
         opponent=environment,
         solver=solver or PSRONash(),
         sink=None if sink is None else load(sink),
-        exploration_probability=exploration_probability,
         match_interval=match_interval,
         solve_interval=solve_interval,
         evaluation_steps=evaluation_steps,
