@@ -12,6 +12,8 @@ TARGET = 2
 AGENT = 3
 BOX = 4
 MOVES = np.array([[-1, 0], [0, 1], [1, 0], [0, -1]], np.int32)
+FRIGHTENED = 30  # steps of frightened ghosts after a power-up, fixed by Jumanji's PacMan
+NEVER = 2**30
 
 
 def _unsolve(state, key: Key, iters: int):
@@ -62,6 +64,29 @@ def _unsolve(state, key: Key, iters: int):
     )
 
 
+def pac_man_planes(observation) -> Array:
+    """Jumanji's PacMan observation as image planes: the open floor (Jumanji's grid, 1 where PacMan
+    can walk), PacMan, ghosts, power-ups, pellets and the frightened time left. Ghosts, power-ups and
+    pellets are stored as (column, row), and eaten ones move to (0, 0), a wall."""
+    grid = observation.grid.astype(jnp.float32)
+
+    def plane(points):
+        points = points.astype(jnp.int32)
+        kept = jnp.any(points != 0, axis=-1).astype(jnp.float32)
+        return jnp.zeros_like(grid).at[points[:, 1], points[:, 0]].add(kept)
+
+    player = observation.player_locations
+    planes = [
+        grid,
+        jnp.zeros_like(grid).at[player.x, player.y].set(1.0),
+        plane(observation.ghost_locations),
+        plane(observation.power_up_locations),
+        jnp.minimum(plane(observation.pellet_locations), 1.0),
+        jnp.full_like(grid, jnp.maximum(observation.frightened_state_time, 0) / FRIGHTENED),
+    ]
+    return jnp.stack(planes, axis=-1)
+
+
 class Jumanji(Environment):
     def __init__(
         self,
@@ -72,6 +97,9 @@ class Jumanji(Environment):
         pulled: float = 0.5,
     ):
         self._env = env
+        # Board games such as Game2048 observe a board of integers and carry their legal moves.
+        self._board = hasattr(env.observation_spec, "board")
+        self._pac_man = hasattr(env.observation_spec, "pellet_locations")
         self._fixed = fixed
         self._pool = pool
         self._pulls = pulls
@@ -85,14 +113,20 @@ class Jumanji(Environment):
             return jax.random.key(slot)
         return key
 
-    def frame(self, timestep, action: Array) -> Timestep:
-        grid = timestep.observation.grid
+    def stack(self, observation) -> Array:
+        if self._board:
+            return {"board": observation.board, "mask": observation.action_mask}
+        if self._pac_man:
+            return pac_man_planes(observation)
+        grid = observation.grid
         clock = jnp.broadcast_to(
-            jnp.asarray(timestep.observation.step_count, grid.dtype),
-            grid.shape[:-1] + (1,),
+            jnp.asarray(observation.step_count, grid.dtype), grid.shape[:-1] + (1,)
         )
+        return jnp.concatenate([grid, clock], axis=-1)
+
+    def frame(self, timestep, action: Array) -> Timestep:
         return Timestep(
-            obs=jnp.concatenate([grid, clock], axis=-1),
+            obs=self.stack(timestep.observation),
             action=action,
             reward=jnp.asarray(timestep.reward, jnp.float32),
             terminated=timestep.step_type == 2,
@@ -126,8 +160,19 @@ class Jumanji(Environment):
         state, timestep = self._env.step(state, action)
         return state, self.frame(timestep, action)
 
-    def observation_space(self) -> Space:
+    def observation_space(self) -> Space | dict[str, Space]:
+        if self._board:
+            spec = self._env.observation_spec.board
+            rows, columns = spec.shape
+            # A board of n cells holds tiles up to 2**(n + 1), stored as their exponents.
+            mask = self._env.observation_spec.action_mask
+            return {
+                "board": Space(shape=spec.shape, dtype=spec.dtype, low=0, high=rows * columns + 1),
+                "mask": Space(shape=mask.shape, dtype=jnp.bool_, low=0, high=1),
+            }
         spec = self._env.observation_spec.grid
+        if self._pac_man:
+            return Space(shape=(*spec.shape, 6), dtype=jnp.float32, low=0.0, high=4.0)
         shape = spec.shape[:-1] + (spec.shape[-1] + 1,)
         return Space(shape=shape, dtype=spec.dtype, low=0, high=255)
 
@@ -137,7 +182,14 @@ class Jumanji(Environment):
             shape=(), dtype=jnp.int32, low=0, high=spec.num_values - 1
         )
 
+    def action_mask(self, state) -> Array | None:
+        if self._board:
+            return state.action_mask
+        return super().action_mask(state)
+
     def time_limit(self) -> int:
+        if not hasattr(self._env, "time_limit"):
+            raise NotImplementedError(f"{type(self._env).__name__} has no time limit")
         return int(self._env.time_limit)
 
 
@@ -174,6 +226,13 @@ def make(
                 )
 
         kwargs["reward_fn"] = Scaled()
+    if env_id.startswith("PacMan"):
+        # PacMan ends at its time limit with a termination, so running out of time would read as
+        # dying. Boonta's limit truncates instead.
+        from .wrappers import TimeLimit
+
+        time_limit = kwargs.pop("time_limit", 1000)
+        return TimeLimit(Jumanji(jumanji.make(env_id, time_limit=NEVER, **kwargs)), time_limit)
     return Jumanji(
         jumanji.make(env_id, **kwargs),
         fixed=fixed,

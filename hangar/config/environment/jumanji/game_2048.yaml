@@ -1,0 +1,8 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
+namespace: jumanji
+env_id: Game2048-v1
+kwargs:
+  board_size: 4
