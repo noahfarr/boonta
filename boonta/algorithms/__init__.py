@@ -6,7 +6,6 @@ from .eggroll import EGGROLL
 from .flow_grpo import FlowGRPO
 from .grpo import GRPO
 from .iql import IQL
-from .mmd import MMD
 from .ppo import PPO
 from .pqn import PQN
 from .recurrent_bc import RecurrentBC
@@ -26,7 +25,6 @@ __all__ = [
     "FlowGRPO",
     "GRPO",
     "IQL",
-    "MMD",
     "PPO",
     "PQN",
     "REPPO",

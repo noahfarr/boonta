@@ -38,8 +38,6 @@ class Anchor:
     coefficient: float
 
     def __call__(self, dist: PyTree, apply: Callable, **kwargs) -> Array:
-        log_p = dist.logits
-        log_q = apply(self.params).logits
-        divergence = (jnp.exp(log_p) * (log_p - log_q)).sum(-1).mean()
+        divergence = dist.kl_divergence(apply(self.params)).mean()
         lox.log({"auxiliary_loss/anchor_divergence": divergence})
         return self.coefficient * divergence

@@ -191,7 +191,6 @@ CASES = [
     ("ippo", "dune_sea/connectx", None, False),
     ("ippo", "bluffjax/kuhn_poker", installed("bluffjax"), False),
     ("ippo", "bluffjax/goofspiel", installed("bluffjax"), False),
-    ("mmd", "dune_sea/connectx", None, False),
     ("ippo", "jaxmarl/smax/3m", installed("jaxmarl"), False),
     ("mappo", "jaxmarl/smax/3m", installed("jaxmarl"), False),
     ("ippo", "mapox/find_return", installed("mapox"), False),

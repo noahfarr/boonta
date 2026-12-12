@@ -87,7 +87,7 @@ SHARED = {"params", "apply", "transitions", "dist", "variables"}
 
 EVERY = [
     pytest.param(zoo.ppo, corridor, {"value"}, id="ppo"),
-    pytest.param(zoo.mmd, corridor, {"value"}, id="mmd"),
+    pytest.param(zoo.magnet, corridor, {"value"}, id="magnet"),
     pytest.param(zoo.grpo, corridor, set(), id="grpo"),
     pytest.param(zoo.pqn, corridor, {"q_values"}, id="pqn"),
     pytest.param(zoo.dqn, corridor, {"q_values"}, id="dqn"),

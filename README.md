@@ -33,7 +33,7 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 - Offline: BC, [IQL](https://arxiv.org/abs/2110.06169)
 - Recurrent: PPO, PQN, GRPO, DQN, SAC, BC
 - Evolution strategies: [EGGROLL](https://arxiv.org/abs/2511.16652)
-- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533), [MAPPO](https://arxiv.org/abs/2103.01955), [MMD](https://arxiv.org/abs/2206.05825)
+- Multi-agent: [IPPO](https://arxiv.org/abs/2011.09533), [MAPPO](https://arxiv.org/abs/2103.01955), [magnet regularisation](https://arxiv.org/abs/2206.15378)
 
 **Environments**
 - Control: [Gymnax](https://github.com/RobertTLange/gymnax), [Brax](https://github.com/google/brax), [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground), [Isaac Lab](https://github.com/isaac-sim/IsaacLab), [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)
