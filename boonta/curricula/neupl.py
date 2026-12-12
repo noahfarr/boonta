@@ -118,9 +118,8 @@ class NeuPLState:
         scores = jnp.nansum(completed, axis=(0, 1))
         counts = jnp.isfinite(completed).sum(axis=(0, 1)).astype(jnp.float32)
 
-        played = (members, opponents)
-        score_sum = jnp.zeros((size, size), jnp.float32).at[played].add(scores)
-        num_episodes = jnp.zeros((size, size), jnp.float32).at[played].add(counts)
+        score_sum = jnp.zeros((size, size), jnp.float32).at[members, opponents].add(scores)
+        num_episodes = jnp.zeros((size, size), jnp.float32).at[members, opponents].add(counts)
         num_games = jnp.minimum(self.num_games + num_episodes, window)
         step_size = jnp.minimum(num_episodes / jnp.maximum(num_games, 1e-8), 1.0)
         batch_outcomes = score_sum / jnp.maximum(num_episodes, 1.0)
