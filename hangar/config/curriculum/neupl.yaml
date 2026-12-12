@@ -1,0 +1,5 @@
+_target_: boonta.curricula.neupl.make
+_partial_: true
+_convert_: object
+solver:
+  _target_: boonta.curricula.neupl.PSRONash
