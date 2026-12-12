@@ -22,6 +22,7 @@ LEARNERS = [
     pytest.param(zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"),
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
     pytest.param(zoo.mmd, corridor, 100, id="mmd-corridor"),
+    pytest.param(zoo.mmd, reach, 100, id="mmd-reach"),
     pytest.param(zoo.grpo, corridor, 100, id="grpo-corridor"),
     pytest.param(zoo.flow_grpo, reach, 300, id="flow_grpo-reach"),
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),

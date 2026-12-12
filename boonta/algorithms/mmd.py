@@ -127,14 +127,9 @@ class MMD:
             critic_loss = critic_loss.mean()
 
             magnet, _ = self.network.apply(
-                magnet_params, transitions.first.obs, temperature=1.0
+                jax.lax.stop_gradient(magnet_params), transitions.first.obs, temperature=1.0
             )
-            log_policy = dist.logits
-            log_magnet = jax.lax.stop_gradient(magnet.logits)
-            probabilities = jnp.exp(log_policy)
-            magnet_kl = jnp.sum(
-                probabilities * (log_policy - log_magnet), axis=-1
-            ).mean()
+            magnet_kl = dist.kl_divergence(magnet).mean()
 
             loss = (
                 actor_loss
