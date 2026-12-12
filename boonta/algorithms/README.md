@@ -78,6 +78,10 @@ def energy(weight):
 
 The recurrent carry is rollout state, like the environment state, so the podracer owns it and not the algorithm. `init(key, timestep)` returns `(state, carry)`, where the carry is what a fresh rollout starts from, and `None` for an algorithm without one. `step(state, carry, key, timestep, temperature)` returns `(state, carry, action, aux)`. The podracer records the carry a rollout starts from and the carry it ends with in `Transition.carry`, so a rollout holds two carries however long it is. A recurrent `update` replays the rollout from `transitions.start`, and `transitions.tail()` returns the final timestep and the carry the rollout ended with, which is enough to bootstrap the final value. Because the carry is not in `algorithm_state`, a checkpoint holds only what was learned, and an evaluation starts every episode from a fresh carry. See `RecurrentPPO` in [`recurrent_ppo.py`](recurrent_ppo.py).
 
+## Model-based algorithms
+
+[`MPI`](mpi.py) learns from imagination run in parallel. It fits an ensemble of world models to windows of its replay buffer, starting from nothing, and trains its policy only on imagined rollouts. Every timestep of a sampled window can start a rollout, and `num_imagined` sets how many run at once, independent of how many environments feed the buffer. The policy acts without noise in imagination and improves by backpropagating the imagined return through the ensemble's mean prediction, with the critic's value after `horizon` steps. Each imagined reward is lowered by `penalty` times the ensemble's disagreement, so the policy stays where the model is reliable. The world model predicts the change in observation. A running variance of that change weights its loss and normalizes the disagreement, so every dimension counts alike. Observations are flat arrays.
+
 ## Add an algorithm
 
 The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).

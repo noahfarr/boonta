@@ -1,0 +1,9 @@
+defaults:
+  - /environment/auto_reset@auto_reset: same_step
+  - _self_
+
+namespace: mujoco_playground
+env_id: WalkerRun
+kwargs:
+  config_overrides:
+    impl: jax
