@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -8,7 +9,7 @@ import trueskill
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 
-from boonta.utils import Array, Key, PyTree, load_checkpoint, resolve_checkpoint
+from boonta.utils import Array, Key, PyTree
 
 from .artifact import Metrics
 
@@ -38,21 +39,21 @@ def rate(ratings: dict[str, trueskill.Rating], results: list[tuple[str, str, flo
             )
 
 
+@dataclass(frozen=True)
+class Policy:
+    algorithm: Any
+    state: PyTree
+
+
 @dataclass
 class TrueSkill:
-    opponents: Mapping[str, Bot | str] = field(default_factory=dict)
+    opponents: Mapping[str, Bot | Policy] = field(default_factory=dict)
     name: str = "trueskill"
     tolerance: float = 1e-5
     ratings: dict[str, trueskill.Rating] = field(default_factory=dict, init=False)
     matches: dict = field(default_factory=dict, init=False)
-    checkpoints: dict[str, PyTree] = field(default_factory=dict, init=False)
 
-    @property
-    def bots(self) -> dict[str, Bot]:
-        return {name: bot for name, bot in self.opponents.items() if not isinstance(bot, str)}
-
-    def match(self, podracer, first: Bot | None, second: Bot | None):
-        algorithm, environment = podracer.algorithm, podracer.environment
+    def match(self, environment, first: Bot | Policy, second: Bot | Policy):
         if environment.num_agents != 2:
             raise ValueError(
                 f"TrueSkill plays both seats itself, so it needs an environment with two agents, "
@@ -60,12 +61,10 @@ class TrueSkill:
             )
         num_games = environment.num_envs
 
-        def act(bot, algorithm_state, carry, key, timestep, seat):
-            if bot is not None:
-                return carry, jax.vmap(bot)(timestep.obs, jax.random.split(key, num_games), seat)
-            _, carry, action, _ = algorithm.step(
-                algorithm_state, carry, key, timestep, temperature=0.0
-            )
+        def act(player, state, carry, key, timestep, seat):
+            if not isinstance(player, Policy):
+                return carry, jax.vmap(player)(timestep.obs, jax.random.split(key, num_games), seat)
+            _, carry, action, _ = player.algorithm.step(state, carry, key, timestep, temperature=0.0)
             return carry, jnp.take_along_axis(action, seat[:, None], axis=1)[:, 0]
 
         def play(first_state: PyTree, second_state: PyTree, key: Key) -> tuple[Array, Array]:
@@ -73,8 +72,8 @@ class TrueSkill:
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
             carries = tuple(
-                None if bot is not None else algorithm.init(init_key, timestep)[1]
-                for bot in (first, second)
+                player.algorithm.init(init_key, timestep)[1] if isinstance(player, Policy) else None
+                for player in (first, second)
             )
 
             def turn(loop, _):
@@ -93,10 +92,14 @@ class TrueSkill:
                 reward = jnp.where(over[:, None], 0.0, timestep.reward)
                 imbalance = jnp.maximum(
                     imbalance,
-                    jnp.max(jnp.abs(reward.sum(axis=-1)) - self.tolerance * (jnp.abs(reward).sum(axis=-1) + 1.0)),
+                    jnp.max(
+                        jnp.abs(reward.sum(axis=-1))
+                        - self.tolerance * (jnp.abs(reward).sum(axis=-1) + 1.0)
+                    ),
                 )
                 over = over | timestep.done.any(axis=-1)
-                loop = (environment_state, timestep, (first_carry, second_carry), returns + reward, over, imbalance, key)
+                carries = (first_carry, second_carry)
+                loop = (environment_state, timestep, carries, returns + reward, over, imbalance, key)
                 return loop, None
 
             loop = (
@@ -117,19 +120,16 @@ class TrueSkill:
 
         return jax.jit(auto_axes(play, out_sharding=P()))
 
-    def load(self, state: PyTree) -> dict[str, PyTree]:
-        for name, path in self.opponents.items():
-            if isinstance(path, str) and name not in self.checkpoints:
-                self.checkpoints[name] = load_checkpoint(resolve_checkpoint(path), state).algorithm_state
-        return self.checkpoints
+    def score(self, environment, players: dict, first: str, second: str, key: Key) -> np.ndarray:
+        if (first, second) not in self.matches:
+            self.matches[first, second] = self.match(environment, players[first], players[second])
 
-    def score(self, podracer, first: str, second: str, players: dict, key: Key) -> np.ndarray:
-        bots = tuple(name if name in self.bots else None for name in (first, second))
-        if bots not in self.matches:
-            self.matches[bots] = self.match(
-                podracer, *(None if name is None else self.bots[name] for name in bots)
-            )
-        scores, imbalance = self.matches[bots](players.get(first), players.get(second), key)
+        def state(player):
+            return player.state if isinstance(player, Policy) else None
+
+        scores, imbalance = self.matches[first, second](
+            state(players[first]), state(players[second]), key
+        )
         if float(imbalance) > 0.0:
             raise ValueError(
                 "TrueSkill scores each game by the sign of a seat's return, so the game's "
@@ -138,19 +138,19 @@ class TrueSkill:
         return np.asarray(scores)
 
     def craft(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
-        players = {"learner": state.algorithm_state, **self.load(state)}
-        for name in (*players, *self.bots):
+        players = {"learner": Policy(podracer.algorithm, state.algorithm_state), **self.opponents}
+        for name in players:
             self.ratings.setdefault(name, RATER.create_rating())
 
-        bots = sorted(self.bots)
-        saved = sorted(set(self.opponents) - set(bots))
-        pairs = [(a, b) for i, a in enumerate(bots) for b in bots[i + 1 :]]
-        pairs += [(a, b) for a in saved for b in bots]
-        pairs += [("learner", b) for b in (*saved, *bots)]
+        opponents = sorted(self.opponents)
+        pairs = [(a, b) for i, a in enumerate(opponents) for b in opponents[i + 1 :]]
+        pairs += [("learner", b) for b in opponents]
 
         data, results = {}, []
         for index, (first, second) in enumerate(pairs):
-            scores = self.score(podracer, first, second, players, jax.random.fold_in(key, index))
+            scores = self.score(
+                podracer.environment, players, first, second, jax.random.fold_in(key, index)
+            )
             results.extend((first, second, float(score)) for score in scores)
             if first == "learner":
                 data[f"{self.name}/score/{second}"] = float(scores.mean())

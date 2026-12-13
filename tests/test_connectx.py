@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from boonta.artisans import TrueSkill
+from boonta.artisans.trueskill import Policy
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, uniform
 from boonta.environments.wrappers import Opponent, TransformReward, Vectorize
 
@@ -179,7 +180,10 @@ def scripted(bot):
 def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, low, high):
     skill = TrueSkill(opponents={"rival": opponent})
     podracer = SimpleNamespace(algorithm=scripted(learner), environment=Vectorize(ConnectX(), 64))
-    score, imbalance = skill.match(podracer, None, opponent)(None, None, jax.random.key(0))
+    learner_policy = Policy(scripted(learner), None)
+    score, imbalance = skill.match(podracer.environment, learner_policy, opponent)(
+        None, None, jax.random.key(0)
+    )
     assert low <= float(score.mean()) <= high
     assert float(imbalance) <= 0.0
 
