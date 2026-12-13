@@ -45,7 +45,7 @@ class TrueSkill:
     tolerance: float = 1e-5
     ratings: dict[str, trueskill.Rating] = field(default_factory=dict, init=False)
     matches: dict = field(default_factory=dict, init=False)
-    loaded: dict[str, PyTree] = field(default_factory=dict, init=False)
+    checkpoints: dict[str, PyTree] = field(default_factory=dict, init=False)
 
     @property
     def bots(self) -> dict[str, Bot]:
@@ -117,11 +117,11 @@ class TrueSkill:
 
         return jax.jit(auto_axes(play, out_sharding=P()))
 
-    def checkpointed(self, state: PyTree) -> dict[str, PyTree]:
+    def load(self, state: PyTree) -> dict[str, PyTree]:
         for name, path in self.opponents.items():
-            if isinstance(path, str) and name not in self.loaded:
-                self.loaded[name] = load_checkpoint(resolve_checkpoint(path), state).algorithm_state
-        return self.loaded
+            if isinstance(path, str) and name not in self.checkpoints:
+                self.checkpoints[name] = load_checkpoint(resolve_checkpoint(path), state).algorithm_state
+        return self.checkpoints
 
     def score(self, podracer, first: str, second: str, players: dict, key: Key) -> np.ndarray:
         bots = tuple(name if name in self.bots else None for name in (first, second))
@@ -138,7 +138,7 @@ class TrueSkill:
         return np.asarray(scores)
 
     def craft(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
-        players = {"learner": state.algorithm_state, **self.checkpointed(state)}
+        players = {"learner": state.algorithm_state, **self.load(state)}
         for name in (*players, *self.bots):
             self.ratings.setdefault(name, RATER.create_rating())
 
