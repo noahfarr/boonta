@@ -85,10 +85,10 @@ class Sebulba:
 
     @cached_property
     def actor_mesh(self) -> Mesh:
-        learner = jax.sharding.get_mesh()
-        assert not learner.empty, "sebulba places its actors around the run's mesh, so set it first"
-        used = set(learner.devices.flat)
-        devices = [device for device in jax.devices() if device not in used] or list(used)
+        learner_mesh = jax.sharding.get_mesh()
+        assert not learner_mesh.empty, "sebulba places its actors around the run's mesh, so set it first"
+        learner_devices = set(learner.devices.flat)
+        devices = [device for device in jax.devices() if device not in learner_devices] or list(learner_devices)
         return jax.make_mesh(
             (len(devices), 1),
             ("data", "model"),
