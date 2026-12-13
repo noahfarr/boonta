@@ -17,6 +17,43 @@
 
 boonta is built to scale reinforcement learning up, in compute and in models. Training plays thousands of environments at once, keeps every device busy and grows from one GPU to a cluster without touching the algorithm. Models scale the same way, from a small network learning CartPole from scratch to LLMs and VLAs fine-tuned as agents, all trained by the same algorithms. And because the algorithm, the environment and the training loop stay out of each other's way, offline data, multi-agent self-play and curricula slot in without rewriting anything.
 
+## A first run
+
+A run is a handful of plain library calls. This one trains PPO on MinAtar Breakout for about 20M steps.
+
+```python
+env = environments.make(namespace="gymnax", env_id="Breakout-MinAtar")
+num_actions = env.action_space().num_actions
+env = RecordEpisodeStatistics(SameStepAutoReset(env, num_envs=8192), gamma=0.989)
+
+network = Network(
+    feature_extractor=nn.Sequential(
+        [lambda obs, *_: obs.astype(jnp.float32), Flatten(start_dim=-3), nn.Dense(128), nn.relu]
+    ),
+    head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
+)
+algorithm = PPO(
+    network=network,
+    optimizer=optax.chain(optax.clip_by_global_norm(1.5), optax.adam(2.4e-3)),
+    num_minibatches=16,
+    update_epochs=4,
+    clip_coefficient=0.14,
+    clip_value_loss=True,
+    entropy_coefficient=0.003,
+    value_coefficient=0.5,
+    gamma=0.989,
+    gae_lambda=0.77,
+    normalize_advantage=True,
+)
+
+jax.set_mesh(mesh(jax.device_count()))
+podracer = Anakin(algorithm, env, rollout_length=16)
+state = podracer.init(jax.random.key(0))
+state, logs = podracer.train(state, jax.random.key(1), 150)
+```
+
+The same run from the command line is `uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout`, and the [QuickStart](quickstart.ipynb) builds it one part at a time.
+
 ## Podracers
 
 🏎️ **Anakin** is for JAX environments. Acting, stepping and learning compile into one program that runs on every device.
