@@ -41,6 +41,11 @@ class IQL:
     reward_scale: float = 1.0
     auxiliary_losses: tuple[Callable, ...] = ()
 
+
+    @property
+    def network(self) -> nn.Module:
+        return self.actor
+
     def init(self, key: Key, timestep: Timestep) -> tuple[IQLState, PyTree]:
         actor_key, critic_key, value_key = jax.random.split(key, 3)
 

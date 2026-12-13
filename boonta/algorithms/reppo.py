@@ -67,6 +67,11 @@ class REPPO:
     def sigma(self):
         return 0.75 * (self.vmax - self.vmin) / self.num_bins
 
+
+    @property
+    def network(self) -> nn.Module:
+        return self.actor
+
     def init(self, key: Key, timestep: Timestep) -> tuple[REPPOState, PyTree]:
         actor_key, critic_key, alpha_key, lagrangian_key = jax.random.split(key, 4)
 
