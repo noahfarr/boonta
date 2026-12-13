@@ -145,7 +145,9 @@ def sample(
     flat = flatten_dict(params)
     leaves = [
         tuple(entry.key for entry in path)
-        for path, _ in jax.tree_util.tree_flatten_with_path(params)[0]
+        for path, _ in jax.tree_util.tree_flatten_with_path(
+            params, is_leaf=lambda leaf: isinstance(leaf, nn.meta.AxisMetadata)
+        )[0]
     ]
     leaf_keys = dict(zip(leaves, jax.random.split(key, len(leaves))))
 
