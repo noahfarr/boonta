@@ -27,10 +27,8 @@ num_actions = env.action_space().num_actions
 env = RecordEpisodeStatistics(SameStepAutoReset(env, num_envs=8192), gamma=0.989)
 
 network = Network(
-    feature_extractor=FeatureExtractor(
-        observation_extractor=nn.Sequential(
-            [lambda obs: obs.astype(jnp.float32), Flatten(start_dim=-3), nn.Dense(128), nn.relu]
-        ),
+    feature_extractor=nn.Sequential(
+        [lambda obs, *_: obs.astype(jnp.float32), Flatten(start_dim=-3), nn.Dense(128), nn.relu]
     ),
     head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
 )
