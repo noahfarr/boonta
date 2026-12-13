@@ -55,10 +55,9 @@ def split_agents(name: str, agent: Agent) -> dict[str, Agent]:
             for index in range(agent.algorithm.count)
         }
     if isinstance(agent.algorithm, NeuralPopulation):
-        single = replace(agent.algorithm, groups=1)
         return {
             f"{name}/policy:{index}": Agent(
-                single,
+                replace(agent.algorithm, groups=1),
                 agent.state.replace(
                     members=jnp.full((1,), index, jnp.int32),
                     opponents=jnp.zeros((1,), jnp.int32),
@@ -186,10 +185,10 @@ class TrueSkill:
                     data[f"{self.name}/score/{prefix}{rival}"] = float(score)
 
         rate(self.ratings, results)
-        best = max(learners, key=lambda name: conservative(self.ratings[name]))
-        data[f"{self.name}/rating"] = conservative(self.ratings[best])
-        data[f"{self.name}/mu"] = self.ratings[best].mu
-        data[f"{self.name}/sigma"] = self.ratings[best].sigma
+        rating = max((self.ratings[name] for name in learners), key=conservative)
+        data[f"{self.name}/rating"] = conservative(rating)
+        data[f"{self.name}/mu"] = rating.mu
+        data[f"{self.name}/sigma"] = rating.sigma
         for name in players:
             if name != "learner":
                 data[f"{self.name}/{name}"] = conservative(self.ratings[name])
