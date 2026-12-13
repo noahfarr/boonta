@@ -16,11 +16,6 @@ from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
-class AnakinConfig:
-    rollout_length: int
-
-
-@struct.dataclass(frozen=True)
 class AnakinState:
     timestep: Timestep = struct.field(metadata={"partition_spec": P("data")})
     environment_state: EnvState = struct.field(metadata={"partition_spec": P("data")})
@@ -32,9 +27,9 @@ class AnakinState:
 
 @dataclass(eq=False)
 class Anakin:
-    config: AnakinConfig
     algorithm: Algorithm
     environment: Environment
+    rollout_length: int
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
 
@@ -97,7 +92,7 @@ class Anakin:
     def batch_size(self) -> int:
         return (
             self.environment.num_envs
-            * self.config.rollout_length
+            * self.rollout_length
             * self.environment.num_agents
         )
 
@@ -108,7 +103,7 @@ class Anakin:
         def step(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
-            rollout_keys = jax.random.split(rollout_key, self.config.rollout_length)
+            rollout_keys = jax.random.split(rollout_key, self.rollout_length)
             initial_carry = state.carry
             state, transitions = jax.lax.scan(
                 partial(self.rollout, temperature=1.0), state, rollout_keys

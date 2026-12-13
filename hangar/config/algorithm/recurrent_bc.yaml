@@ -1,6 +1,7 @@
 # @package _global_
 
 algorithm:
-  _target_: boonta.algorithms.recurrent_bc.RecurrentBCConfig
+  _target_: boonta.algorithms.recurrent_bc.RecurrentBC
+  _partial_: true
   batch_size: 32
   entropy_coefficient: 0.0

@@ -519,7 +519,7 @@ def test_the_tail_of_a_rollout_bootstraps_the_value_the_next_step_would_have_see
     podracer = zoo.recurrent_ppo(recall())
     algorithm = podracer.algorithm
     state = jax.sharding.reshard(podracer.init(jax.random.key(0)), P())
-    keys = jax.random.split(jax.random.key(1), podracer.config.rollout_length)
+    keys = jax.random.split(jax.random.key(1), podracer.rollout_length)
     after, transitions = jax.lax.scan(partial(podracer.rollout, temperature=1.0), state, keys)
     transitions = transitions.replace(
         carry=jax.tree.map(lambda *carry: jnp.stack(carry), state.carry, after.carry)

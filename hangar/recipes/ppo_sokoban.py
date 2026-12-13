@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import RecordEpisodeStatistics, Stagger
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
@@ -38,8 +37,7 @@ def make(
         head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
     )
 
-    agent = PPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -59,9 +57,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -79,9 +75,7 @@ recipe(
                 "gae_lambda": 0.95,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 64,
-                },
+                "rollout_length": 64,
             },
             "environment": {
                 "num_envs": 1024,

@@ -22,23 +22,6 @@ from boonta.utils import Array, Key, PyTree, Timestep, Transition, canonicalize_
 
 
 @struct.dataclass(frozen=True)
-class EGGROLLConfig:
-    population_size: int = 64
-    rank: int = 1
-    sigma: float = 0.05
-    temperature: float = 0.0
-    noise_reuse: int = 1
-
-    def __post_init__(self):
-        if self.population_size < 2 or self.population_size % 2:
-            raise ValueError("EGGROLL population_size must be even and at least two")
-        if self.rank < 1 or not math.isfinite(self.sigma) or self.sigma <= 0:
-            raise ValueError("EGGROLL requires positive rank and finite positive sigma")
-        if self.noise_reuse < 0:
-            raise ValueError("EGGROLL noise_reuse must be non-negative")
-
-
-@struct.dataclass(frozen=True)
 class EGGROLLState:
     step: Array
     generation: Array
@@ -51,17 +34,29 @@ class EGGROLLState:
 
 @dataclass
 class EGGROLL:
-    cfg: EGGROLLConfig
     network: nn.Module
     optimizer: optax.GradientTransformation
+    population_size: int = 64
+    rank: int = 1
+    sigma: float = 0.05
+    temperature: float = 0.0
+    noise_reuse: int = 1
     params: PyTree | None = None
+
+    def __post_init__(self):
+        if self.population_size < 2 or self.population_size % 2:
+            raise ValueError("EGGROLL population_size must be even and at least two")
+        if self.rank < 1 or not math.isfinite(self.sigma) or self.sigma <= 0:
+            raise ValueError("EGGROLL requires positive rank and finite positive sigma")
+        if self.noise_reuse < 0:
+            raise ValueError("EGGROLL noise_reuse must be non-negative")
 
     @property
     def pairs(self) -> int:
-        return self.cfg.population_size // 2
+        return self.population_size // 2
 
     def init(self, key: Key, timestep: Timestep) -> tuple[EGGROLLState, None]:
-        if timestep.reward.ndim != 1 or timestep.reward.shape[0] % self.cfg.population_size:
+        if timestep.reward.ndim != 1 or timestep.reward.shape[0] % self.population_size:
             raise ValueError(
                 "EGGROLL requires single-agent rollouts with num_envs divisible by population_size"
             )
@@ -85,14 +80,14 @@ class EGGROLL:
         return state, None
 
     def directions(self, state: EGGROLLState):
-        epoch = state.generation // self.cfg.noise_reuse if self.cfg.noise_reuse else 0
+        epoch = state.generation // self.noise_reuse if self.noise_reuse else 0
         return sample(
             state.noise_key,
             state.params,
             state.layers,
             state.vectors,
             self.pairs,
-            self.cfg.rank,
+            self.rank,
             epoch,
         )
 
@@ -105,12 +100,12 @@ class EGGROLL:
         temperature: float = 1.0,
     ) -> tuple[EGGROLLState, PyTree, Array, dict]:
         def member(directions, sign, obs, key):
-            sigma = sign * self.cfg.sigma * temperature
+            sigma = sign * self.sigma * temperature
             with nn.intercept_methods(perturb(state.layers, directions, sigma)):
                 dist = self.network.apply(
                     {"params": shift(state.params, directions, sigma)},
                     obs,
-                    temperature=self.cfg.temperature * temperature,
+                    temperature=self.temperature * temperature,
                 )
             return dist.sample(seed=key)
 
@@ -132,10 +127,10 @@ class EGGROLL:
             axis=0,
         )
         returns = jnp.where(alive, rewards, 0).sum(axis=0)
-        fitness = returns.reshape(self.cfg.population_size, -1).mean(axis=1)
+        fitness = returns.reshape(self.population_size, -1).mean(axis=1)
         scores = (fitness - fitness.mean()) / jnp.sqrt(fitness.var() + 1e-5)
         weights = (
-            -self.cfg.sigma * (scores[::2] - scores[1::2]) / math.sqrt(self.cfg.population_size)
+            -self.sigma * (scores[::2] - scores[1::2]) / math.sqrt(self.population_size)
         )
         gradients = estimate(state.params, self.directions(state), weights)
         updates, optimizer_state = self.optimizer.update(

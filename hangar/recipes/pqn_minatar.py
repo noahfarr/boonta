@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.pqn import PQN
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -52,8 +51,7 @@ def make(
         head=EpsilonGreedy(nn.Dense(num_actions)),
     )
 
-    agent = PQN(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         exploration_schedule=epsilon_schedule,
         optimizer=optax.chain(
@@ -74,9 +72,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 128,

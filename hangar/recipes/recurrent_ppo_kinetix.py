@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.recurrent_ppo import RecurrentPPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
@@ -36,8 +35,7 @@ def make(
         ),
     )
 
-    agent = RecurrentPPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -61,9 +59,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 128,
-                },
+                "rollout_length": 128,
             },
             "environment": {
                 "num_envs": 64,
@@ -84,9 +80,7 @@ recipe(
                 "features": 256,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 64,
-                },
+                "rollout_length": 64,
             },
             "environment": {
                 "num_envs": 2048,

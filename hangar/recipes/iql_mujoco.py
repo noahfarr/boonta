@@ -5,7 +5,6 @@ from hydra.utils import instantiate
 
 from boonta import datasets
 from boonta import environments
-from boonta.algorithms.iql import IQL
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
@@ -89,8 +88,7 @@ def make(
         head=nn.Dense(1),
     )
 
-    agent = IQL(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         actor=actor,
         critic=critic,
         value=value,

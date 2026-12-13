@@ -17,13 +17,6 @@ from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
-class RecurrentDQNConfig:
-    updates_per_step: int
-    gamma: float
-    tau: float
-
-
-@struct.dataclass(frozen=True)
 class RecurrentDQNState:
     step: Array
     params: PyTree
@@ -34,11 +27,13 @@ class RecurrentDQNState:
 
 @dataclass
 class RecurrentDQN:
-    cfg: RecurrentDQNConfig
     network: nn.Module
     exploration_schedule: optax.Schedule
     buffer: Buffer
     optimizer: optax.GradientTransformation
+    updates_per_step: int
+    gamma: float
+    tau: float
     auxiliary_losses: tuple[Callable, ...] = ()
 
     def init(self, key: Key, timestep: Timestep) -> tuple[RecurrentDQNState, PyTree]:
@@ -121,7 +116,7 @@ class RecurrentDQN:
                 temperature=1.0,
             )
             next_q_values = next_dist.preferences
-            target_q_value = transitions.second.reward + self.cfg.gamma * (
+            target_q_value = transitions.second.reward + self.gamma * (
                 1.0 - transitions.second.terminated
             ) * jnp.max(next_q_values, axis=-1)
 
@@ -205,7 +200,7 @@ class RecurrentDQN:
                 target_params={
                     **params,
                     "params": optax.incremental_update(
-                        params["params"], state.target_params["params"], self.cfg.tau
+                        params["params"], state.target_params["params"], self.tau
                     ),
                 },
             )
@@ -220,8 +215,8 @@ class RecurrentDQN:
             return state
 
         sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.cfg.updates_per_step)
-        update_keys = jax.random.split(update_key, self.cfg.updates_per_step)
+        sample_keys = jax.random.split(sample_key, self.updates_per_step)
+        update_keys = jax.random.split(update_key, self.updates_per_step)
 
         def draw(
             state: RecurrentDQNState, keys: tuple[Key, Key]

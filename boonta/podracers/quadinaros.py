@@ -17,11 +17,6 @@ from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
-class QuadinarosConfig:
-    batch_shape: tuple[int, ...]
-
-
-@struct.dataclass(frozen=True)
 class QuadinarosState:
     timestep: Timestep = struct.field(metadata={"partition_spec": P("data")})
     environment_state: EnvState = struct.field(metadata={"partition_spec": P("data")})
@@ -34,15 +29,15 @@ class QuadinarosState:
 
 @dataclass(eq=False)
 class Quadinaros:
-    config: QuadinarosConfig
     algorithm: Algorithm
     environment: Environment
     dataset: Dataset
+    batch_shape: tuple[int, ...]
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
 
     def __post_init__(self):
-        self.config = self.config.replace(batch_shape=tuple(self.config.batch_shape))
+        self.batch_shape = tuple(self.batch_shape)
 
     def init(self, key: Key) -> QuadinarosState:
         def init_fn(key: Key, dataset_state: DatasetState) -> QuadinarosState:
@@ -99,7 +94,7 @@ class Quadinaros:
 
     @property
     def batch_size(self) -> int:
-        return math.prod(self.config.batch_shape)
+        return math.prod(self.batch_shape)
 
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
@@ -108,7 +103,7 @@ class Quadinaros:
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             dataset_state, batch = self.dataset.sample(
-                state.dataset_state, sample_key, self.config.batch_shape
+                state.dataset_state, sample_key, self.batch_shape
             )
             batch = jax.lax.with_sharding_constraint(batch, P("data"))
             algorithm_state = self.algorithm.update(

@@ -4,7 +4,6 @@ from hydra.utils import instantiate
 
 from boonta import datasets
 from boonta import environments
-from boonta.algorithms.bc import BC
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 
@@ -31,8 +30,7 @@ def make(*, environment, algorithm, curriculum, dataset, learning_rate: float = 
         head=Gaussian(nn.Dense(2 * action_dim)),
     )
 
-    agent = BC(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.adam(learning_rate),
     )

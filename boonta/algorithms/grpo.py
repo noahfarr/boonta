@@ -15,16 +15,6 @@ from .advantage_estimators import group_relative_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
-class GRPOConfig:
-    group_size: int
-    num_minibatches: int
-    update_epochs: int
-    clip_coefficient: float
-    kl_coefficient: float
-    gamma: float
-
-
-@struct.dataclass(frozen=True)
 class GRPOState:
     step: Array
     params: PyTree
@@ -34,9 +24,14 @@ class GRPOState:
 
 @dataclass
 class GRPO:
-    cfg: GRPOConfig
     network: nn.Module
     optimizer: optax.GradientTransformation
+    group_size: int
+    num_minibatches: int
+    update_epochs: int
+    clip_coefficient: float
+    kl_coefficient: float
+    gamma: float
     auxiliary_losses: tuple[Callable, ...] = ()
     advantage_estimator: Callable = group_relative_advantage_estimator
 
@@ -87,7 +82,7 @@ class GRPO:
                 (transitions.aux["log_prob"] - log_probs) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
             clip_fraction = (
-                (jnp.abs(ratio - 1.0) > self.cfg.clip_coefficient).astype(jnp.float32)
+                (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
                 * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
             actor_loss = (
@@ -96,8 +91,8 @@ class GRPO:
                         ratio * advantages,
                         jnp.clip(
                             ratio,
-                            1.0 - self.cfg.clip_coefficient,
-                            1.0 + self.cfg.clip_coefficient,
+                            1.0 - self.clip_coefficient,
+                            1.0 + self.clip_coefficient,
                         )
                         * advantages,
                     )
@@ -111,7 +106,7 @@ class GRPO:
                 (jnp.exp(log_ratio) - log_ratio - 1.0) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
 
-            loss = actor_loss + self.cfg.kl_coefficient * reference_kl
+            loss = actor_loss + self.kl_coefficient * reference_kl
 
             def apply(params: PyTree) -> PyTree:
                 return self.network.apply(
@@ -136,7 +131,7 @@ class GRPO:
             )
 
         advantages, episode_mask = self.advantage_estimator(
-            transitions, self.cfg.gamma, self.cfg.group_size
+            transitions, self.gamma, self.group_size
         )
         transitions = transitions.replace(
             aux={
@@ -159,7 +154,7 @@ class GRPO:
         )
 
         transitions = jax.tree.map(
-            lambda x: x.reshape(-1, self.cfg.num_minibatches, *x.shape[1:]), transitions
+            lambda x: x.reshape(-1, self.num_minibatches, *x.shape[1:]), transitions
         )
 
         def minibatch_fn(state: GRPOState, indices: Array) -> tuple[GRPOState, tuple]:
@@ -214,15 +209,15 @@ class GRPO:
 
         def epoch_fn(state, key):
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, batch_size // self.num_minibatches),
+                self.num_minibatches,
             ).T
 
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None
 
-        keys = jax.random.split(key, self.cfg.update_epochs)
+        keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
         return state

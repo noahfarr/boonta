@@ -3,7 +3,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.reppo import REPPO
 from boonta.environments.wrappers import (NormalizeObservation,
                                           NormalizeReward,
                                           RecordEpisodeStatistics)
@@ -70,8 +69,7 @@ def make(
         ),
     )
 
-    agent = REPPO(
-        cfg=instantiate(algorithm, action_dim=action_dim),
+    agent = instantiate(algorithm, action_dim=action_dim)(
         actor=actor,
         critic=critic,
         alpha=Parameter(),
@@ -96,9 +94,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 128,
-                },
+                "rollout_length": 128,
             },
             "environment": {
                 "num_envs": 1024,
@@ -107,9 +103,7 @@ recipe(
         "brax": {
             "num_steps": 50_000_000,
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "environment": {
                 "num_envs": 4096,

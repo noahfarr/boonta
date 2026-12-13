@@ -23,14 +23,6 @@ from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
-class RecurrentSACConfig:
-    updates_per_step: int
-    gamma: float
-    tau: float
-    target_entropy: float
-
-
-@struct.dataclass(frozen=True)
 class RecurrentSACState:
     step: Array
     params: PyTree
@@ -45,7 +37,6 @@ class RecurrentSACState:
 
 @dataclass
 class RecurrentSAC:
-    cfg: RecurrentSACConfig
     actor: nn.Module
     critic: nn.Module
     alpha: nn.Module
@@ -53,6 +44,10 @@ class RecurrentSAC:
     actor_optimizer: optax.GradientTransformation
     critic_optimizer: optax.GradientTransformation
     alpha_optimizer: optax.GradientTransformation
+    updates_per_step: int
+    gamma: float
+    tau: float
+    target_entropy: float
     auxiliary_losses: tuple[Callable, ...] = ()
 
     def init(self, key: Key, timestep: Timestep) -> tuple[RecurrentSACState, PyTree]:
@@ -161,7 +156,7 @@ class RecurrentSAC:
                 carry=carry,
             )
             next_q_value = remove_feature_axis(next_q_value)
-            target_q_value = transitions.second.reward + self.cfg.gamma * (
+            target_q_value = transitions.second.reward + self.gamma * (
                 1.0 - transitions.second.terminated
             ) * (jnp.min(next_q_value, axis=0) - alpha * next_log_prob)
 
@@ -245,7 +240,7 @@ class RecurrentSAC:
             alpha_params: PyTree, log_prob: Array
         ) -> tuple[Array, PyTree]:
             log_alpha, variables = self.alpha.apply(alpha_params, mutable=True)
-            loss = -(log_alpha * (log_prob + self.cfg.target_entropy)).mean()
+            loss = -(log_alpha * (log_prob + self.target_entropy)).mean()
             return loss, variables
 
         transitions = transitions.replace(carry=None)
@@ -329,7 +324,7 @@ class RecurrentSAC:
                     "params": optax.incremental_update(
                         state.critic_params["params"],
                         state.target_critic_params["params"],
-                        self.cfg.tau,
+                        self.tau,
                     ),
                 },
             )
@@ -348,8 +343,8 @@ class RecurrentSAC:
             return state
 
         sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.cfg.updates_per_step)
-        update_keys = jax.random.split(update_key, self.cfg.updates_per_step)
+        sample_keys = jax.random.split(sample_key, self.updates_per_step)
+        update_keys = jax.random.split(update_key, self.updates_per_step)
 
         def draw(
             state: RecurrentSACState, keys: tuple[Key, Key]

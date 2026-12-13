@@ -13,12 +13,6 @@ from boonta.utils.typing import Array, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
-class BCConfig:
-    batch_size: int
-    entropy_coefficient: float = 0.0
-
-
-@struct.dataclass(frozen=True)
 class BCState:
     step: Array
     params: PyTree
@@ -27,9 +21,10 @@ class BCState:
 
 @dataclass
 class BC:
-    cfg: BCConfig
     network: nn.Module
     optimizer: optax.GradientTransformation
+    batch_size: int
+    entropy_coefficient: float = 0.0
     auxiliary_losses: tuple[Callable, ...] = ()
 
     def init(self, key: Key, timestep: Timestep) -> tuple[BCState, PyTree]:
@@ -65,7 +60,7 @@ class BC:
             )
             nll = -jnp.mean(dist.log_prob(transitions.second.action))
             entropy = jnp.mean(dist.entropy())
-            loss = nll - self.cfg.entropy_coefficient * entropy
+            loss = nll - self.entropy_coefficient * entropy
 
             def apply(params: PyTree) -> PyTree:
                 return self.network.apply(

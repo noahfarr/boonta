@@ -6,7 +6,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.flow_grpo import FlowGRPO
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import Group, RecordEpisodeStatistics
 from boonta.environments.wrappers.wrapper import Wrapper
@@ -165,7 +164,7 @@ def make(
     env = PI0Action(env, pi0.action_horizon, action_mean, action_std)
     env = Group(
         env,
-        num_steps=podracer.config.rollout_length,
+        num_steps=podracer.rollout_length,
         group_size=algorithm.group_size,
     )
 
@@ -180,8 +179,7 @@ def make(
         alpha=alpha,
     )
 
-    agent = FlowGRPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -196,7 +194,7 @@ def make(
 
 def suite(rollout_length: int) -> dict:
     return {
-        "podracer": {"config": {"rollout_length": rollout_length}},
+        "podracer": {"rollout_length": rollout_length},
         "algorithm": {"num_minibatches": rollout_length * 8},
     }
 

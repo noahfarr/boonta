@@ -16,7 +16,16 @@ from .advantage_estimators import generalized_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
-class RecurrentPPOConfig:
+class RecurrentPPOState:
+    step: Array
+    params: PyTree
+    optimizer_state: optax.OptState
+
+
+@dataclass
+class RecurrentPPO:
+    network: nn.Module
+    optimizer: optax.GradientTransformation
     num_minibatches: int
     update_epochs: int
     clip_coefficient: float
@@ -26,20 +35,6 @@ class RecurrentPPOConfig:
     gamma: float
     gae_lambda: float
     normalize_advantage: bool = False
-
-
-@struct.dataclass(frozen=True)
-class RecurrentPPOState:
-    step: Array
-    params: PyTree
-    optimizer_state: optax.OptState
-
-
-@dataclass
-class RecurrentPPO:
-    cfg: RecurrentPPOConfig
-    network: nn.Module
-    optimizer: optax.GradientTransformation
     auxiliary_losses: tuple[Callable, ...] = ()
     advantage_estimator: Callable = generalized_advantage_estimator
 
@@ -121,25 +116,25 @@ class RecurrentPPO:
             ratio = jnp.exp(log_probs - trajectory.aux["log_prob"])
             approximate_kl = jnp.mean(trajectory.aux["log_prob"] - log_probs)
             clip_fraction = jnp.mean(
-                (jnp.abs(ratio - 1.0) > self.cfg.clip_coefficient).astype(jnp.float32)
+                (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
             )
             actor_loss = -jnp.minimum(
                 ratio * advantages,
                 jnp.clip(
                     ratio,
-                    1.0 - self.cfg.clip_coefficient,
-                    1.0 + self.cfg.clip_coefficient,
+                    1.0 - self.clip_coefficient,
+                    1.0 + self.clip_coefficient,
                 )
                 * advantages,
             ).mean()
 
             values = remove_feature_axis(values)
             critic_loss = 0.5 * ((values - returns) ** 2)
-            if self.cfg.clip_value_loss:
+            if self.clip_value_loss:
                 clipped_values = trajectory.aux["value"] + jnp.clip(
                     values - trajectory.aux["value"],
-                    -self.cfg.clip_coefficient,
-                    self.cfg.clip_coefficient,
+                    -self.clip_coefficient,
+                    self.clip_coefficient,
                 )
                 clipped_critic_loss = 0.5 * ((clipped_values - returns) ** 2)
                 critic_loss = jnp.maximum(critic_loss, clipped_critic_loss)
@@ -147,8 +142,8 @@ class RecurrentPPO:
 
             loss = (
                 actor_loss
-                - self.cfg.entropy_coefficient * entropy
-                + self.cfg.value_coefficient * critic_loss
+                - self.entropy_coefficient * entropy
+                + self.value_coefficient * critic_loss
             )
 
             def apply(params: PyTree) -> PyTree:
@@ -200,10 +195,10 @@ class RecurrentPPO:
             transitions,
             transitions.aux["value"],
             value,
-            self.cfg.gamma,
-            self.cfg.gae_lambda,
+            self.gamma,
+            self.gae_lambda,
         )
-        if self.cfg.normalize_advantage:
+        if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
         transitions = transitions.replace(
             aux={**transitions.aux, "advantages": advantages, "returns": returns}
@@ -213,12 +208,12 @@ class RecurrentPPO:
 
         transitions = jax.tree.map(
             lambda leaf: leaf.reshape(
-                leaf.shape[0], -1, self.cfg.num_minibatches, *leaf.shape[2:]
+                leaf.shape[0], -1, self.num_minibatches, *leaf.shape[2:]
             ),
             transitions,
         )
         initial_carry = jax.tree.map(
-            lambda leaf: leaf.reshape(-1, self.cfg.num_minibatches, *leaf.shape[1:]),
+            lambda leaf: leaf.reshape(-1, self.num_minibatches, *leaf.shape[1:]),
             initial_carry,
         )
 
@@ -284,14 +279,14 @@ class RecurrentPPO:
             state: RecurrentPPOState, key: Key
         ) -> tuple[RecurrentPPOState, None]:
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, num_envs // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, num_envs // self.num_minibatches),
+                self.num_minibatches,
             ).T
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None
 
-        keys = jax.random.split(key, self.cfg.update_epochs)
+        keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
         return state

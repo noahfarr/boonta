@@ -4,7 +4,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import zoo
-from boonta.algorithms.ppo import PPO, PPOConfig
+from boonta.algorithms.ppo import PPO
 from boonta.curricula import plr
 from boonta.curricula.plr import (PLR, LevelBuffer, maximum_monte_carlo,
                                   positive_value_loss)
@@ -181,16 +181,14 @@ def test_replay_draws_only_from_the_filled_part_of_the_buffer():
 def ppo():
     environment = Dial()
     algorithm = PPO(
-        cfg=PPOConfig(
-            num_minibatches=2,
-            update_epochs=1,
-            clip_coefficient=0.2,
-            clip_value_loss=True,
-            entropy_coefficient=0.01,
-            value_coefficient=0.5,
-            gamma=0.99,
-            gae_lambda=0.95,
-        ),
+        num_minibatches=2,
+        update_epochs=1,
+        clip_coefficient=0.2,
+        clip_value_loss=True,
+        entropy_coefficient=0.01,
+        value_coefficient=0.5,
+        gamma=0.99,
+        gae_lambda=0.95,
         network=Network(
             feature_extractor=zoo.encoder(),
             head=ActorCritic(actor=zoo.policy(environment), critic=nn.Dense(1)),
@@ -246,8 +244,7 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     )
     environment = RecordEpisodeStatistics(environment)
     jax.set_mesh(mesh(1))
-    config = anakin.AnakinConfig(rollout_length=8)
-    podracer = anakin.Anakin(config, algorithm, environment, pit, lap)
+    podracer = anakin.Anakin(algorithm, environment, rollout_length=8, pit=pit, lap=lap)
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 12)
     sizes = np.asarray(logs["buffer/num_levels"])

@@ -4,7 +4,8 @@ defaults:
   - /buffer: trajectory
 
 algorithm:
-  _target_: boonta.algorithms.recurrent_dqn.RecurrentDQNConfig
+  _target_: boonta.algorithms.recurrent_dqn.RecurrentDQN
+  _partial_: true
   updates_per_step: 32
   gamma: 0.99
   tau: 0.005

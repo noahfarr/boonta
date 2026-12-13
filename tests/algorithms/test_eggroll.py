@@ -8,7 +8,7 @@ import numpy as np
 import optax
 import pytest
 
-from boonta.algorithms.eggroll import EGGROLL, EGGROLLConfig
+from boonta.algorithms.eggroll import EGGROLL
 from boonta.networks import Categorical, SquashedGaussian
 from boonta.networks.perturbations import (
     discover,
@@ -133,8 +133,9 @@ def test_each_member_plays_the_official_perturbed_weights(network, features):
 
 
 def test_update_matches_the_official_eggroll_update():
-    cfg = EGGROLLConfig(population_size=4, rank=2, sigma=0.2)
-    algorithm = EGGROLL(cfg, Categorical(mlp((3, 2))), optax.sgd(0.5))
+    algorithm = EGGROLL(
+        Categorical(mlp((3, 2))), optax.sgd(0.5), population_size=4, rank=2, sigma=0.2
+    )
     obs = jnp.arange(24, dtype=jnp.float32).reshape(8, 3) / 24
     state, _ = algorithm.init(jax.random.key(0), Timestep(obs=obs, reward=jnp.zeros(8)))
 
@@ -154,7 +155,7 @@ def test_update_matches_the_official_eggroll_update():
     # gradient -sqrt(N) * mean_i(z_i * noise_i)
     z = (raw - raw.mean()) / jnp.sqrt(raw.var() + 1e-5)
     in_ndims = {layer.path: layer.in_ndim for layer in state.layers}
-    members = _official(state.params, state.noise_key, in_ndims, 2, cfg.rank, cfg.sigma)
+    members = _official(state.params, state.noise_key, in_ndims, 2, algorithm.rank, algorithm.sigma)
     noises = [jax.tree.map(jnp.subtract, m, state.params) for m in members]
     gradient = jax.tree.map(
         lambda *n: -math.sqrt(4) * jnp.tensordot(z, jnp.stack(n), axes=1) / 4, *noises
@@ -169,9 +170,7 @@ def test_update_matches_the_official_eggroll_update():
 @pytest.mark.parametrize("noise_reuse, same", [(0, True), (2, True), (1, False)])
 def test_noise_reuse_holds_directions_for_that_many_generations(noise_reuse, same):
     algorithm = EGGROLL(
-        EGGROLLConfig(population_size=2, noise_reuse=noise_reuse),
-        Categorical(mlp((2,))),
-        optax.sgd(1.0),
+        Categorical(mlp((2,))), optax.sgd(1.0), population_size=2, noise_reuse=noise_reuse
     )
     timestep = Timestep(obs=jnp.ones((2, 3)), reward=jnp.zeros(2))
     state, _ = algorithm.init(jax.random.key(0), timestep)
@@ -247,7 +246,7 @@ def test_mirrored_estimate_is_unbiased_for_a_linear_objective():
 def test_at_temperature_zero_eggroll_plays_the_unperturbed_greedy_policy(head):
     network = mlp((5, 4))
     algorithm = EGGROLL(
-        EGGROLLConfig(population_size=4, temperature=1.0), head(network), optax.sgd(1.0)
+        head(network), optax.sgd(1.0), population_size=4, temperature=1.0
     )
     obs = jax.random.normal(jax.random.key(1), (8, 3))
     timestep = Timestep(obs=obs, reward=jnp.zeros(8))
@@ -268,7 +267,7 @@ def test_pretrained_params_are_the_starting_point():
     obs = jnp.ones((4, 3))
     params = network.init(jax.random.key(7), obs)["params"]
     algorithm = EGGROLL(
-        EGGROLLConfig(population_size=2), Categorical(network), optax.sgd(1.0), params=params
+        Categorical(network), optax.sgd(1.0), population_size=2, params=params
     )
     state, _ = algorithm.init(jax.random.key(0), Timestep(obs=obs, reward=jnp.zeros(4)))
     jax.tree.map(np.testing.assert_array_equal, state.params, params)

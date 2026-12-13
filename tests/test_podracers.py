@@ -25,24 +25,28 @@ NUM_ENVS, NUM_STEPS, ACTORS = 8, 3, 2
 
 def on_anakin(algorithm=None, environment=None, **hooks):
     jax.set_mesh(mesh(2))
-    config = anakin.AnakinConfig(rollout_length=NUM_STEPS)
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
-    return anakin.Anakin(config, algorithm or Probe(), environment, **hooks)
+    return anakin.Anakin(algorithm or Probe(), environment, rollout_length=NUM_STEPS, **hooks)
 
 
 def on_sebulba(algorithm=None, environment=None, **hooks):
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     jax.set_mesh(mesh(ACTORS))
-    config = sebulba.SebulbaConfig(rollout_length=NUM_STEPS, actor=mesh(ACTORS, offset=ACTORS))
-    return sebulba.Sebulba(config, algorithm or Probe(), environment, **hooks)
+    return sebulba.Sebulba(
+        algorithm or Probe(),
+        environment,
+        rollout_length=NUM_STEPS,
+        **hooks,
+    )
 
 
 def on_quadinaros(algorithm=None, environment=None, dataset=None, **hooks):
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     dataset = dataset or Episodes(flatten(demonstrations(Dial(), jax.random.key(0), 16)))
     jax.set_mesh(mesh(2))
-    config = quadinaros.QuadinarosConfig(batch_shape=(16,))
-    return quadinaros.Quadinaros(config, algorithm or Probe(), environment, dataset, **hooks)
+    return quadinaros.Quadinaros(
+        algorithm or Probe(), environment, dataset, batch_shape=(16,), **hooks
+    )
 
 
 ONLINE = [on_anakin, on_sebulba]
@@ -417,20 +421,19 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
 
 def sharded_anakin(algorithm, environment, num_envs, num_steps, model=1):
     jax.set_mesh(mesh(4, model=model))
-    config = anakin.AnakinConfig(rollout_length=num_steps)
-    return anakin.Anakin(config, algorithm, environment)
+    return anakin.Anakin(algorithm, environment, rollout_length=num_steps)
 
 
 def sharded_sebulba(algorithm, environment, num_envs, num_steps):
     jax.set_mesh(mesh(2))
-    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(2, offset=2))
-    return sebulba.Sebulba(config, algorithm, environment)
+    return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
 def sharded_quadinaros(algorithm, environment, dataset, batch_shape, num_envs=16, model=1):
     jax.set_mesh(mesh(4, model=model))
-    config = quadinaros.QuadinarosConfig(batch_shape=batch_shape)
-    return quadinaros.Quadinaros(config, algorithm, zoo.wrap(environment, num_envs), dataset)
+    return quadinaros.Quadinaros(
+        algorithm, zoo.wrap(environment, num_envs), dataset, batch_shape=batch_shape
+    )
 
 
 def extractor(state, layer):

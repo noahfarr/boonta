@@ -8,7 +8,6 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from boonta import datasets, environments
-from boonta.algorithms.recurrent_bc import RecurrentBC
 from boonta.environments.wrappers import RecordEpisodeStatistics, Wrapper
 from boonta.networks import Block, Categorical, Network, ViTLayer
 from boonta.utils.typing import Dtype
@@ -252,8 +251,7 @@ def make(
         ),
     )
 
-    agent = RecurrentBC(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
@@ -293,9 +291,7 @@ recipe(
                 "batch_size": "${dataset.kwargs.batch_size}",
             },
             "podracer": {
-                "config": {
-                    "batch_shape": ["${dataset.kwargs.batch_size}", 256],
-                },
+                "batch_shape": ["${dataset.kwargs.batch_size}", 256],
             },
         },
         "kinetix/holdout_levels": {

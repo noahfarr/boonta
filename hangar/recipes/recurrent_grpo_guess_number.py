@@ -8,7 +8,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.recurrent_grpo import RecurrentGRPO
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
 from boonta.networks import (Categorical, Chunk, Chunked, LoRA, Network, Qwen3,
                              Unembed)
@@ -129,7 +128,7 @@ def make(
     env = instantiate(environment.auto_reset, env)
     env = Group(
         env,
-        num_steps=podracer.config.rollout_length,
+        num_steps=podracer.rollout_length,
         group_size=algorithm.group_size,
     )
 
@@ -175,8 +174,7 @@ def make(
         head=Categorical(Unembed(embed=embed)),
     )
 
-    agent = RecurrentGRPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),
@@ -197,9 +195,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 30,
-                },
+                "rollout_length": 30,
             },
             "environment": {
                 "num_envs": 128,
@@ -212,9 +208,7 @@ recipe(
                 "num_envs": 32,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 160,
-                },
+                "rollout_length": 160,
             },
             "mesh": {
                 "num_devices": 1,
