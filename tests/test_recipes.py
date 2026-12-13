@@ -122,7 +122,7 @@ def kinetix_dataset(directory):
     return [
         f"dataset.dataset_id={directory}",
         "dataset.kwargs.batch_size=4",
-        f"podracer.config.batch_shape=[4,{steps}]",
+        f"podracer.batch_shape=[4,{steps}]",
     ]
 
 
@@ -233,8 +233,8 @@ def configure(algorithm, environment, *overrides):
 
 
 def shrink(cfg):
-    if "rollout_length" in cfg.podracer.config:
-        cfg.podracer.config.rollout_length = 4
+    if "rollout_length" in cfg.podracer:
+        cfg.podracer.rollout_length = 4
     if "ratio" in (cfg.environment.get("auto_reset") or {}):
         cfg.environment.auto_reset.ratio = cfg.environment.num_envs
     return cfg

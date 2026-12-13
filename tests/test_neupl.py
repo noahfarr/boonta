@@ -138,8 +138,7 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
         groups=groups,
         **settings,
     )
-    config = anakin.AnakinConfig(rollout_length=4)
-    return anakin.Anakin(config, population, environment, pit=pit, lap=lap)
+    return anakin.Anakin(population, environment, rollout_length=4, pit=pit, lap=lap)
 
 
 def policy(state, index):

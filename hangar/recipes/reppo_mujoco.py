@@ -94,9 +94,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 128,
-                },
+                "rollout_length": 128,
             },
             "environment": {
                 "num_envs": 1024,
@@ -105,9 +103,7 @@ recipe(
         "brax": {
             "num_steps": 50_000_000,
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "environment": {
                 "num_envs": 4096,

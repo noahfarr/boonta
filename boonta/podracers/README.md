@@ -83,7 +83,7 @@ The state is `SebulbaState(actors, algorithm_state, pit_state)`. `algorithm_stat
 Actors and the learner run on separate devices, so acting never waits for a backward pass. The learner runs on the run's mesh, and each actor's environments are split across the learner's devices, so `num_envs` must divide by their number; `init` checks this. By default a quarter of the devices act and the rest learn, the 1:3 split the [Podracer paper](https://arxiv.org/abs/2104.06272) suggests for model-free agents: 2 GPUs give 1 actor and 1 learner device, 4 give 1 and 3, and 8 give 2 and 6. On one device both share it. To choose the devices yourself, set the actor and the run's mesh:
 
 ```bash
-uv run boonta podracer=sebulba podracer.config.actor.num_devices=2 mesh.offset=2 mesh.num_devices=2
+uv run boonta podracer=sebulba podracer.actor.num_devices=2 mesh.offset=2 mesh.num_devices=2
 ```
 
 ## quadinaros

@@ -202,21 +202,20 @@ def shards_as(leaf, spec):
 
 def online(algorithm, environment, num_envs, num_steps, devices=1):
     jax.set_mesh(mesh(devices))
-    config = anakin.AnakinConfig(rollout_length=num_steps)
-    return anakin.Anakin(config, algorithm, environment)
+    return anakin.Anakin(algorithm, environment, rollout_length=num_steps)
 
 
 def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     jax.set_mesh(mesh(actors))
-    config = sebulba.SebulbaConfig(rollout_length=num_steps, actor=mesh(actors, offset=actors))
-    return sebulba.Sebulba(config, algorithm, environment)
+    return sebulba.Sebulba(
+        algorithm, environment, rollout_length=num_steps, actor=mesh(actors, offset=actors)
+    )
 
 
 def offline(algorithm, environment, dataset, batch_shape, num_envs=16):
     jax.set_mesh(mesh(1))
-    config = quadinaros.QuadinarosConfig(batch_shape=batch_shape)
     return quadinaros.Quadinaros(
-        config, algorithm, wrap(environment, num_envs), dataset
+        algorithm, wrap(environment, num_envs), dataset, batch_shape=batch_shape
     )
 
 

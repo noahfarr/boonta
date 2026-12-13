@@ -125,7 +125,7 @@ def make(
     env = instantiate(environment.auto_reset, env)
     env = Group(
         env,
-        num_steps=podracer.config.rollout_length,
+        num_steps=podracer.rollout_length,
         group_size=algorithm.group_size,
     )
 
@@ -192,9 +192,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 30,
-                },
+                "rollout_length": 30,
             },
             "environment": {
                 "num_envs": 128,
@@ -210,9 +208,7 @@ recipe(
                 },
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 192,
-                },
+                "rollout_length": 192,
             },
             "mesh": {
                 "num_devices": 1,

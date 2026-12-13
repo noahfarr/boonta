@@ -61,9 +61,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -81,9 +79,7 @@ recipe(
                 "entropy_coefficient": 0.0,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -102,9 +98,7 @@ recipe(
                 "entropy_coefficient": 0.0,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,

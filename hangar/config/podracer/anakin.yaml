@@ -1,4 +1,2 @@
 _target_: boonta.podracers.anakin.Anakin
 _partial_: true
-config:
-  _target_: boonta.podracers.anakin.AnakinConfig

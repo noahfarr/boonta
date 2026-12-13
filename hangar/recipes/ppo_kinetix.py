@@ -68,9 +68,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -88,9 +86,7 @@ recipe(
                 "gae_lambda": 0.9,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 64,
-                },
+                "rollout_length": 64,
             },
             "environment": {
                 "num_envs": 2048,

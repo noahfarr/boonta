@@ -61,7 +61,7 @@ def make(
         ),
     )
 
-    gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    gradient_steps = num_steps // (environment.num_envs * podracer.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     agent = instantiate(algorithm)(
@@ -95,9 +95,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 128,
-                },
+                "rollout_length": 128,
             },
             "environment": {
                 "num_envs": 64,
@@ -110,9 +108,7 @@ recipe(
                 "num_envs": 4096,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 64,
-                },
+                "rollout_length": 64,
             },
             "algorithm": {
                 "num_minibatches": 16,

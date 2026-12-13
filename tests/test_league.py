@@ -123,8 +123,7 @@ def _build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, *
         join=lambda a, r: jnp.concatenate([a, r], axis=-1),
         **kwargs,
     )
-    config = anakin.AnakinConfig(rollout_length=4)
-    return anakin.Anakin(config, roster, env, pit=pit, lap=lap)
+    return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
 
 
 def test_event_driven_ewma_never_decays_unplayed_and_counts_self_play_once():
@@ -382,8 +381,7 @@ def _build_sac_league(num_envs: int):
         temperature=0.0,
     )
     jax.set_mesh(mesh(1))
-    config = anakin.AnakinConfig(rollout_length=4)
-    return anakin.Anakin(config, roster, env, pit=pit, lap=lap)
+    return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
 
 
 def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):

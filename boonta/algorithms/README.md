@@ -134,7 +134,7 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
      entropy_coefficient: 0.0
    ```
 
-   The batch the podracer collects (`environment.num_envs`, `podracer.config.rollout_length`), the podracer itself, the optimizer and its learning rate belong to the recipe, not to this file.
+   The batch the podracer collects (`environment.num_envs`, `podracer.rollout_length`), the podracer itself, the optimizer and its learning rate belong to the recipe, not to this file.
 
 4. Write a recipe that builds the network and the environment and registers the pair. See [recipes](../../hangar/recipes/README.md).
 
@@ -203,7 +203,7 @@ picks `Categorical` for discrete actions and `SquashedGaussian` for continuous
 ones, whose actions it rescales from [-1, 1] to the environment's bounds.
 `algorithm.population_size` must be even and divide `environment.num_envs`.
 Each candidate gets `num_envs / population_size` rollouts, and fitness
-averages their first episode returns up to `podracer.config.rollout_length`. For
+averages their first episode returns up to `podracer.rollout_length`. For
 Brax, set that horizon to 1000 to score full-length episodes under the default
 environment limit.
 

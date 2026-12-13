@@ -131,9 +131,7 @@ recipe(
                 "batch_size": 6,
             },
             "podracer": {
-                "config": {
-                    "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
-                },
+                "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
             },
             "mesh": {
                 "num_devices": 1,

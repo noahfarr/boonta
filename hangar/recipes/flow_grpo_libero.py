@@ -164,7 +164,7 @@ def make(
     env = PI0Action(env, pi0.action_horizon, action_mean, action_std)
     env = Group(
         env,
-        num_steps=podracer.config.rollout_length,
+        num_steps=podracer.rollout_length,
         group_size=algorithm.group_size,
     )
 
@@ -194,7 +194,7 @@ def make(
 
 def suite(rollout_length: int) -> dict:
     return {
-        "podracer": {"config": {"rollout_length": rollout_length}},
+        "podracer": {"rollout_length": rollout_length},
         "algorithm": {"num_minibatches": rollout_length * 8},
     }
 

@@ -186,9 +186,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 128,
-                },
+                "rollout_length": 128,
             },
             "environment": {
                 "num_envs": 64,
@@ -204,9 +202,7 @@ recipe(
                 },
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 192,
-                },
+                "rollout_length": 192,
             },
             "mesh": {
                 "num_devices": 1,

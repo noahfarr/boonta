@@ -62,9 +62,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -81,9 +79,7 @@ recipe(
                 "normalize_advantage": True,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "environment": {
                 "num_envs": 1024,

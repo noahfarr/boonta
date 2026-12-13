@@ -57,7 +57,7 @@ def make(
     env = instantiate(environment.auto_reset, env)
     if not isinstance(env, SameStepAutoReset):
         raise ValueError("EGGROLL requires same-step auto-reset")
-    env = Group(env, num_steps=podracer.config.rollout_length)
+    env = Group(env, num_steps=podracer.rollout_length)
     env = RecordEpisodeStatistics(env, gamma=1.0)
     return {"algorithm": agent, "environment": env}
 
@@ -70,9 +70,7 @@ recipe(
         "": {
             "metric": "eggroll/fitness_mean",
             "podracer": {
-                "config": {
-                    "rollout_length": 500,
-                },
+                "rollout_length": 500,
             },
             "environment": {
                 "num_envs": 256,
@@ -80,9 +78,7 @@ recipe(
         },
         "gymnax/minatar/breakout": {
             "podracer": {
-                "config": {
-                    "rollout_length": 64,
-                },
+                "rollout_length": 64,
             },
         },
     },

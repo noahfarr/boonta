@@ -75,9 +75,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -96,9 +94,7 @@ recipe(
                 "normalize_advantage": True,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 24,
-                },
+                "rollout_length": 24,
             },
             "num_steps": 150_000_000,
         },
@@ -107,9 +103,7 @@ recipe(
                 "entropy_coefficient": 0.0,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "recipe": {
                 "learning_rate": 0.0005,
@@ -118,9 +112,7 @@ recipe(
         },
         "isaaclab/classic/cartpole": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "num_steps": 10_000_000,
         },
@@ -129,9 +121,7 @@ recipe(
                 "entropy_coefficient": 0.0,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "recipe": {
                 "learning_rate": 0.0001,
@@ -143,9 +133,7 @@ recipe(
                 "entropy_coefficient": 0.001,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 96,
-                },
+                "rollout_length": 96,
             },
             "recipe": {
                 "learning_rate": 0.0005,
@@ -174,9 +162,7 @@ recipe(
                 "num_envs": 8192,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "recipe": {
                 "learning_rate": 0.0005,

@@ -291,9 +291,7 @@ recipe(
                 "batch_size": "${dataset.kwargs.batch_size}",
             },
             "podracer": {
-                "config": {
-                    "batch_shape": ["${dataset.kwargs.batch_size}", 256],
-                },
+                "batch_shape": ["${dataset.kwargs.batch_size}", 256],
             },
         },
         "kinetix/holdout_levels": {

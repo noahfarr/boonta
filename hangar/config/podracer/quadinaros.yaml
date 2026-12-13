@@ -1,6 +1,4 @@
 _target_: boonta.podracers.quadinaros.Quadinaros
 _partial_: true
-config:
-  _target_: boonta.podracers.quadinaros.QuadinarosConfig
-  batch_shape:
-    - ${algorithm.batch_size}
+batch_shape:
+  - ${algorithm.batch_size}

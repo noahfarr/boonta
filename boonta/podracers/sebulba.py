@@ -22,12 +22,6 @@ from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
-class SebulbaConfig:
-    rollout_length: int
-    actor: Mesh = struct.field(pytree_node=False)
-
-
-@struct.dataclass(frozen=True)
 class ActorState:
     timestep: Timestep
     environment_state: EnvState
@@ -73,9 +67,10 @@ class SebulbaState:
 
 @dataclass(eq=False)
 class Sebulba:
-    config: SebulbaConfig
     algorithm: Algorithm
     environment: Environment
+    rollout_length: int
+    actor: Mesh
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
 
@@ -126,7 +121,7 @@ class Sebulba:
     def unroll(self, state: RolloutState, key: Key):
         call_key, rollout_key = jax.random.split(key)
         state = self.pit(call_key, state)
-        keys = jax.random.split(rollout_key, self.config.rollout_length)
+        keys = jax.random.split(rollout_key, self.rollout_length)
         initial_carry = state.carry
         state, transitions = jax.lax.scan(
             partial(self.rollout, temperature=1.0), state, keys
@@ -175,7 +170,7 @@ class Sebulba:
         )
         replicated = NamedSharding(learner, P())
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
-        devices = list(self.config.actor.devices.flat)
+        devices = list(self.actor.devices.flat)
         num_devices = len(devices)
         environment_keys = [jax.random.fold_in(environment_key, index) for index in range(num_devices)]
         hook_keys = [jax.random.fold_in(hook_key, index) for index in range(num_devices)]
@@ -228,16 +223,16 @@ class Sebulba:
     @property
     def batch_size(self) -> int:
         return (
-            self.config.actor.size
+            self.actor.size
             * self.environment.num_envs
-            * self.config.rollout_length
+            * self.rollout_length
             * self.environment.num_agents
         )
 
     def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
-        devices = list(self.config.actor.devices.flat)
+        devices = list(self.actor.devices.flat)
         num_devices = len(devices)
         actor_key, learner_key = jax.random.split(key)
 
@@ -332,7 +327,7 @@ class Sebulba:
         )
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
-        device, *_ = self.config.actor.devices.flat
+        device, *_ = self.actor.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(state.algorithm_state, state.pit_state)
         with jax.set_mesh(None):

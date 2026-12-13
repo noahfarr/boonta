@@ -98,7 +98,7 @@ recipe(
             "center": 16384,
             "scale": 8.33,
         },
-        "podracer.config.rollout_length": {
+        "podracer.rollout_length": {
             "distribution": "uniform_pow2",
             "min": 2,
             "max": 32,
@@ -179,9 +179,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 16,
-                },
+                "rollout_length": 16,
             },
             "environment": {
                 "num_envs": 4096,
@@ -193,9 +191,7 @@ recipe(
                 "num_envs": 1024,
             },
             "podracer": {
-                "config": {
-                    "rollout_length": 32,
-                },
+                "rollout_length": 32,
             },
             "algorithm": {
                 "num_minibatches": 8,

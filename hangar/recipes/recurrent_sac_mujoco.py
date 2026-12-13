@@ -90,9 +90,7 @@ recipe(
     hyperparameters={
         "": {
             "podracer": {
-                "config": {
-                    "rollout_length": 1,
-                },
+                "rollout_length": 1,
             },
             "environment": {
                 "num_envs": 128,
