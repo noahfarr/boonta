@@ -1,7 +1,7 @@
 import queue
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cached_property, partial
 
 import flax.linen as nn
 import jax
@@ -11,7 +11,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population
 from boonta.algorithms.wrappers.wrapper import Wrapper
 from flax import struct
-from jax.sharding import Mesh, NamedSharding, SingleDeviceSharding
+from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 from boonta.utils import (Key, PyTree, Timestep, Transition, concatenate,
@@ -70,7 +70,6 @@ class Sebulba:
     algorithm: Algorithm
     environment: Environment
     rollout_length: int
-    actor: Mesh
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
 
@@ -82,6 +81,19 @@ class Sebulba:
             f"{type(self.algorithm).__name__} runs a population, which sebulba does not support: "
             f"their step counts never reach the learner, and the league would credit each rollout to "
             f"the opponent drawn one update after the one that played it. Use anakin."
+        )
+
+    @cached_property
+    def actor_mesh(self) -> Mesh:
+        learner = jax.sharding.get_mesh()
+        assert not learner.empty, "sebulba places its actors around the run's mesh, so set it first"
+        used = set(learner.devices.flat)
+        devices = [device for device in jax.devices() if device not in used] or list(used)
+        return jax.make_mesh(
+            (len(devices), 1),
+            ("data", "model"),
+            axis_types=(AxisType.Explicit,) * 2,
+            devices=devices,
         )
 
     def rollout(self, state: RolloutState, key, temperature):
@@ -170,7 +182,7 @@ class Sebulba:
         )
         replicated = NamedSharding(learner, P())
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
-        devices = list(self.actor.devices.flat)
+        devices = list(self.actor_mesh.devices.flat)
         num_devices = len(devices)
         environment_keys = [jax.random.fold_in(environment_key, index) for index in range(num_devices)]
         hook_keys = [jax.random.fold_in(hook_key, index) for index in range(num_devices)]
@@ -223,7 +235,7 @@ class Sebulba:
     @property
     def batch_size(self) -> int:
         return (
-            self.actor.size
+            self.actor_mesh.size
             * self.environment.num_envs
             * self.rollout_length
             * self.environment.num_agents
@@ -232,7 +244,7 @@ class Sebulba:
     def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
-        devices = list(self.actor.devices.flat)
+        devices = list(self.actor_mesh.devices.flat)
         num_devices = len(devices)
         actor_key, learner_key = jax.random.split(key)
 
@@ -327,7 +339,7 @@ class Sebulba:
         )
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
-        device, *_ = self.actor.devices.flat
+        device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(state.algorithm_state, state.pit_state)
         with jax.set_mesh(None):

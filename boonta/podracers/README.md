@@ -80,10 +80,10 @@ The lag is fixed at one update. After every update the learner puts its `algorit
 
 The state is `SebulbaState(actors, algorithm_state, pit_state)`. `algorithm_state` and `pit_state` exist once, as the learner's. Each `ActorState` holds only the actor's timestep, environment state, recurrent carry and `lap_state`, and hands the learner the carry it started and ended each rollout on, so every actor keeps its own lap state across rollouts. `pit.update` runs on the learner after every update, and the learner sends the new `pit_state` to the actors along with `algorithm_state`, with the same lag. The `pit` call and `lap` run on the actor, and what they write into `algorithm_state` or `pit_state` is dropped after the rollout, except the step count. `evaluate` runs on the first actor. `sebulba` rejects `Population`, and so the league.
 
-Actors and the learner run on separate devices, so acting never waits for a backward pass. The learner runs on the run's mesh, and each actor's environments are split across the learner's devices, so `num_envs` must divide by their number; `init` checks this. By default a quarter of the devices act and the rest learn, the 1:3 split the [Podracer paper](https://arxiv.org/abs/2104.06272) suggests for model-free agents: 2 GPUs give 1 actor and 1 learner device, 4 give 1 and 3, and 8 give 2 and 6. On one device both share it. To choose the devices yourself, set the actor and the run's mesh:
+Actors and the learner run on separate devices, so acting never waits for a backward pass. The learner runs on the run's mesh, and each actor's environments are split across the learner's devices, so `num_envs` must divide by their number; `init` checks this. The actors take every device the run's mesh leaves free. By default the run's mesh is the last three quarters of the devices, so a quarter act and the rest learn, the 1:3 split the [Podracer paper](https://arxiv.org/abs/2104.06272) suggests for model-free agents: 2 GPUs give 1 actor and 1 learner device, 4 give 1 and 3, and 8 give 2 and 6. On one device both share it. To choose the split yourself, set the run's mesh:
 
 ```bash
-uv run boonta podracer=sebulba podracer.actor.num_devices=2 mesh.offset=2 mesh.num_devices=2
+uv run boonta podracer=sebulba mesh.offset=2 mesh.num_devices=2
 ```
 
 ## quadinaros

@@ -207,9 +207,7 @@ def online(algorithm, environment, num_envs, num_steps, devices=1):
 
 def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     jax.set_mesh(mesh(actors))
-    return sebulba.Sebulba(
-        algorithm, environment, rollout_length=num_steps, actor=mesh(actors, offset=actors)
-    )
+    return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
 def offline(algorithm, environment, dataset, batch_shape, num_envs=16):

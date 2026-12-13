@@ -48,7 +48,7 @@ class Render:
 
     def craft(self, key, podracer, state, logs) -> Video:
         if isinstance(state, SebulbaState):
-            device, *_ = podracer.actor.devices.flat
+            device, *_ = podracer.actor_mesh.devices.flat
             actor, *_ = state.actors
             with jax.set_mesh(None):
                 state, key = jax.device_put(

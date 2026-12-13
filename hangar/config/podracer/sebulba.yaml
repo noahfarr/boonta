@@ -2,10 +2,6 @@
 podracer:
   _target_: boonta.podracers.sebulba.Sebulba
   _partial_: true
-  actor:
-    _target_: boonta.utils.mesh
-    offset: 0
-    num_devices: ${eval:'max(1, ${device_count:} // 4)'}
 
 mesh:
   offset: ${eval:'max(1, ${device_count:} // 4) if ${device_count:} > 1 else 0'}

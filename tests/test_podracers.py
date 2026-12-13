@@ -36,7 +36,6 @@ def on_sebulba(algorithm=None, environment=None, **hooks):
         algorithm or Probe(),
         environment,
         rollout_length=NUM_STEPS,
-        actor=mesh(ACTORS, offset=ACTORS),
         **hooks,
     )
 
@@ -427,9 +426,7 @@ def sharded_anakin(algorithm, environment, num_envs, num_steps, model=1):
 
 def sharded_sebulba(algorithm, environment, num_envs, num_steps):
     jax.set_mesh(mesh(2))
-    return sebulba.Sebulba(
-        algorithm, environment, rollout_length=num_steps, actor=mesh(2, offset=2)
-    )
+    return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
 def sharded_quadinaros(algorithm, environment, dataset, batch_shape, num_envs=16, model=1):
