@@ -7,7 +7,7 @@ import pytest
 
 from boonta.artisans import TrueSkill
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, uniform
-from boonta.environments.wrappers import Opponent, Vectorize
+from boonta.environments.wrappers import Opponent, TransformReward, Vectorize
 
 
 def lines(board, piece, inarow):
@@ -177,12 +177,12 @@ def scripted(bot):
     [(uniform, uniform, 0.35, 0.65), (Negamax(depth=2), uniform, 0.9, 1.0), (uniform, Negamax(depth=2), 0.0, 0.1)],
 )
 def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, low, high):
-    skill = TrueSkill(opponents={"rival": opponent}, num_games=64)
-    play = skill.match(scripted(learner), Vectorize(ConnectX(), 1), None, opponent)
-    score = play(None, None, jax.random.key(0))
+    skill = TrueSkill(opponents={"rival": opponent})
+    podracer = SimpleNamespace(algorithm=scripted(learner), environment=Vectorize(ConnectX(), 64))
+    score, imbalance = skill.match(podracer, None, opponent)(None, None, jax.random.key(0))
     assert low <= float(score.mean()) <= high
+    assert float(imbalance) <= 0.0
 
-    podracer = SimpleNamespace(algorithm=scripted(learner), environment=Vectorize(ConnectX(), 1))
     metrics = skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
     assert set(metrics.data) == {
         "trueskill/score/rival",
@@ -191,3 +191,11 @@ def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, lo
         "trueskill/sigma",
         "trueskill/rival",
     }
+
+
+def test_trueskill_refuses_a_game_whose_rewards_are_not_zero_sum():
+    skill = TrueSkill(opponents={"rival": uniform})
+    environment = Vectorize(TransformReward(ConnectX(), lambda reward: reward + 1.0), 8)
+    podracer = SimpleNamespace(algorithm=scripted(uniform), environment=environment)
+    with pytest.raises(ValueError, match="zero-sum"):
+        skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})

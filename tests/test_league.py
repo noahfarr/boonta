@@ -456,13 +456,3 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
     assert not bool(after.buffer_state.is_full[1])
     assert bool(after.buffer_state.is_full[0])
     podracer.close(state)
-
-
-def test_a_league_state_offers_trueskill_one_subject_per_role():
-    pytest.importorskip("trueskill")
-    from boonta.artisans import TrueSkill
-
-    podracer = _build_duel([MainPlayer(), MainExploiter()], num_envs=16)
-    state = podracer.init(jax.random.key(0))
-    subjects = TrueSkill(player=None, opponents={}).subjects(state)
-    assert sorted(subjects) == ["role:0", "role:1"]
