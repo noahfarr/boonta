@@ -40,20 +40,20 @@ def rate(ratings: dict[str, trueskill.Rating], results: list[tuple[str, str, flo
 
 
 @dataclass(frozen=True)
-class Policy:
+class Agent:
     algorithm: Any
     state: PyTree
 
 
 @dataclass
 class TrueSkill:
-    opponents: Mapping[str, Bot | Policy] = field(default_factory=dict)
+    opponents: Mapping[str, Bot | Agent] = field(default_factory=dict)
     name: str = "trueskill"
     tolerance: float = 1e-5
     ratings: dict[str, trueskill.Rating] = field(default_factory=dict, init=False)
     matches: dict = field(default_factory=dict, init=False)
 
-    def match(self, environment, first: Bot | Policy, second: Bot | Policy):
+    def match(self, environment, first: Bot | Agent, second: Bot | Agent):
         if environment.num_agents != 2:
             raise ValueError(
                 f"TrueSkill plays both seats itself, so it needs an environment with two agents, "
@@ -62,7 +62,7 @@ class TrueSkill:
         num_games = environment.num_envs
 
         def act(player, state, carry, key, timestep, seat):
-            if not isinstance(player, Policy):
+            if not isinstance(player, Agent):
                 return carry, jax.vmap(player)(timestep.obs, jax.random.split(key, num_games), seat)
             _, carry, action, _ = player.algorithm.step(state, carry, key, timestep, temperature=0.0)
             return carry, jnp.take_along_axis(action, seat[:, None], axis=1)[:, 0]
@@ -72,7 +72,7 @@ class TrueSkill:
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
             carries = tuple(
-                player.algorithm.init(init_key, timestep)[1] if isinstance(player, Policy) else None
+                player.algorithm.init(init_key, timestep)[1] if isinstance(player, Agent) else None
                 for player in (first, second)
             )
 
@@ -125,7 +125,7 @@ class TrueSkill:
             self.matches[first, second] = self.match(environment, players[first], players[second])
 
         def state(player):
-            return player.state if isinstance(player, Policy) else None
+            return player.state if isinstance(player, Agent) else None
 
         scores, imbalance = self.matches[first, second](
             state(players[first]), state(players[second]), key
@@ -138,7 +138,7 @@ class TrueSkill:
         return np.asarray(scores)
 
     def craft(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
-        players = {"learner": Policy(podracer.algorithm, state.algorithm_state), **self.opponents}
+        players = {"learner": Agent(podracer.algorithm, state.algorithm_state), **self.opponents}
         for name in players:
             self.ratings.setdefault(name, RATER.create_rating())
 

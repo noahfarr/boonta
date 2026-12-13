@@ -102,10 +102,10 @@ def make(cfg):
     return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
 
 
-def checkpoint(run: str):
+def load_agent(run: str):
     import jax
 
-    from boonta.artisans.trueskill import Policy
+    from boonta.artisans.trueskill import Agent
     from boonta.utils import load_checkpoint, resolve_checkpoint
 
     podracer = make(OmegaConf.load(Path(run) / ".hydra" / "config.yaml"))
@@ -114,7 +114,7 @@ def checkpoint(run: str):
         jax.eval_shape(podracer.init, jax.random.key(0)),
     )
     state = load_checkpoint(resolve_checkpoint(run), template)
-    return Policy(podracer.algorithm, state.algorithm_state)
+    return Agent(podracer.algorithm, state.algorithm_state)
 
 
 for module in pkgutil.iter_modules(__path__):
