@@ -13,7 +13,7 @@ An environment is a game the agent plays. Every environment, whether it is writt
 | `action_mask(state)` | the legal actions (all of them by default) |
 | `time_limit()` | the longest episode, for code that needs it |
 
-`num_agents` is 1 unless the game seats several agents.
+`num_agents` is 1 unless the game seats several agents. Each agent sits in a seat, and in a game with several, every part of the timestep and both spaces put the seat axis first: an observation leaf is `(num_agents, ...)` per environment, `action`, `reward`, `terminated` and `truncated` are `(num_agents,)`, and the action mask is `(num_agents, num_actions)`. A game whose agents share one observation repeats it for every seat. `timestep.seat(index)` gives the timestep as the agent in seat `index` sees it, with `index` one number or one per environment. [`Opponent`](wrappers/opponent.py) uses it to seat the learner and its rival, and `TrueSkill` to seat every agent it rates.
 
 ## Timesteps
 

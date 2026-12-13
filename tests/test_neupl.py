@@ -38,15 +38,15 @@ class RockPaperScissors(Environment):
         self.num_envs = num_envs
 
     def observation_space(self):
-        return Space((1,), jnp.float32, 0.0, 1.0)
+        return Space((2, 1), jnp.float32, 0.0, 1.0)
 
     def action_space(self):
-        return Space((), jnp.int32, 0, 2)
+        return Space((2,), jnp.int32, 0, 2)
 
     def timestep(self, action, reward, done):
         flags = jnp.broadcast_to(done, (self.num_envs, 2))
         return Timestep(
-            obs=jnp.zeros((self.num_envs, 1), jnp.float32),
+            obs=jnp.zeros((self.num_envs, 2, 1), jnp.float32),
             action=action,
             reward=reward,
             terminated=flags,

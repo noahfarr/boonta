@@ -1,4 +1,6 @@
 _target_: boonta.curricula.league.make
 _partial_: true
 _convert_: object
-learners: ???
+learners:
+  - _target_: boonta.curricula.league.MainPlayer
+  - _target_: boonta.curricula.league.MainExploiter

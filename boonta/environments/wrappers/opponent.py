@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
+from boonta.environments.spaces import Space
 from boonta.utils import Array, Key, PyTree, Timestep
 
 from .wrapper import Wrapper, WrapperState
@@ -17,12 +19,27 @@ class OpponentState(WrapperState):
     joint: Timestep
 
 
-def stack(action: Array, rival: Array) -> Array:
-    return jnp.stack([action, rival], axis=-1)
+def distribution(output):
+    return output[0] if isinstance(output, tuple) else output
 
 
-def first(leaf: Array) -> Array:
-    return jnp.take(leaf, 0, axis=-1)
+def network_rival(network):
+    def initialize(key: Key, view: Timestep) -> tuple[PyTree, PyTree]:
+        return network.init(key, view.obs, temperature=1.0), None
+
+    def play(carry, params, view, key, temperature):
+        output = network.apply(params, view.obs, temperature=temperature)
+        return carry, distribution(output).sample(seed=key)
+
+    return play, initialize
+
+
+def unseat(space: Space) -> Space:
+    return jax.tree.map(
+        lambda leaf: replace(leaf, shape=leaf.shape[1:]),
+        space,
+        is_leaf=lambda leaf: isinstance(leaf, Space),
+    )
 
 
 class Opponent(Wrapper):
@@ -32,73 +49,75 @@ class Opponent(Wrapper):
         play: Callable,
         initialize: Callable[[Key, Timestep], tuple[PyTree, PyTree]],
         groups: int = 1,
-        seat: Callable[[Array], Array] = first,
-        join: Callable[[Array, Array], Array] = stack,
+        seat: int = 0,
         temperature: float = 1.0,
-        narrow: Callable[[Timestep], Timestep] | None = None,
     ):
         super().__init__(env)
         self._play = play
         self._initialize = initialize
         self._groups = groups
         self._seat = seat
-        self._join = join
+        self._rival = 1 - seat
         self._temperature = temperature
-        self._narrow = narrow
 
     @property
     def num_agents(self) -> int:
         return 1
 
-    def narrow(self, joint: Timestep) -> Timestep:
-        if self._narrow is not None:
-            return self._narrow(joint)
-        return joint.replace(
-            action=self._seat(joint.action),
-            reward=self._seat(joint.reward),
-            terminated=self._seat(joint.terminated),
-            truncated=self._seat(joint.truncated),
-        )
+    @property
+    def game(self):
+        return self._env
+
+    def observation_space(self):
+        return unseat(self._env.observation_space())
+
+    def action_space(self):
+        return unseat(self._env.action_space())
+
+    def join(self, action: Array, rival: Array) -> Array:
+        seats = (action, rival) if self._seat == 0 else (rival, action)
+        return jnp.stack(seats, axis=1)
 
     def init(self, key: Key) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
         env_state, joint = self._env.init(env_key)
-        params, carry = self._initialize(opponent_key, joint)
+        params, carry = self._initialize(opponent_key, joint.seat(self._rival))
         params = jax.tree.map(
             lambda leaf: jnp.broadcast_to(leaf, (self._groups, *jnp.shape(leaf))), params
         )
         state = OpponentState(env_state, params=params, carry=carry, joint=joint)
-        return state, self.narrow(joint)
+        return state, joint.seat(self._seat)
 
     def step(
         self, key: Key, state: OpponentState, action: Array
     ) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
-        carry, joint = jax.tree.map(
+        carry, view = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self._groups, *leaf.shape[1:]),
-            (state.carry, state.joint),
+            (state.carry, state.joint.seat(self._rival)),
         )
         carry, rival = jax.tree.map(
             lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
             jax.vmap(self._play, in_axes=(1, 0, 1, 0, None), out_axes=1)(
                 carry,
                 state.params,
-                joint,
+                view,
                 jax.random.split(opponent_key, self._groups),
                 self._temperature,
             ),
         )
-        env_state, joint = self._env.step(
-            env_key, state.env_state, self._join(action, rival)
-        )
+        env_state, joint = self._env.step(env_key, state.env_state, self.join(action, rival))
         state = state.replace(env_state=env_state, carry=carry, joint=joint)
-        return state, self.narrow(joint)
+        return state, joint.seat(self._seat)
+
+    def observe(self, state: OpponentState) -> PyTree:
+        return jax.tree.map(lambda leaf: leaf[:, self._seat], self._env.observe(state.env_state))
 
     def action_mask(self, state: OpponentState) -> Array | None:
         mask = self._env.action_mask(state.env_state)
         if mask is None:
             return None
-        return self._seat(jnp.moveaxis(mask, -2, -1))
+        return mask[:, self._seat]
 
     def update(
         self, state: OpponentState, key: Key, opponents: PyTree = None, **kwargs
@@ -112,5 +131,5 @@ class Opponent(Wrapper):
         params = jax.tree.map(
             lambda old, new: jnp.asarray(new, old.dtype), state.params, opponents
         )
-        _, carry = self._initialize(key, state.joint)
+        _, carry = self._initialize(key, state.joint.seat(self._rival))
         return state.replace(params=params, carry=carry)

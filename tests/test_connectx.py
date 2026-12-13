@@ -131,7 +131,7 @@ def test_a_learner_plays_a_rival_across_a_batch_of_games():
 
     environment = Opponent(Vectorize(ConnectX(), 16), play, initialize)
     state, timestep = environment.init(jax.random.key(0))
-    assert timestep.reward.shape == (16,) and timestep.obs["board"].shape == (16, 2, 6, 7, 3)
+    assert timestep.reward.shape == (16,) and timestep.obs["board"].shape == (16, 6, 7, 3)
 
     step = jax.jit(environment.step)
     for index in range(20):
@@ -148,7 +148,7 @@ def test_negamax_takes_a_win_in_one():
     board = np.zeros((6, 7), np.int8)
     board[5, :3] = 1
     board[4, :3] = 2
-    moves = {int(Negamax(depth=1).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
+    moves = {int(Negamax(depth=1).move(view(board, 0)['board'][0], jax.random.key(seed))) for seed in range(16)}
     assert moves == {3}
 
 
@@ -157,8 +157,8 @@ def test_negamax_blocks_a_win_in_one_only_when_it_looks_two_plies_ahead():
     board[5, :3] = 2
     board[5, 6] = 1
     board[4, 6] = 1
-    shallow = {int(Negamax(depth=1).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
-    deep = {int(Negamax(depth=2).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
+    shallow = {int(Negamax(depth=1).move(view(board, 0)['board'][0], jax.random.key(seed))) for seed in range(16)}
+    deep = {int(Negamax(depth=2).move(view(board, 0)['board'][0], jax.random.key(seed))) for seed in range(16)}
     assert deep == {3} and len(shallow) > 1
 
 

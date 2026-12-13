@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 import flax.linen as nn
@@ -131,6 +132,14 @@ class Corridor(Environment):
         return state.position % 2
 
 
+def seated(space, num_agents):
+    return jax.tree.map(
+        lambda leaf: replace(leaf, shape=(num_agents, *leaf.shape)),
+        space,
+        is_leaf=lambda leaf: isinstance(leaf, Space),
+    )
+
+
 class Team(Environment):
     def __init__(self, environment: Environment, num_agents: int = 3):
         self.environment = environment
@@ -138,10 +147,10 @@ class Team(Environment):
         self.solved = environment.solved
 
     def observation_space(self) -> Space:
-        return self.environment.observation_space()
+        return seated(self.environment.observation_space(), self.num_agents)
 
     def action_space(self) -> Space:
-        return self.environment.action_space()
+        return seated(self.environment.action_space(), self.num_agents)
 
     def init(self, key):
         return jax.vmap(self.environment.init)(jax.random.split(key, self.num_agents))

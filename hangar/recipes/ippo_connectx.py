@@ -241,4 +241,8 @@ recipe(
             },
         },
     },
+    curricula={
+        "league": {"dune_sea/connectx": {}},
+        "neupl": {"dune_sea/connectx": {}},
+    },
 )

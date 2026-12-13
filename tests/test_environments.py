@@ -110,8 +110,7 @@ STACKS = [
 
 def idle(environment):
     space = environment.action_space()
-    agents = (environment.num_agents,) if environment.num_agents > 1 else ()
-    return jnp.zeros((NUM_ENVS, *agents, *space.shape), space.dtype)
+    return jnp.zeros((NUM_ENVS, *space.shape), space.dtype)
 
 
 def test_the_stacks_cover_every_wrapper():

@@ -9,7 +9,7 @@ from jax.sharding import PartitionSpec as P
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population, PopulationState
 from boonta.environments.wrappers import Opponent, OpponentState
-from boonta.environments.wrappers.opponent import first, stack
+from boonta.environments.wrappers.opponent import network_rival
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import BufferState, Environment
@@ -416,23 +416,23 @@ def make(
     algorithm: Algorithm,
     environment: Environment,
     learners,
-    play,
-    initialize,
+    play=None,
+    initialize=None,
     capacity: int = 64,
     lanes: int = 1,
     match_interval: int = 1,
     window: float = 50.0,
     load=lambda checkpoint: checkpoint,
     references=(),
-    seat=first,
-    join=stack,
-    narrow=None,
+    seat: int = 0,
     temperature: float = 1.0,
 ) -> tuple[Population, Environment, League, Lap]:
     learners = [
         learner if isinstance(learner, Role) else Role(**learner)
         for learner in learners
     ]
+    if play is None:
+        play, initialize = network_rival(algorithm.network)
     population = Population(algorithm, count=len(learners))
     environment = Opponent(
         environment,
@@ -440,9 +440,7 @@ def make(
         initialize,
         groups=len(learners) * lanes,
         seat=seat,
-        join=join,
         temperature=temperature,
-        narrow=narrow,
     )
     pit = League(
         population=population,
