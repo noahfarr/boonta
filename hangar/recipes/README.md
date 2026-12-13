@@ -111,11 +111,10 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
    )
    ```
 
-3. Build the algorithm. `instantiate(algorithm)` makes the config dataclass named in `hangar/config/algorithm/ppo.yaml`. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
+3. Build the algorithm. `instantiate(algorithm)` makes a partial of the algorithm named in `hangar/config/algorithm/ppo.yaml`, with its hyperparameters filled in, and the recipe adds the network and the optimizer. The optimizer is built here from the recipe's knobs (see [Optimizers](#optimizers)).
 
    ```python
-   agent = PPO(
-       cfg=instantiate(algorithm),
+   agent = instantiate(algorithm)(
        network=network,
        optimizer=optax.chain(
            optax.clip_by_global_norm(max_grad_norm),

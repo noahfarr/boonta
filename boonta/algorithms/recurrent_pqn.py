@@ -17,14 +17,6 @@ from .action_value_estimators import q_lambda
 
 
 @struct.dataclass(frozen=True)
-class RecurrentPQNConfig:
-    num_minibatches: int
-    update_epochs: int
-    gamma: float
-    q_lambda: float
-
-
-@struct.dataclass(frozen=True)
 class RecurrentPQNState:
     step: Array
     params: PyTree
@@ -33,10 +25,13 @@ class RecurrentPQNState:
 
 @dataclass
 class RecurrentPQN:
-    cfg: RecurrentPQNConfig
     network: nn.Module
     exploration_schedule: optax.Schedule
     optimizer: optax.GradientTransformation
+    num_minibatches: int
+    update_epochs: int
+    gamma: float
+    q_lambda: float
     auxiliary_losses: tuple[Callable, ...] = ()
     action_value_estimator: Callable = q_lambda
 
@@ -154,7 +149,7 @@ class RecurrentPQN:
         )
         q_values = dist.preferences[:, -1]
         target_q_value = self.action_value_estimator(
-            transitions, q_values, self.cfg.gamma, self.cfg.q_lambda
+            transitions, q_values, self.gamma, self.q_lambda
         )
         transitions = transitions.replace(
             aux={**transitions.aux, "target_q_value": target_q_value}
@@ -164,12 +159,12 @@ class RecurrentPQN:
 
         transitions = jax.tree.map(
             lambda leaf: leaf.reshape(
-                leaf.shape[0], -1, self.cfg.num_minibatches, *leaf.shape[2:]
+                leaf.shape[0], -1, self.num_minibatches, *leaf.shape[2:]
             ),
             transitions,
         )
         initial_carry = jax.tree.map(
-            lambda leaf: leaf.reshape(-1, self.cfg.num_minibatches, *leaf.shape[1:]),
+            lambda leaf: leaf.reshape(-1, self.num_minibatches, *leaf.shape[1:]),
             initial_carry,
         )
 
@@ -221,14 +216,14 @@ class RecurrentPQN:
 
         def epoch_fn(state, key):
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, num_envs // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, num_envs // self.num_minibatches),
+                self.num_minibatches,
             ).T
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None
 
-        keys = jax.random.split(key, self.cfg.update_epochs)
+        keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
         return state

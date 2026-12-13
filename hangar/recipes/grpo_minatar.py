@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.grpo import GRPO
 from boonta.environments.wrappers import Group, RecordEpisodeStatistics
 from boonta.networks import Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -46,8 +45,7 @@ def make(
         head=Categorical(nn.Dense(num_actions)),
     )
 
-    agent = GRPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),

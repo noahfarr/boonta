@@ -4,6 +4,7 @@ defaults:
   - /dataset: minari/mujoco/expert
 
 algorithm:
-  _target_: boonta.algorithms.bc.BCConfig
+  _target_: boonta.algorithms.bc.BC
+  _partial_: true
   batch_size: 256
   entropy_coefficient: 0.0

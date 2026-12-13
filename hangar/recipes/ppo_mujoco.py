@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.ppo import PPO
 from boonta.environments.wrappers import (ClipAction, NormalizeObservation,
                                           NormalizeReward,
                                           RecordEpisodeStatistics)
@@ -39,8 +38,7 @@ def make(
         ),
     )
 
-    agent = PPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),

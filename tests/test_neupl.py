@@ -11,7 +11,7 @@ from flax import struct
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from boonta.algorithms.ppo import PPO, PPOConfig
+from boonta.algorithms.ppo import PPO
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation, condition
 from boonta.curricula import neupl
 from boonta.curricula.neupl import FictitiousPlay, PSRONash
@@ -117,16 +117,14 @@ def rock(params):
 def build(num_envs=128, groups=16, devices=1, **kwargs):
     jax.set_mesh(mesh(devices))
     algorithm = PPO(
-        cfg=PPOConfig(
-            num_minibatches=4,
-            update_epochs=4,
-            clip_coefficient=0.2,
-            clip_value_loss=True,
-            entropy_coefficient=0.01,
-            value_coefficient=0.5,
-            gamma=0.99,
-            gae_lambda=0.95,
-        ),
+        num_minibatches=4,
+        update_epochs=4,
+        clip_coefficient=0.2,
+        clip_value_loss=True,
+        entropy_coefficient=0.01,
+        value_coefficient=0.5,
+        gamma=0.99,
+        gae_lambda=0.95,
         network=NETWORK,
         optimizer=optax.adam(3e-3),
     )

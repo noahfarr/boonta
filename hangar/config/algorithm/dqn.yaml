@@ -4,7 +4,8 @@ defaults:
   - /buffer: transition
 
 algorithm:
-  _target_: boonta.algorithms.dqn.DQNConfig
+  _target_: boonta.algorithms.dqn.DQN
+  _partial_: true
   updates_per_step: 32
   gamma: 0.99
   tau: 0.005

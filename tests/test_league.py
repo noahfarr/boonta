@@ -11,7 +11,7 @@ from flax import struct
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from boonta.algorithms.sac import SAC, SACConfig
+from boonta.algorithms.sac import SAC
 from boonta.artisans import Checkpointer
 from boonta.curricula import league
 from boonta.curricula.league import MainExploiter, MainPlayer
@@ -334,7 +334,7 @@ def _build_sac_league(num_envs: int):
     envs_per_learner = num_envs // 2
     actor = Network(feature_extractor=zoo.encoder(), head=SquashedGaussian(nn.Dense(4)))
     algorithm = SAC(
-        cfg=SACConfig(updates_per_step=1, gamma=0.95, tau=0.1, target_entropy=-2.0),
+        updates_per_step=1, gamma=0.95, tau=0.1, target_entropy=-2.0,
         actor=actor,
         critic=zoo.critics(),
         alpha=Parameter(),

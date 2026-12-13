@@ -7,21 +7,21 @@ import jax.numpy as jnp
 import optax
 from jax.sharding import NamedSharding
 
-from boonta.algorithms.bc import BC, BCConfig
-from boonta.algorithms.dqn import DQN, DQNConfig
-from boonta.algorithms.flow_grpo import FlowGRPO, FlowGRPOConfig
-from boonta.algorithms.grpo import GRPO, GRPOConfig
-from boonta.algorithms.iql import IQL, IQLConfig
-from boonta.algorithms.ppo import PPO, PPOConfig
-from boonta.algorithms.pqn import PQN, PQNConfig
-from boonta.algorithms.recurrent_bc import RecurrentBC, RecurrentBCConfig
-from boonta.algorithms.recurrent_dqn import RecurrentDQN, RecurrentDQNConfig
-from boonta.algorithms.recurrent_grpo import RecurrentGRPO, RecurrentGRPOConfig
-from boonta.algorithms.recurrent_ppo import RecurrentPPO, RecurrentPPOConfig
-from boonta.algorithms.recurrent_pqn import RecurrentPQN, RecurrentPQNConfig
-from boonta.algorithms.recurrent_sac import RecurrentSAC, RecurrentSACConfig
-from boonta.algorithms.reppo import REPPO, REPPOConfig
-from boonta.algorithms.sac import SAC, SACConfig
+from boonta.algorithms.bc import BC
+from boonta.algorithms.dqn import DQN
+from boonta.algorithms.flow_grpo import FlowGRPO
+from boonta.algorithms.grpo import GRPO
+from boonta.algorithms.iql import IQL
+from boonta.algorithms.ppo import PPO
+from boonta.algorithms.pqn import PQN
+from boonta.algorithms.recurrent_bc import RecurrentBC
+from boonta.algorithms.recurrent_dqn import RecurrentDQN
+from boonta.algorithms.recurrent_grpo import RecurrentGRPO
+from boonta.algorithms.recurrent_ppo import RecurrentPPO
+from boonta.algorithms.recurrent_pqn import RecurrentPQN
+from boonta.algorithms.recurrent_sac import RecurrentSAC
+from boonta.algorithms.reppo import REPPO
+from boonta.algorithms.sac import SAC
 from boonta.algorithms.wrappers import Magnet
 from boonta.buffers import make_blockwise_buffer
 from boonta.environments.wrappers import (Group,
@@ -231,16 +231,14 @@ def ppo(
     feature_extractor=None,
 ):
     algorithm = PPO(
-        cfg=PPOConfig(
-            num_minibatches=4,
-            update_epochs=4,
-            clip_coefficient=0.2,
-            clip_value_loss=True,
-            entropy_coefficient=0.01,
-            value_coefficient=0.5,
-            gamma=0.99,
-            gae_lambda=0.95,
-        ),
+        num_minibatches=4,
+        update_epochs=4,
+        clip_coefficient=0.2,
+        clip_value_loss=True,
+        entropy_coefficient=0.01,
+        value_coefficient=0.5,
+        gamma=0.99,
+        gae_lambda=0.95,
         network=Network(
             feature_extractor=feature_extractor or encoder(),
             head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
@@ -261,16 +259,14 @@ def magnet(
 ):
     algorithm = Magnet(
         PPO(
-            cfg=PPOConfig(
-                num_minibatches=4,
-                update_epochs=4,
-                clip_coefficient=0.2,
-                clip_value_loss=True,
-                entropy_coefficient=0.0,
-                value_coefficient=0.5,
-                gamma=0.99,
-                gae_lambda=0.95,
-            ),
+            num_minibatches=4,
+            update_epochs=4,
+            clip_coefficient=0.2,
+            clip_value_loss=True,
+            entropy_coefficient=0.0,
+            value_coefficient=0.5,
+            gamma=0.99,
+            gae_lambda=0.95,
             network=Network(
                 feature_extractor=encoder(),
                 head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
@@ -294,14 +290,12 @@ def grpo(
     group_size=4,
 ):
     algorithm = GRPO(
-        cfg=GRPOConfig(
-            group_size=group_size,
-            num_minibatches=4,
-            update_epochs=2,
-            clip_coefficient=0.2,
-            kl_coefficient=0.0,
-            gamma=0.99,
-        ),
+        group_size=group_size,
+        num_minibatches=4,
+        update_epochs=2,
+        clip_coefficient=0.2,
+        kl_coefficient=0.0,
+        gamma=0.99,
         network=Network(feature_extractor=encoder(), head=policy(environment)),
         optimizer=optimizer or adam(),
         auxiliary_losses=auxiliary_losses,
@@ -342,15 +336,13 @@ def flow_grpo(
     kl_coefficient=0.0,
 ):
     algorithm = FlowGRPO(
-        cfg=FlowGRPOConfig(
-            group_size=group_size,
-            num_minibatches=4,
-            update_epochs=2,
-            clip_coefficient=0.2,
-            kl_coefficient=kl_coefficient,
-            gamma=0.99,
-            num_denoising_steps=4,
-        ),
+        group_size=group_size,
+        num_minibatches=4,
+        update_epochs=2,
+        clip_coefficient=0.2,
+        kl_coefficient=kl_coefficient,
+        gamma=0.99,
+        num_denoising_steps=4,
         network=Velocity(),
         optimizer=optimizer or adam(),
         auxiliary_losses=auxiliary_losses,
@@ -372,7 +364,7 @@ def pqn(
     auxiliary_losses=(),
 ):
     algorithm = PQN(
-        cfg=PQNConfig(num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65),
+        num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65,
         network=Network(
             feature_extractor=encoder(),
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
@@ -386,7 +378,7 @@ def pqn(
 
 def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = DQN(
-        cfg=DQNConfig(updates_per_step=4, gamma=0.99, tau=0.05),
+        updates_per_step=4, gamma=0.99, tau=0.05,
         network=Network(
             feature_extractor=encoder(),
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
@@ -401,12 +393,10 @@ def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
 
 def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = SAC(
-        cfg=SACConfig(
-            updates_per_step=4,
-            gamma=0.99,
-            tau=0.05,
-            target_entropy=-float(action_dim(environment)),
-        ),
+        updates_per_step=4,
+        gamma=0.99,
+        tau=0.05,
+        target_entropy=-float(action_dim(environment)),
         actor=Network(
             feature_extractor=encoder(),
             head=SquashedGaussian(nn.Dense(2 * action_dim(environment))),
@@ -431,19 +421,17 @@ def reppo(
     auxiliary_losses=(),
 ):
     algorithm = REPPO(
-        cfg=REPPOConfig(
-            num_minibatches=4,
-            update_epochs=4,
-            gamma=0.99,
-            td_lambda=0.95,
-            target_kl=0.1,
-            target_entropy_scale=0.5,
-            num_kl_samples=4,
-            vmin=-1.0,
-            vmax=2.0,
-            num_bins=31,
-            action_dim=action_dim(environment),
-        ),
+        num_minibatches=4,
+        update_epochs=4,
+        gamma=0.99,
+        td_lambda=0.95,
+        target_kl=0.1,
+        target_entropy_scale=0.5,
+        num_kl_samples=4,
+        vmin=-1.0,
+        vmax=2.0,
+        num_bins=31,
+        action_dim=action_dim(environment),
         actor=Network(
             feature_extractor=encoder(),
             head=SquashedGaussian(nn.Dense(2 * action_dim(environment))),
@@ -477,16 +465,14 @@ def recurrent_ppo(
     torso=None,
 ):
     algorithm = RecurrentPPO(
-        cfg=RecurrentPPOConfig(
-            num_minibatches=4,
-            update_epochs=4,
-            clip_coefficient=0.2,
-            clip_value_loss=True,
-            entropy_coefficient=0.01,
-            value_coefficient=0.5,
-            gamma=0.99,
-            gae_lambda=0.95,
-        ),
+        num_minibatches=4,
+        update_epochs=4,
+        clip_coefficient=0.2,
+        clip_value_loss=True,
+        entropy_coefficient=0.01,
+        value_coefficient=0.5,
+        gamma=0.99,
+        gae_lambda=0.95,
         network=Network(
             feature_extractor=encoder(),
             torso=torso or gru(),
@@ -509,14 +495,12 @@ def recurrent_grpo(
     group_size=4,
 ):
     algorithm = RecurrentGRPO(
-        cfg=RecurrentGRPOConfig(
-            group_size=group_size,
-            num_minibatches=4,
-            update_epochs=2,
-            clip_coefficient=0.2,
-            kl_coefficient=0.0,
-            gamma=0.99,
-        ),
+        group_size=group_size,
+        num_minibatches=4,
+        update_epochs=2,
+        clip_coefficient=0.2,
+        kl_coefficient=0.0,
+        gamma=0.99,
         network=Network(
             feature_extractor=encoder(),
             torso=torso or gru(),
@@ -543,9 +527,7 @@ def recurrent_pqn(
     torso=None,
 ):
     algorithm = RecurrentPQN(
-        cfg=RecurrentPQNConfig(
-            num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65
-        ),
+        num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65,
         network=Network(
             feature_extractor=encoder(),
             torso=torso or gru(),
@@ -560,7 +542,7 @@ def recurrent_pqn(
 
 def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentDQN(
-        cfg=RecurrentDQNConfig(updates_per_step=4, gamma=0.99, tau=0.05),
+        updates_per_step=4, gamma=0.99, tau=0.05,
         network=Network(
             feature_extractor=encoder(),
             torso=gru(),
@@ -576,12 +558,10 @@ def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()
 
 def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentSAC(
-        cfg=RecurrentSACConfig(
-            updates_per_step=4,
-            gamma=0.99,
-            tau=0.05,
-            target_entropy=-float(action_dim(environment)),
-        ),
+        updates_per_step=4,
+        gamma=0.99,
+        tau=0.05,
+        target_entropy=-float(action_dim(environment)),
         actor=Network(
             feature_extractor=encoder(),
             torso=gru(),
@@ -600,7 +580,7 @@ def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()
 
 def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
     algorithm = BC(
-        cfg=BCConfig(batch_size=batch_size),
+        batch_size=batch_size,
         network=Network(feature_extractor=feature_extractor or encoder(), head=policy(environment)),
         optimizer=adam(),
         auxiliary_losses=auxiliary_losses,
@@ -611,7 +591,7 @@ def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
 
 def iql(environment, batch_size=64, auxiliary_losses=()):
     algorithm = IQL(
-        cfg=IQLConfig(gamma=0.99, tau=0.05, batch_size=batch_size),
+        gamma=0.99, tau=0.05, batch_size=batch_size,
         actor=Network(feature_extractor=encoder(), head=policy(environment)),
         critic=critics(),
         value=Network(feature_extractor=encoder(), head=nn.Dense(1)),
@@ -626,7 +606,7 @@ def iql(environment, batch_size=64, auxiliary_losses=()):
 
 def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
     algorithm = RecurrentBC(
-        cfg=RecurrentBCConfig(batch_size=batch_size),
+        batch_size=batch_size,
         network=Network(
             feature_extractor=encoder(), torso=gru(), head=policy(environment)
         ),

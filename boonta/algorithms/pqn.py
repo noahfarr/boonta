@@ -21,14 +21,6 @@ from .action_value_estimators import q_lambda
 
 
 @struct.dataclass(frozen=True)
-class PQNConfig:
-    num_minibatches: int
-    update_epochs: int
-    gamma: float
-    q_lambda: float
-
-
-@struct.dataclass(frozen=True)
 class PQNState:
     step: Array
     params: PyTree
@@ -37,10 +29,13 @@ class PQNState:
 
 @dataclass
 class PQN:
-    cfg: PQNConfig
     network: nn.Module
     exploration_schedule: optax.Schedule
     optimizer: optax.GradientTransformation
+    num_minibatches: int
+    update_epochs: int
+    gamma: float
+    q_lambda: float
     auxiliary_losses: tuple[Callable, ...] = ()
     action_value_estimator: Callable = q_lambda
 
@@ -117,7 +112,7 @@ class PQN:
             state.params, obs, temperature=1.0
         ).preferences
         target_q_value = self.action_value_estimator(
-            transitions, q_values, self.cfg.gamma, self.cfg.q_lambda
+            transitions, q_values, self.gamma, self.q_lambda
         )
         transitions = transitions.replace(
             aux={**transitions.aux, "target_q_value": target_q_value}
@@ -125,7 +120,7 @@ class PQN:
 
         transitions = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
-                -1, self.cfg.num_minibatches, *x.shape[2:]
+                -1, self.num_minibatches, *x.shape[2:]
             ),
             transitions,
         )
@@ -170,15 +165,15 @@ class PQN:
 
         def epoch_fn(state, key):
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, batch_size // self.num_minibatches),
+                self.num_minibatches,
             ).T
 
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None
 
-        keys = jax.random.split(key, self.cfg.update_epochs)
+        keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
         return state

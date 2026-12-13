@@ -8,7 +8,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.recurrent_grpo import RecurrentGRPO
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
 from boonta.networks import (Categorical, Chunk, Chunked, LoRA, Network, Qwen3,
                              Unembed)
@@ -175,8 +174,7 @@ def make(
         head=Categorical(Unembed(embed=embed)),
     )
 
-    agent = RecurrentGRPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             materialize_gradients(),

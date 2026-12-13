@@ -63,8 +63,7 @@ def make(
         ),
     )
 
-    agent = PPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),

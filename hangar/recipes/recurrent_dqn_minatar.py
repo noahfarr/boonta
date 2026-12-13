@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.recurrent_dqn import RecurrentDQN
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -59,8 +58,7 @@ def make(
         head=EpsilonGreedy(nn.Dense(num_actions)),
     )
 
-    agent = RecurrentDQN(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         exploration_schedule=epsilon_schedule,
         buffer=instantiate(buffer),

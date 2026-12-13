@@ -15,19 +15,6 @@ from .advantage_estimators import group_relative_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
-class FlowGRPOConfig:
-    group_size: int
-    num_minibatches: int
-    update_epochs: int
-    clip_coefficient: float
-    kl_coefficient: float
-    gamma: float
-    num_denoising_steps: int = 10
-    noise_level: float = 0.7
-    advantage_clip: float = 5.0
-
-
-@struct.dataclass(frozen=True)
 class FlowGRPOState:
     step: Array
     params: PyTree
@@ -37,14 +24,22 @@ class FlowGRPOState:
 
 @dataclass
 class FlowGRPO:
-    cfg: FlowGRPOConfig
     network: nn.Module
     optimizer: optax.GradientTransformation
+    group_size: int
+    num_minibatches: int
+    update_epochs: int
+    clip_coefficient: float
+    kl_coefficient: float
+    gamma: float
+    num_denoising_steps: int = 10
+    noise_level: float = 0.7
+    advantage_clip: float = 5.0
     auxiliary_losses: tuple[Callable, ...] = ()
     advantage_estimator: Callable = group_relative_advantage_estimator
 
     def times(self) -> Array:
-        return jnp.linspace(1.0, 0.0, self.cfg.num_denoising_steps + 1)
+        return jnp.linspace(1.0, 0.0, self.num_denoising_steps + 1)
 
     def transition(
         self,
@@ -103,13 +98,13 @@ class FlowGRPO:
         timestep: Timestep,
         temperature: float = 1.0,
     ) -> tuple[FlowGRPOState, PyTree, Array, PyTree]:
-        noise_key, *keys = jax.random.split(key, self.cfg.num_denoising_steps + 1)
+        noise_key, *keys = jax.random.split(key, self.num_denoising_steps + 1)
         batch_size, *_ = timestep.action.shape
         times = jnp.broadcast_to(
             jnp.expand_dims(self.times(), -1),
-            (self.cfg.num_denoising_steps + 1, batch_size),
+            (self.num_denoising_steps + 1, batch_size),
         )
-        noise_level = self.cfg.noise_level * temperature
+        noise_level = self.noise_level * temperature
 
         def denoise(x, inputs):
             key, time, next_time = inputs
@@ -139,7 +134,7 @@ class FlowGRPO:
     ) -> FlowGRPOState:
         num_steps, num_envs = transitions.second.reward.shape
         batch_size = num_steps * num_envs
-        num_denoising_steps = self.cfg.num_denoising_steps
+        num_denoising_steps = self.num_denoising_steps
         times = self.times()
 
         def loss_fn(params: PyTree, transitions: Transition) -> tuple[Array, tuple]:
@@ -164,7 +159,7 @@ class FlowGRPO:
             next_time = jnp.tile(times[1:], minibatch_size)
 
             mean, scale = self.transition(
-                params, obs, x, time, next_time, self.cfg.noise_level
+                params, obs, x, time, next_time, self.noise_level
             )
             log_prob = self.log_prob(next_x, mean, scale)
             ratio = jnp.exp(log_prob - old_log_prob)
@@ -174,22 +169,22 @@ class FlowGRPO:
                     ratio * advantage,
                     jnp.clip(
                         ratio,
-                        1.0 - self.cfg.clip_coefficient,
-                        1.0 + self.cfg.clip_coefficient,
+                        1.0 - self.clip_coefficient,
+                        1.0 + self.clip_coefficient,
                     )
                     * advantage,
                 )
                 * mask
             ).sum() / num_unmasked
 
-            if self.cfg.kl_coefficient > 0.0:
+            if self.kl_coefficient > 0.0:
                 reference_mean, _ = self.transition(
                     state.reference_params,
                     obs,
                     x,
                     time,
                     next_time,
-                    self.cfg.noise_level,
+                    self.noise_level,
                 )
                 squared_distance = (mean - jax.lax.stop_gradient(reference_mean)) ** 2
                 reference_kl = (
@@ -203,10 +198,10 @@ class FlowGRPO:
 
             approximate_kl = ((old_log_prob - log_prob) * mask).sum() / num_unmasked
             clip_fraction = (
-                (jnp.abs(ratio - 1.0) > self.cfg.clip_coefficient).astype(jnp.float32)
+                (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
                 * mask
             ).sum() / num_unmasked
-            loss = actor_loss + self.cfg.kl_coefficient * reference_kl
+            loss = actor_loss + self.kl_coefficient * reference_kl
 
             def apply(params: PyTree) -> Array:
                 return self.network.apply(params, obs, x, time)
@@ -222,10 +217,10 @@ class FlowGRPO:
             return loss, (actor_loss, reference_kl, approximate_kl, clip_fraction)
 
         advantages, episode_mask = self.advantage_estimator(
-            transitions, self.cfg.gamma, self.cfg.group_size
+            transitions, self.gamma, self.group_size
         )
         advantages = jnp.clip(
-            advantages, -self.cfg.advantage_clip, self.cfg.advantage_clip
+            advantages, -self.advantage_clip, self.advantage_clip
         )
         transitions = transitions.replace(
             aux={
@@ -238,7 +233,7 @@ class FlowGRPO:
             lambda x: jnp.swapaxes(x, 0, 1).reshape(-1, *x.shape[2:]), transitions
         )
         transitions = jax.tree.map(
-            lambda x: x.reshape(-1, self.cfg.num_minibatches, *x.shape[1:]), transitions
+            lambda x: x.reshape(-1, self.num_minibatches, *x.shape[1:]), transitions
         )
 
         def minibatch_fn(
@@ -275,13 +270,13 @@ class FlowGRPO:
 
         def epoch_fn(state: FlowGRPOState, key: Key) -> tuple[FlowGRPOState, None]:
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, batch_size // self.num_minibatches),
+                self.num_minibatches,
             ).T
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
             return state, None
 
         state, _ = jax.lax.scan(
-            epoch_fn, state, jax.random.split(key, self.cfg.update_epochs)
+            epoch_fn, state, jax.random.split(key, self.update_epochs)
         )
         return state

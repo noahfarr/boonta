@@ -5,7 +5,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import datasets
-from boonta.algorithms.recurrent_bc import RecurrentBC
 from boonta.networks import Categorical, Network, Unembed
 from boonta.utils import Timestep
 
@@ -89,8 +88,7 @@ def make(
     network = make_network(
         vocab_size, cell.features, instantiate(stack), dtype
     )
-    agent = RecurrentBC(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),

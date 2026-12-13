@@ -82,14 +82,15 @@ The recurrent carry is rollout state, like the environment state, so the podrace
 
 The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
 
-1. Write `boonta/algorithms/<name>.py` with a config dataclass, a state dataclass and the algorithm class. The class takes its config, network and optimizer as fields:
+1. Write `boonta/algorithms/<name>.py` with a state dataclass and the algorithm class. The class takes its network, optimizer and hyperparameters as fields:
 
    ```python
    @dataclass
    class BC:
-       cfg: BCConfig
        network: nn.Module
        optimizer: optax.GradientTransformation
+       batch_size: int
+       entropy_coefficient: float = 0.0
        auxiliary_losses: tuple[Callable, ...] = ()
 
        def init(self, key: Key, timestep: Timestep) -> BCState:
@@ -118,7 +119,7 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
 
 2. Export the class in [`__init__.py`](__init__.py).
 
-3. Add `hangar/config/algorithm/<name>.yaml`. It holds the algorithm's config dataclass under `algorithm`, and the config groups every recipe of the algorithm uses, such as a replay `buffer` or a `dataset`, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
+3. Add `hangar/config/algorithm/<name>.yaml`. It holds the algorithm's hyperparameters under `algorithm`, as a partial of the class that the recipe completes with the network and the optimizer, and the config groups every recipe of the algorithm uses, such as a replay `buffer` or a `dataset`, as [`bc.yaml`](../../hangar/config/algorithm/bc.yaml) does:
 
    ```yaml
    # @package _global_
@@ -127,7 +128,8 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
      - /dataset: minari/mujoco/expert
 
    algorithm:
-     _target_: boonta.algorithms.bc.BCConfig
+     _target_: boonta.algorithms.bc.BC
+     _partial_: true
      batch_size: 256
      entropy_coefficient: 0.0
    ```

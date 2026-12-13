@@ -13,17 +13,6 @@ from boonta.utils.typing import Array, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
-class IQLConfig:
-    gamma: float
-    tau: float
-    batch_size: int
-    expectile: float = 0.7
-    beta: float = 3.0
-    max_advantage_weight: float = 100.0
-    reward_scale: float = 1.0
-
-
-@struct.dataclass(frozen=True)
 class IQLState:
     step: Array
     params: PyTree
@@ -37,13 +26,19 @@ class IQLState:
 
 @dataclass
 class IQL:
-    cfg: IQLConfig
     actor: nn.Module
     critic: nn.Module
     value: nn.Module
     actor_optimizer: optax.GradientTransformation
     critic_optimizer: optax.GradientTransformation
     value_optimizer: optax.GradientTransformation
+    gamma: float
+    tau: float
+    batch_size: int
+    expectile: float = 0.7
+    beta: float = 3.0
+    max_advantage_weight: float = 100.0
+    reward_scale: float = 1.0
     auxiliary_losses: tuple[Callable, ...] = ()
 
     def init(self, key: Key, timestep: Timestep) -> tuple[IQLState, PyTree]:
@@ -100,7 +95,7 @@ class IQL:
 
             advantage = q_value - value
             weight = jnp.where(
-                advantage > 0.0, self.cfg.expectile, 1.0 - self.cfg.expectile
+                advantage > 0.0, self.expectile, 1.0 - self.expectile
             )
             loss = (weight * advantage**2).mean()
             return loss, (variables, value)
@@ -112,8 +107,8 @@ class IQL:
                 self.value.apply(state.value_params, transitions.second.obs)
             )
             target_q_value = (
-                self.cfg.reward_scale * transitions.second.reward
-                + self.cfg.gamma * (1.0 - transitions.second.terminated) * next_value
+                self.reward_scale * transitions.second.reward
+                + self.gamma * (1.0 - transitions.second.terminated) * next_value
             )
 
             q_value, variables = self.critic.apply(
@@ -145,7 +140,7 @@ class IQL:
 
             advantage = q_value - value
             weight = jnp.minimum(
-                jnp.exp(self.cfg.beta * advantage), self.cfg.max_advantage_weight
+                jnp.exp(self.beta * advantage), self.max_advantage_weight
             )
 
             dist, variables = self.actor.apply(
@@ -229,7 +224,7 @@ class IQL:
                 "params": optax.incremental_update(
                     state.critic_params["params"],
                     state.target_critic_params["params"],
-                    self.cfg.tau,
+                    self.tau,
                 ),
             },
         )

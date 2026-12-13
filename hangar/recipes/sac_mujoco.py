@@ -3,7 +3,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.sac import SAC
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter
@@ -62,8 +61,7 @@ def make(
         ),
     )
 
-    agent = SAC(
-        cfg=instantiate(algorithm, target_entropy=-float(action_dim)),
+    agent = instantiate(algorithm, target_entropy=-float(action_dim))(
         actor=actor,
         critic=critic,
         alpha=Parameter(),

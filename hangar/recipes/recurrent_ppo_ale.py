@@ -6,7 +6,6 @@ from hydra.utils import instantiate
 from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
-from boonta.algorithms.recurrent_ppo import RecurrentPPO
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
@@ -62,8 +61,7 @@ def make(
     gradient_steps = num_steps // (environment.num_envs * podracer.config.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
-    agent = RecurrentPPO(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),

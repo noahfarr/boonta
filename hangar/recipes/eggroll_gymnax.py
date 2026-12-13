@@ -50,8 +50,7 @@ def make(
         )
         env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 
-    agent = EGGROLL(
-        cfg=instantiate(algorithm),
+    agent = instantiate(algorithm)(
         network=network,
         optimizer=optax.adam(learning_rate),
     )

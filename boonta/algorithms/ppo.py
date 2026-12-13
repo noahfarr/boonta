@@ -15,7 +15,16 @@ from .advantage_estimators import generalized_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
-class PPOConfig:
+class PPOState:
+    step: Array
+    params: PyTree
+    optimizer_state: optax.OptState
+
+
+@dataclass
+class PPO:
+    network: nn.Module
+    optimizer: optax.GradientTransformation
     num_minibatches: int
     update_epochs: int
     clip_coefficient: float
@@ -25,20 +34,6 @@ class PPOConfig:
     gamma: float
     gae_lambda: float
     normalize_advantage: bool = False
-
-
-@struct.dataclass(frozen=True)
-class PPOState:
-    step: Array
-    params: PyTree
-    optimizer_state: optax.OptState
-
-
-@dataclass
-class PPO:
-    cfg: PPOConfig
-    network: nn.Module
-    optimizer: optax.GradientTransformation
     auxiliary_losses: tuple[Callable, ...] = ()
     advantage_estimator: Callable = generalized_advantage_estimator
 
@@ -90,25 +85,25 @@ class PPO:
             ratio = jnp.exp(log_probs - transitions.aux["log_prob"])
             approximate_kl = jnp.mean(transitions.aux["log_prob"] - log_probs)
             clip_fraction = jnp.mean(
-                (jnp.abs(ratio - 1.0) > self.cfg.clip_coefficient).astype(jnp.float32)
+                (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
             )
             actor_loss = -jnp.minimum(
                 ratio * advantages,
                 jnp.clip(
                     ratio,
-                    1.0 - self.cfg.clip_coefficient,
-                    1.0 + self.cfg.clip_coefficient,
+                    1.0 - self.clip_coefficient,
+                    1.0 + self.clip_coefficient,
                 )
                 * advantages,
             ).mean()
 
             value = remove_feature_axis(value)
             critic_loss = 0.5 * ((value - returns) ** 2)
-            if self.cfg.clip_value_loss:
+            if self.clip_value_loss:
                 clipped_value = transitions.aux["value"] + jnp.clip(
                     value - transitions.aux["value"],
-                    -self.cfg.clip_coefficient,
-                    self.cfg.clip_coefficient,
+                    -self.clip_coefficient,
+                    self.clip_coefficient,
                 )
                 clipped_critic_loss = 0.5 * ((clipped_value - returns) ** 2)
                 critic_loss = jnp.maximum(critic_loss, clipped_critic_loss)
@@ -116,8 +111,8 @@ class PPO:
 
             loss = (
                 actor_loss
-                - self.cfg.entropy_coefficient * entropy
-                + self.cfg.value_coefficient * critic_loss
+                - self.entropy_coefficient * entropy
+                + self.value_coefficient * critic_loss
             )
 
             def apply(params: PyTree) -> PyTree:
@@ -199,8 +194,8 @@ class PPO:
 
         def epoch_fn(state: PPOState, key: Key) -> tuple[PPOState, None]:
             minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.cfg.num_minibatches),
-                self.cfg.num_minibatches,
+                jax.random.split(key, batch_size // self.num_minibatches),
+                self.num_minibatches,
             ).T
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
             return state, None
@@ -217,10 +212,10 @@ class PPO:
             transitions,
             transitions.aux["value"],
             value,
-            self.cfg.gamma,
-            self.cfg.gae_lambda,
+            self.gamma,
+            self.gae_lambda,
         )
-        if self.cfg.normalize_advantage:
+        if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
         transitions = transitions.replace(
             aux={**transitions.aux, "advantages": advantages, "returns": returns}
@@ -228,12 +223,12 @@ class PPO:
 
         transitions = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
-                -1, self.cfg.num_minibatches, *x.shape[2:]
+                -1, self.num_minibatches, *x.shape[2:]
             ),
             transitions,
         )
 
-        keys = jax.random.split(key, self.cfg.update_epochs)
+        keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
         return state
