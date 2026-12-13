@@ -7,7 +7,7 @@ import pytest
 
 from boonta.artisans import TrueSkill
 from boonta.artisans.trueskill import Agent
-from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, uniform
+from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, Uniform
 from boonta.environments.wrappers import Opponent, TransformReward, Vectorize
 
 
@@ -148,7 +148,7 @@ def test_negamax_takes_a_win_in_one():
     board = np.zeros((6, 7), np.int8)
     board[5, :3] = 1
     board[4, :3] = 2
-    moves = {int(Negamax(depth=1)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
+    moves = {int(Negamax(depth=1).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
     assert moves == {3}
 
 
@@ -157,31 +157,19 @@ def test_negamax_blocks_a_win_in_one_only_when_it_looks_two_plies_ahead():
     board[5, :3] = 2
     board[5, 6] = 1
     board[4, 6] = 1
-    shallow = {int(Negamax(depth=1)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
-    deep = {int(Negamax(depth=2)(view(board, 0), jax.random.key(seed), 0)) for seed in range(16)}
+    shallow = {int(Negamax(depth=1).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
+    deep = {int(Negamax(depth=2).move(view(board, 0)['board'], jax.random.key(seed))[0]) for seed in range(16)}
     assert deep == {3} and len(shallow) > 1
-
-
-def scripted(bot):
-    def step(algorithm_state, carry, key, timestep, temperature):
-        count, *_ = timestep.obs["board"].shape
-        keys = jax.random.split(key, (count, 2))
-        seats = jnp.broadcast_to(jnp.arange(2), (count, 2))
-        actions = jax.vmap(jax.vmap(bot, in_axes=(None, 0, 0)))(timestep.obs, keys, seats)
-        return algorithm_state, carry, actions, {}
-
-    return SimpleNamespace(step=step, init=lambda key, timestep: (None, None))
 
 
 @pytest.mark.parametrize(
     "learner, opponent, low, high",
-    [(uniform, uniform, 0.35, 0.65), (Negamax(depth=2), uniform, 0.9, 1.0), (uniform, Negamax(depth=2), 0.0, 0.1)],
+    [(Uniform(), Uniform(), 0.35, 0.65), (Negamax(depth=2), Uniform(), 0.9, 1.0), (Uniform(), Negamax(depth=2), 0.0, 0.1)],
 )
 def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, low, high):
     skill = TrueSkill(opponents={"rival": opponent})
-    podracer = SimpleNamespace(algorithm=scripted(learner), environment=Vectorize(ConnectX(), 64))
-    learner_agent = Agent(scripted(learner), None)
-    score, imbalance = skill.match(podracer.environment, learner_agent, opponent)(
+    podracer = SimpleNamespace(algorithm=learner, environment=Vectorize(ConnectX(), 64))
+    score, imbalance = skill.match(podracer.environment, Agent(learner), Agent(opponent))(
         None, None, jax.random.key(0)
     )
     assert low <= float(score.mean()) <= high
@@ -198,8 +186,8 @@ def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, lo
 
 
 def test_trueskill_refuses_a_game_whose_rewards_are_not_zero_sum():
-    skill = TrueSkill(opponents={"rival": uniform})
+    skill = TrueSkill(opponents={"rival": Uniform()})
     environment = Vectorize(TransformReward(ConnectX(), lambda reward: reward + 1.0), 8)
-    podracer = SimpleNamespace(algorithm=scripted(uniform), environment=environment)
+    podracer = SimpleNamespace(algorithm=Uniform(), environment=environment)
     with pytest.raises(ValueError, match="zero-sum"):
         skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})

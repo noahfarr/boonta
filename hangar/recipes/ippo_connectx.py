@@ -206,8 +206,7 @@ recipe(
                     "_target_": "boonta.artisans.TrueSkill",
                     "opponents": {
                         "random": {
-                            "_target_": "boonta.environments.dune_sea.connectx.uniform",
-                            "_partial_": True,
+                            "_target_": "boonta.environments.dune_sea.connectx.Uniform",
                         },
                         "negamax_1": {
                             "_target_": "boonta.environments.dune_sea.connectx.Negamax",
