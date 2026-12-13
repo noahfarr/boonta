@@ -1,3 +1,5 @@
+import math
+
 import flax.linen as nn
 import optax
 from hydra.utils import instantiate
@@ -27,6 +29,7 @@ def make(
     max_actor_grad: float = 0.1,
     action_noise: float = 0.1,
     penalty_learning_rate: float = 0.0003,
+    initial_penalty: float = 1.0,
 ):
     env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
@@ -54,7 +57,7 @@ def make(
         actor_optimizer=adam(optax.clip(max_actor_grad)),
         critic_optimizer=adam(),
         world_model_optimizer=adam(),
-        penalty=Parameter(),
+        penalty=Parameter(math.log(initial_penalty)),
         penalty_optimizer=optax.adam(penalty_learning_rate),
     )
 
