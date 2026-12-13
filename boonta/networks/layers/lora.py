@@ -14,6 +14,7 @@ class LoRA(nn.Module):
     @nn.compact
     def __call__(self, params: PyTree) -> PyTree:
         def adapt_leaf(path, leaf):
+            leaf = nn.unbox(leaf)
             if isinstance(leaf, QuantizedArray):
                 leaf = leaf.dequantize()
             if leaf.ndim != 2:
@@ -26,5 +27,7 @@ class LoRA(nn.Module):
             return jax.lax.stop_gradient(leaf) + delta
 
         return jax.tree_util.tree_map_with_path(
-            adapt_leaf, params, is_leaf=lambda leaf: isinstance(leaf, QuantizedArray)
+            adapt_leaf,
+            params,
+            is_leaf=lambda leaf: isinstance(leaf, (QuantizedArray, nn.meta.AxisMetadata)),
         )

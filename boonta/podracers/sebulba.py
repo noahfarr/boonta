@@ -87,7 +87,7 @@ class Sebulba:
     def actor_mesh(self) -> Mesh:
         learner_mesh = jax.sharding.get_mesh()
         assert not learner_mesh.empty, "sebulba places its actors around the run's mesh, so set it first"
-        learner_devices = set(learner.devices.flat)
+        learner_devices = set(learner_mesh.devices.flat)
         devices = [device for device in jax.devices() if device not in learner_devices] or list(learner_devices)
         return jax.make_mesh(
             (len(devices), 1),
