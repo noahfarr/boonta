@@ -22,19 +22,6 @@ boonta is built to scale reinforcement learning up, in compute and in models. Tr
 A run is a handful of plain library calls. This one trains PPO on MinAtar Breakout for about 20M steps.
 
 ```python
-import flax.linen as nn
-import jax
-import jax.numpy as jnp
-import optax
-
-from boonta import environments
-from boonta.algorithms.ppo import PPO, PPOConfig
-from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
-from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
-from boonta.networks.layers import Flatten
-from boonta.podracers.anakin import Anakin, AnakinConfig
-from boonta.utils import mesh
-
 env = environments.make(namespace="gymnax", env_id="Breakout-MinAtar")
 num_actions = env.action_space().num_actions
 env = RecordEpisodeStatistics(SameStepAutoReset(env, num_envs=8192), gamma=0.989)
