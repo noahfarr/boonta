@@ -33,23 +33,21 @@ network = Network(
     head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
 )
 algorithm = PPO(
-    cfg=PPOConfig(
-        num_minibatches=16,
-        update_epochs=4,
-        clip_coefficient=0.14,
-        clip_value_loss=True,
-        entropy_coefficient=0.003,
-        value_coefficient=0.5,
-        gamma=0.989,
-        gae_lambda=0.77,
-        normalize_advantage=True,
-    ),
     network=network,
     optimizer=optax.chain(optax.clip_by_global_norm(1.5), optax.adam(2.4e-3)),
+    num_minibatches=16,
+    update_epochs=4,
+    clip_coefficient=0.14,
+    clip_value_loss=True,
+    entropy_coefficient=0.003,
+    value_coefficient=0.5,
+    gamma=0.989,
+    gae_lambda=0.77,
+    normalize_advantage=True,
 )
 
 jax.set_mesh(mesh(jax.device_count()))
-podracer = Anakin(AnakinConfig(rollout_length=16), algorithm, env)
+podracer = Anakin(algorithm, env, rollout_length=16)
 state = podracer.init(jax.random.key(0))
 state, logs = podracer.train(state, jax.random.key(1), 150)
 ```
