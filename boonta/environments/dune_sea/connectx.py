@@ -117,8 +117,14 @@ class ConnectX(Environment):
         )
 
 
-def uniform(obs: dict[str, Array], key: Key, seat: Array) -> Array:
-    return jax.random.categorical(key, jnp.where(obs["mask"][seat], 0.0, -jnp.inf))
+class Uniform:
+    def init(self, key: Key, timestep: Timestep) -> tuple[None, None]:
+        return None, None
+
+    def step(self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0):
+        mask = timestep.obs["mask"]
+        action = jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
+        return state, carry, action, {}
 
 
 class Negamax:
@@ -141,10 +147,15 @@ class Negamax:
             return jax.lax.map(child, columns)
         return jax.vmap(child)(columns)
 
-    def __call__(self, obs: dict[str, Array], key: Key, seat: Array) -> Array:
-        state = self.game.restore(obs["board"][seat], seat)
-        values = self.search(state, self.depth)
-        return jax.random.categorical(
-            key, jnp.where(values == values.max(), 0.0, -jnp.inf)
-        )
+    def move(self, board: Array, key: Key) -> Array:
+        values = self.search(self.game.restore(board[0], 0), self.depth)
+        column = jax.random.categorical(key, jnp.where(values == values.max(), 0.0, -jnp.inf))
+        return jnp.full((2,), column, jnp.int32)
 
+    def init(self, key: Key, timestep: Timestep) -> tuple[None, None]:
+        return None, None
+
+    def step(self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0):
+        board = timestep.obs["board"]
+        keys = jax.random.split(key, board.shape[0])
+        return state, carry, jax.vmap(self.move)(board, keys), {}

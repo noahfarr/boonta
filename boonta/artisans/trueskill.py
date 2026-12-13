@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,8 +12,6 @@ from jax.sharding import auto_axes
 from boonta.utils import Array, Key, PyTree
 
 from .artifact import Metrics
-
-Bot = Callable[[PyTree, Key, Array], Array]
 
 MU = 25.0
 SIGMA = MU / 3.0
@@ -42,18 +40,24 @@ def rate(ratings: dict[str, trueskill.Rating], results: list[tuple[str, str, flo
 @dataclass(frozen=True)
 class Agent:
     algorithm: Any
-    state: PyTree
+    state: PyTree = None
 
 
 @dataclass
 class TrueSkill:
-    opponents: Mapping[str, Bot | Agent] = field(default_factory=dict)
+    opponents: Mapping[str, Agent] = field(default_factory=dict)
     name: str = "trueskill"
     tolerance: float = 1e-5
     ratings: dict[str, trueskill.Rating] = field(default_factory=dict, init=False)
     matches: dict = field(default_factory=dict, init=False)
 
-    def match(self, environment, first: Bot | Agent, second: Bot | Agent):
+    def __post_init__(self):
+        self.opponents = {
+            name: opponent if isinstance(opponent, Agent) else Agent(opponent)
+            for name, opponent in self.opponents.items()
+        }
+
+    def match(self, environment, first: Agent, second: Agent):
         if environment.num_agents != 2:
             raise ValueError(
                 f"TrueSkill plays both seats itself, so it needs an environment with two agents, "
@@ -62,8 +66,6 @@ class TrueSkill:
         num_games = environment.num_envs
 
         def act(player, state, carry, key, timestep, seat):
-            if not isinstance(player, Agent):
-                return carry, jax.vmap(player)(timestep.obs, jax.random.split(key, num_games), seat)
             _, carry, action, _ = player.algorithm.step(state, carry, key, timestep, temperature=0.0)
             return carry, jnp.take_along_axis(action, seat[:, None], axis=1)[:, 0]
 
@@ -71,10 +73,7 @@ class TrueSkill:
             seats = jnp.arange(num_games) % 2
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
-            carries = tuple(
-                player.algorithm.init(init_key, timestep)[1] if isinstance(player, Agent) else None
-                for player in (first, second)
-            )
+            carries = tuple(player.algorithm.init(init_key, timestep)[1] for player in (first, second))
 
             def turn(loop, _):
                 environment_state, timestep, carries, returns, over, imbalance, key = loop
@@ -124,11 +123,8 @@ class TrueSkill:
         if (first, second) not in self.matches:
             self.matches[first, second] = self.match(environment, players[first], players[second])
 
-        def state(player):
-            return player.state if isinstance(player, Agent) else None
-
         scores, imbalance = self.matches[first, second](
-            state(players[first]), state(players[second]), key
+            players[first].state, players[second].state, key
         )
         if float(imbalance) > 0.0:
             raise ValueError(
