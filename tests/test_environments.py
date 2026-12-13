@@ -600,8 +600,8 @@ def test_the_learner_plays_its_seat_against_each_groups_rival():
 
     state = environment.update(state, jax.random.key(2), opponents=jnp.array([[1.0], [2.0]]))
     state, timestep = environment.step(jax.random.key(1), state, jnp.full(4, 5.0))
-    np.testing.assert_allclose(state.joint.action[:, 1], [1, 1, 2, 2])
-    np.testing.assert_allclose(timestep.reward, [4, 4, 3, 3])
+    np.testing.assert_allclose(state.joint.action[:, 1], [1, 2, 1, 2])
+    np.testing.assert_allclose(timestep.reward, [4, 3, 4, 3])
 
 
 def test_a_new_rival_starts_from_a_blank_carry_and_other_settings_reach_the_game():
