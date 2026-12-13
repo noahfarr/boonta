@@ -33,6 +33,8 @@ class MPIConfig:
     td_lambda: float
     world_model_updates: int
     policy_updates: int
+    ensemble_size: int
+    target_disagreement: float
 
 
 @struct.dataclass(frozen=True)
@@ -41,9 +43,11 @@ class MPIState:
     params: PyTree
     critic_params: PyTree
     world_model_params: PyTree
+    penalty_params: PyTree
     actor_optimizer_state: optax.OptState
     critic_optimizer_state: optax.OptState
     world_model_optimizer_state: optax.OptState
+    penalty_optimizer_state: optax.OptState
     buffer_state: BufferState = struct.field(metadata={"partition_spec": P("data")})
 
 
@@ -57,23 +61,42 @@ class MPI:
     actor_optimizer: optax.GradientTransformation
     critic_optimizer: optax.GradientTransformation
     world_model_optimizer: optax.GradientTransformation
+    penalty: nn.Module
+    penalty_optimizer: optax.GradientTransformation
     auxiliary_losses: tuple[Callable, ...] = ()
     value_estimator: Callable = td_lambda
 
+    def __post_init__(self):
+        # the members share their architecture and their training batches, and differ in their initialization
+        self.ensemble = nn.vmap(
+            WorldModel,
+            in_axes=0,
+            out_axes=0,
+            variable_axes={"params": 0},
+            split_rngs={"params": True},
+            axis_size=self.cfg.ensemble_size,
+        )(dynamics=self.world_model.dynamics, reward=self.world_model.reward)
+
+    def members(self, x: Array) -> Array:
+        return jnp.broadcast_to(x, (self.cfg.ensemble_size, *jnp.shape(x)))
+
     def init(self, key: Key, timestep: Timestep) -> tuple[MPIState, PyTree]:
-        actor_key, critic_key, world_model_key = jax.random.split(key, 3)
+        actor_key, critic_key, world_model_key, penalty_key = jax.random.split(key, 4)
         params = self.actor.init(actor_key, timestep.obs, temperature=1.0)
         critic_params = self.critic.init(critic_key, timestep.obs)
-        world_model_params = self.world_model.init(world_model_key, timestep.obs, timestep.action)
+        world_model_params = self.ensemble.init(world_model_key, self.members(timestep.obs), self.members(timestep.action))
+        penalty_params = self.penalty.init(penalty_key)
         return (
             MPIState(
                 step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
                 params=params,
                 critic_params=critic_params,
                 world_model_params=world_model_params,
+                penalty_params=penalty_params,
                 actor_optimizer_state=self.actor_optimizer.init(params["params"]),
                 critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
                 world_model_optimizer_state=self.world_model_optimizer.init(world_model_params["params"]),
+                penalty_optimizer_state=self.penalty_optimizer.init(penalty_params["params"]),
                 buffer_state=self.buffer.init(
                     jax.tree.map(remove_batch_axis, Transition(first=timestep, second=timestep, aux={}))
                 ),
@@ -103,29 +126,40 @@ class MPI:
         def world_model_loss_fn(world_model_params: PyTree, batch: Transition) -> tuple[Array, dict]:
             # an episode's last transition shows the next episode's first observation, so it teaches no dynamics
             valid = 1.0 - (batch.second.terminated | batch.second.truncated).astype(jnp.float32)
-            following, reward = self.world_model.apply(world_model_params, batch.first.obs, batch.second.action)
+            following, reward = self.ensemble.apply(
+                world_model_params, self.members(batch.first.obs), self.members(batch.second.action)
+            )
             terms = {
                 "dynamics": jnp.sum(valid * jnp.mean((following - batch.second.obs) ** 2, axis=-1))
-                / jnp.maximum(jnp.sum(valid), 1.0),
+                / jnp.maximum(jnp.sum(valid) * self.cfg.ensemble_size, 1.0),
                 "reward": jnp.mean((reward - batch.second.reward) ** 2),
             }
             return sum(terms.values()), terms
 
-        def imagine_fn(params: PyTree, world_model_params: PyTree, obs: Array) -> tuple[Array, Array]:
-            def act_fn(obs: Array, _) -> tuple[Array, tuple[Array, Array]]:
+        def imagine_fn(params: PyTree, state: MPIState, obs: Array) -> tuple[Array, Array, Array]:
+            penalty = jax.lax.stop_gradient(jnp.exp(self.penalty.apply(state.penalty_params)))
+
+            def act_fn(obs: Array, _) -> tuple[Array, tuple[Array, Array, Array]]:
                 action = self.actor.apply(params, obs, temperature=0.0).mean()
-                following, reward = self.world_model.apply(world_model_params, obs, action)
-                return following, (obs, reward)
+                following, reward = self.ensemble.apply(state.world_model_params, self.members(obs), self.members(action))
+                # the members' spread of the next observation; sqrt of the variance keeps the gradient finite when they agree
+                disagreement = jnp.mean(jnp.sqrt(jnp.var(following, axis=0) + 1e-8), axis=-1)
+                reward = jnp.mean(reward, axis=0) - penalty * disagreement
+                return jnp.mean(following, axis=0), (obs, reward, disagreement)
 
-            last, (observations, rewards) = jax.lax.scan(act_fn, obs, length=self.cfg.horizon)
-            return jnp.concatenate([observations, last[None]], axis=0), rewards
+            last, (observations, rewards, disagreements) = jax.lax.scan(act_fn, obs, length=self.cfg.horizon)
+            return jnp.concatenate([observations, last[None]], axis=0), rewards, disagreements
 
-        def actor_loss_fn(params: PyTree, state: MPIState, start: Array) -> tuple[Array, tuple[Array, Array]]:
-            observations, rewards = imagine_fn(params, state.world_model_params, start)
+        def actor_loss_fn(params: PyTree, state: MPIState, start: Array) -> tuple[Array, tuple[Array, Array, Array]]:
+            observations, rewards, disagreements = imagine_fn(params, state, start)
             discounts = self.cfg.gamma ** jnp.arange(self.cfg.horizon + 1, dtype=jnp.float32)
             value = values_fn(state.critic_params, observations[-1])
             imagined_return = jnp.sum(discounts[:-1, None] * rewards, axis=0) + discounts[-1] * value
-            return -jnp.mean(imagined_return), (observations, rewards)
+            return -jnp.mean(imagined_return), (observations, rewards, disagreements)
+
+        def penalty_loss_fn(penalty_params: PyTree, disagreement: Array) -> Array:
+            # the coefficient grows while the imagined rollouts disagree more than the target, and shrinks otherwise
+            return -self.penalty.apply(penalty_params) * (disagreement - self.cfg.target_disagreement)
 
         def critic_loss_fn(critic_params: PyTree, observations: Array, targets: Array) -> Array:
             return jnp.mean((values_fn(critic_params, observations[:-1]) - targets) ** 2)
@@ -148,14 +182,18 @@ class MPI:
 
         def policy_update_fn(state: MPIState, key: Key) -> tuple[MPIState, None]:
             start = sample_fn(state, key).first.obs
-            (loss, (observations, rewards)), grads = jax.value_and_grad(actor_loss_fn, has_aux=True)(
+            (loss, (observations, rewards, disagreements)), grads = jax.value_and_grad(actor_loss_fn, has_aux=True)(
                 state.params, state, start
             )
             updates, actor_optimizer_state = self.actor_optimizer.update(
                 grads["params"], state.actor_optimizer_state, state.params["params"]
             )
 
-            observations, rewards = jax.lax.stop_gradient((observations, rewards))
+            observations, rewards, disagreements = jax.lax.stop_gradient((observations, rewards, disagreements))
+            penalty_grads = jax.grad(penalty_loss_fn)(state.penalty_params, jnp.mean(disagreements))
+            penalty_updates, penalty_optimizer_state = self.penalty_optimizer.update(
+                penalty_grads["params"], state.penalty_optimizer_state, state.penalty_params["params"]
+            )
             imagined = Transition(
                 second=Timestep(
                     obs=observations[1:],
@@ -176,6 +214,8 @@ class MPI:
                     "actor/imagined_reward": jnp.mean(rewards),
                     "critic/loss": critic_loss,
                     "critic/value": jnp.mean(targets),
+                    "imagination/disagreement": jnp.mean(disagreements),
+                    "imagination/penalty": jnp.exp(self.penalty.apply(state.penalty_params)),
                 }
             )
             return state.replace(
@@ -184,8 +224,13 @@ class MPI:
                     **state.critic_params,
                     "params": optax.apply_updates(state.critic_params["params"], critic_updates),
                 },
+                penalty_params={
+                    **state.penalty_params,
+                    "params": optax.apply_updates(state.penalty_params["params"], penalty_updates),
+                },
                 actor_optimizer_state=actor_optimizer_state,
                 critic_optimizer_state=critic_optimizer_state,
+                penalty_optimizer_state=penalty_optimizer_state,
             ), None
 
         transitions = jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), transitions.replace(carry=None))

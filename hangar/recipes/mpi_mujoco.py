@@ -6,6 +6,7 @@ from boonta import environments
 from boonta.algorithms.mpi import MPI, WorldModel
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, FixedGaussian, Network
+from boonta.networks.layers import Parameter
 
 from . import recipe
 
@@ -25,6 +26,7 @@ def make(
     max_grad_norm: float = 1.0,
     max_actor_grad: float = 0.1,
     action_noise: float = 0.1,
+    penalty_learning_rate: float = 0.0003,
 ):
     env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
@@ -52,6 +54,8 @@ def make(
         actor_optimizer=adam(optax.clip(max_actor_grad)),
         critic_optimizer=adam(),
         world_model_optimizer=adam(),
+        penalty=Parameter(),
+        penalty_optimizer=optax.adam(penalty_learning_rate),
     )
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)

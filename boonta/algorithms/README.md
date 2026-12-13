@@ -80,7 +80,7 @@ The recurrent carry is rollout state, like the environment state, so the podrace
 
 ## Model-based algorithms
 
-[`MPI`](mpi.py) learns its policy in imagination. It fits a world model to transitions from its replay buffer, starting from nothing: the model predicts the change in observation and the reward. Each policy update starts one imagined rollout from every observation of a sampled batch, acts without noise for `horizon` steps and backpropagates the imagined return, plus the critic's value at the end, through the model into the actor. The critic fits λ-returns of the same rollouts. The model has no termination head, so imagined episodes never end, and observations are flat arrays.
+[`MPI`](mpi.py) learns its policy in imagination. It fits an ensemble of `ensemble_size` world models to transitions from its replay buffer, starting from nothing: each predicts the change in observation and the reward, and the members differ only in their initialization. Each policy update starts one imagined rollout from every observation of a sampled batch, acts without noise for `horizon` steps and backpropagates the imagined return, plus the critic's value at the end, through the ensemble's mean prediction into the actor. Each imagined reward is lowered by a coefficient times the members' disagreement about the next observation, so the policy keeps away from where the model is unreliable. The coefficient is learned the way REPPO learns its Lagrange multiplier: it grows while the mean disagreement of the imagined rollouts exceeds `target_disagreement`, and shrinks otherwise. The critic fits λ-returns of the same penalized rollouts. The model has no termination head, so imagined episodes never end, and observations are flat arrays.
 
 ## Add an algorithm
 

@@ -429,7 +429,15 @@ def mpi(environment, num_envs=8, podracer=online, auxiliary_losses=(), horizon=4
         return nn.Sequential([nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu, nn.Dense(outputs)])
 
     algorithm = MPI(
-        cfg=MPIConfig(horizon=horizon, gamma=0.99, td_lambda=0.95, world_model_updates=4, policy_updates=4),
+        cfg=MPIConfig(
+            horizon=horizon,
+            gamma=0.99,
+            td_lambda=0.95,
+            world_model_updates=4,
+            policy_updates=4,
+            ensemble_size=2,
+            target_disagreement=0.01,
+        ),
         actor=Network(
             feature_extractor=encoder(),
             head=FixedGaussian(nn.Dense(action_dim(environment)), scale=0.3),
@@ -440,6 +448,8 @@ def mpi(environment, num_envs=8, podracer=online, auxiliary_losses=(), horizon=4
         actor_optimizer=adam(1e-3),
         critic_optimizer=adam(1e-3),
         world_model_optimizer=adam(1e-3),
+        penalty=Parameter(),
+        penalty_optimizer=optax.adam(3e-4),
         auxiliary_losses=auxiliary_losses,
     )
     return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)

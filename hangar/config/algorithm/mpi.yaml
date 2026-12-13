@@ -10,6 +10,9 @@ algorithm:
   td_lambda: 0.95
   world_model_updates: 1
   policy_updates: 1
+  ensemble_size: 5
+  # in units of the observation, averaged over its dimensions; untuned
+  target_disagreement: 0.01
 
 buffer:
   max_size: 1_000_000
