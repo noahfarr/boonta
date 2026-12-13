@@ -50,6 +50,11 @@ class RecurrentSAC:
     target_entropy: float
     auxiliary_losses: tuple[Callable, ...] = ()
 
+
+    @property
+    def network(self) -> nn.Module:
+        return self.actor
+
     def init(self, key: Key, timestep: Timestep) -> tuple[RecurrentSACState, PyTree]:
         actor_key, critic_key, alpha_key, carry_key = jax.random.split(key, 4)
 
