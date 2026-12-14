@@ -8,6 +8,7 @@ from boonta import environments
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -93,8 +94,11 @@ def make(
         critic=critic,
         value=value,
         actor_optimizer=optax.adam(
-            optax.cosine_decay_schedule(
-                actor_learning_rate, num_steps // algorithm.batch_size
+            log_schedule(
+                optax.cosine_decay_schedule(
+                    actor_learning_rate, num_steps // algorithm.batch_size
+                ),
+                "actor/learning_rate",
             )
         ),
         critic_optimizer=optax.adam(critic_learning_rate),

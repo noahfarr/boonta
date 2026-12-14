@@ -43,7 +43,7 @@ class WandbLogger:
             return
         steps = np.asarray(jax.device_get(steps)).reshape(-1)
         start, end = int(steps.min()), int(steps.max())
-        span = end - start
+        num_steps = end - start
         data = jax.device_get(data)
 
         rows: dict[int, dict] = {}
@@ -52,7 +52,7 @@ class WandbLogger:
             length = len(row)
             if length == 0:
                 continue
-            grid = start + (np.arange(length) + 1) * span // length
+            grid = start + (np.arange(length) + 1) * num_steps // length
             finite = np.isfinite(row)
             for step, value in zip(grid[finite].tolist(), row[finite].tolist()):
                 rows.setdefault(step, {})[k] = value

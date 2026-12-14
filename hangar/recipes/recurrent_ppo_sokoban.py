@@ -9,6 +9,7 @@ from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics, Stagger
 from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
                              Highway, MinGRUCell, Network, Tower)
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -71,7 +72,7 @@ def make(
             optax.multi_transform(
                 {
                     "muon": optax.contrib.muon(
-                        schedule,
+                        log_schedule(schedule, "optimizer/learning_rate"),
                         muon_weight_dimension_numbers=MuonDimensionNumbers(-2, -1),
                     ),
                     "adam": optax.adam(schedule),

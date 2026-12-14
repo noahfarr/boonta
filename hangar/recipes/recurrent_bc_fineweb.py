@@ -7,6 +7,7 @@ from hydra.utils import instantiate
 from boonta import datasets
 from boonta.networks import Categorical, Network, Unembed
 from boonta import Timestep
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -81,8 +82,15 @@ def make(
 ):
     offline_dataset = datasets.make(**dataset)
     batch_positions = algorithm.batch_size * offline_dataset.length
-    schedule = optax.warmup_cosine_decay_schedule(
-        0.0, learning_rate, warmup_steps=2000, decay_steps=num_steps // batch_positions, end_value=6e-5
+    schedule = log_schedule(
+        optax.warmup_cosine_decay_schedule(
+            0.0,
+            learning_rate,
+            warmup_steps=2000,
+            decay_steps=num_steps // batch_positions,
+            end_value=6e-5,
+        ),
+        "optimizer/learning_rate",
     )
     network = make_network(
         vocab_size, cell.features, instantiate(stack), dtype
