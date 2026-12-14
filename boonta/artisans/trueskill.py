@@ -88,7 +88,7 @@ class TrueSkill:
 
         def step(player, state, carry, key, timestep, seats):
             _, carry, action, _ = player.algorithm.step(
-                state, carry, key, timestep.seat(seats), temperature=0.0
+                state, carry, key, take_seat(timestep, seats), temperature=0.0
             )
             return carry, action
 
@@ -99,7 +99,7 @@ class TrueSkill:
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
             agent_carries = tuple(
-                player.algorithm.init(init_key, timestep.seat(side))[1]
+                player.algorithm.init(init_key, take_seat(timestep, side))[1]
                 for player, side in ((first, seats), (second, 1 - seats))
             )
 

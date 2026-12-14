@@ -60,3 +60,26 @@ def place(values: tuple, index: int, value) -> tuple:
 
 def concatenate(pieces: list, axis: int = 0) -> PyTree:
     return jax.tree.map(lambda *leaves: jnp.concatenate(leaves, axis=axis), *pieces)
+
+
+def take_seat(tree: PyTree, index: int | Array, axis: int = 1) -> PyTree:
+    def select(leaf):
+        if jnp.ndim(index) == 0:
+            return jnp.take(leaf, index, axis=axis)
+        return leaf[jnp.arange(leaf.shape[0]), index]
+
+    if hasattr(tree, "info"):
+        return jax.tree.map(select, tree.replace(info=None)).replace(info=tree.info)
+    return jax.tree.map(select, tree)
+
+
+def join_seats(first: PyTree, second: PyTree, seats: int | Array) -> PyTree:
+    if isinstance(seats, int):
+        order = (first, second) if seats == 0 else (second, first)
+        return jax.tree.map(lambda a, b: jnp.stack((a, b), axis=1), *order)
+
+    def merge(a, b):
+        mask = broadcast(jnp.arange(2) == seats[:, None], a[:, None])
+        return jnp.where(mask, a[:, None], b[:, None])
+
+    return jax.tree.map(merge, first, second)

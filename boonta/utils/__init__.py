@@ -14,8 +14,10 @@ from .axis import (
     remove_feature_axis,
     remove_time_axis,
     flatten,
+    join_seats,
     place,
     take,
+    take_seat,
 )
 from .ema import EMA
 from .ensemble import ensemble
@@ -41,7 +43,7 @@ from .quantization import (
 from .checkpoint import load_checkpoint, resolve_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
-from .timestep import Timestep, join_seats, take_seat
+from .timestep import Timestep
 from .transition import Transition
 from .typing import Array, Key, PyTree
 
