@@ -5,8 +5,8 @@ from pathlib import Path
 DROPPED_OVERRIDES = (
     "logger",
     "loggers",
-    "artisan",
-    "artisans",
+    "artifact",
+    "artifacts",
     "seed",
     "num_steps",
     "num_epochs",

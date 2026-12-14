@@ -4,7 +4,7 @@ from pathlib import Path
 import jax
 import numpy as np
 
-from boonta.artisans import Metrics, Video
+from boonta.artifacts import Metrics, Video
 from boonta.utils import PyTree
 
 

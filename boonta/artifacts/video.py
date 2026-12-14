@@ -1,4 +1,6 @@
+from dataclasses import dataclass, field
 from functools import partial
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -9,19 +11,15 @@ from jax.sharding import auto_axes
 
 from boonta.podracers.sebulba import SebulbaState
 
-from .artifact import Video
+from .artifact import Artifact
 
 
-class Render:
-    def __init__(
-        self,
-        name: str = "render",
-        fps: int = 16,
-        kwargs: dict | None = None,
-    ):
-        self.name = name
-        self.fps = fps
-        self.kwargs = kwargs or {}
+@dataclass(frozen=True)
+class Video(Artifact):
+    name: str = "video"
+    data: Any = None
+    fps: int = 16
+    kwargs: dict[str, Any] = field(default_factory=dict)
 
     def rollout(self, podracer, state, key):
         reset_key, lap_key, call_key, key = jax.random.split(key, 4)
@@ -46,7 +44,7 @@ class Render:
         podracer.environment.close(state.environment_state)
         return trajectory, done
 
-    def craft(self, key, podracer, state, logs) -> Video:
+    def __call__(self, key, podracer, state, logs) -> "Video":
         if isinstance(state, SebulbaState):
             device, *_ = podracer.actor_mesh.devices.flat
             actor, *_ = state.actors
@@ -65,13 +63,33 @@ class Render:
                 )
             )
         num_frames = int(np.argmax(done)) + 1 if done.any() else len(done)
+        kwargs = self.kwargs or {}
         frames = [
             np.asarray(
                 podracer.environment.render(
-                    jax.tree.map(lambda leaf: leaf[step], trajectory), **self.kwargs
+                    jax.tree.map(lambda leaf: leaf[step], trajectory), **kwargs
                 ),
                 dtype=np.uint8,
             )
             for step in range(num_frames)
         ]
         return Video(self.name, np.stack(frames), fps=self.fps)
+
+    def encode(self, path) -> str:
+        import av
+
+        frames = np.asarray(self.data, dtype=np.uint8)
+        if frames.ndim == 3:
+            frames = np.repeat(frames[..., None], 3, axis=-1)
+        _, height, width, _ = frames.shape
+        frames = np.pad(
+            frames[..., :3], ((0, 0), (0, height % 2), (0, width % 2), (0, 0)), mode="edge"
+        )
+        with av.open(str(path), "w") as container:
+            stream = container.add_stream("libx264", rate=max(self.fps, 1))
+            stream.height, stream.width = frames.shape[1:3]
+            stream.pix_fmt = "yuv420p"
+            for frame in frames:
+                container.mux(stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")))
+            container.mux(stream.encode())
+        return str(path)

@@ -201,7 +201,7 @@ class TrueSkill:
             )
         return np.asarray(scores)
 
-    def craft(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
+    def __call__(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
         leaves, _ = jax.tree_util.tree_flatten_with_path(
             {
                 "learner": Agent(podracer.algorithm, state.algorithm_state),

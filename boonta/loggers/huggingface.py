@@ -9,7 +9,7 @@ import jax
 import numpy as np
 import orbax.checkpoint as ocp
 
-from boonta.artisans import Checkpoint
+from boonta.artifacts import Checkpoint
 from boonta.utils import PyTree
 
 

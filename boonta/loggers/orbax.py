@@ -4,7 +4,7 @@ import os
 
 import orbax.checkpoint as ocp
 
-from boonta.artisans import Checkpoint
+from boonta.artifacts import Checkpoint
 from boonta.utils import PyTree
 from boonta.utils.checkpoint import _without_empty
 

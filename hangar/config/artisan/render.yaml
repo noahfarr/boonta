@@ -1,5 +1,0 @@
-# @package artisans.render
-_target_: boonta.artisans.Render
-name: render
-fps: 16
-kwargs: {}

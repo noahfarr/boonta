@@ -201,9 +201,9 @@ recipe(
                 "entropy_coefficient": 0.01,
             },
             "metric": "trueskill/rating",
-            "artisans": {
+            "artifacts": {
                 "trueskill": {
-                    "_target_": "boonta.artisans.TrueSkill",
+                    "_target_": "boonta.artifacts.TrueSkill",
                     "opponents": {
                         "random": {
                             "_target_": "boonta.environments.dune_sea.connectx.Uniform",

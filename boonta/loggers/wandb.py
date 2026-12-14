@@ -6,7 +6,7 @@ import jax
 import numpy as np
 import wandb
 
-from boonta.artisans import Checkpoint, Metrics, Text, Video
+from boonta.artifacts import Checkpoint, Metrics, Text, Video
 from boonta.utils import PyTree
 
 

@@ -1,0 +1,5 @@
+# @package artifacts.video
+_target_: boonta.artifacts.Video
+name: video
+fps: 16
+kwargs: {}

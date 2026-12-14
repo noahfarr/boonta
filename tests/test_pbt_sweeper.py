@@ -173,7 +173,7 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
             assert job["num_epochs"] == str(2 * (generation + 1))
             assert job["scoring"] == "final"
             assert job["hydra.sweep.subdir"] == f"generation_{generation}/member_{member}/seed_{seed}"
-            assert job["+artisan@artisans.checkpoint"] == "checkpoint"
+            assert job["+artifact@artifacts.checkpoint"] == "checkpoint"
             assert job["+logger@loggers.orbax"] == "orbax"
             assert job["++loggers.orbax.max_to_keep"] == "1"
             assert job["++loggers.orbax.best"] == "false"

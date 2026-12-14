@@ -6,7 +6,7 @@ from pathlib import Path
 
 import jax
 
-from boonta.artisans import Video
+from boonta.artifacts import Video
 from boonta.utils import PyTree
 
 

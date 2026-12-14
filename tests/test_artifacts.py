@@ -19,9 +19,8 @@ from omegaconf import OmegaConf
 
 import zoo
 from boonta.algorithms.wrappers.population import Population
-from boonta.artisans import Checkpointer
+from boonta.artifacts import Checkpoint, Transcript, Video
 from boonta.loggers import FileLogger, OrbaxLogger
-from boonta.artisans import Checkpoint, Render, Transcript, Video
 from boonta.podracers import anakin
 from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint, save_checkpoint
 from dummies import corridor
@@ -58,7 +57,7 @@ def train(podracer):
 def save(directory, state, **options):
     logger = OrbaxLogger(str(directory / "checkpoints"))
     logs = {"episode_statistics/episode_return": np.ones(4)}
-    logger.log_artifact(Checkpointer(**options).craft(None, None, state, logs), step=96)
+    logger.log_artifact(Checkpoint(**options)(None, None, state, logs), step=96)
     logger.finish()
 
 
@@ -196,8 +195,8 @@ def test_unified_filter_works_for_both_storing_and_loading(tmp_path):
     mp = tmp_path / "full.msgpack"
     mp.write_bytes(
         serialization.to_bytes(
-            Checkpointer(fields=("algorithm_state", "environment_state", "step"))
-            .craft(None, None, trained, {})
+            Checkpoint(fields=("algorithm_state", "environment_state", "step"))
+            (None, None, trained, {})
             .data
         )
     )
@@ -266,7 +265,7 @@ def test_msgpack_checkpoint_restores_partial_fields_onto_target_sharding(tmp_pat
     podracer = build_podracer(zoo.ppo)
     trained = train(podracer)
     fresh = podracer.init(jax.random.key(0))
-    artifact = Checkpointer().craft(None, None, trained, {})
+    artifact = Checkpoint()(None, None, trained, {})
     path = tmp_path / "model.msgpack"
     path.write_bytes(serialization.to_bytes(artifact.data))
 
@@ -359,8 +358,8 @@ def test_resolve_checkpoint_finds_the_latest_checkpoint_of_a_run_directory(tmp_p
 def test_the_checkpointer_saves_exactly_the_fields_it_names():
     state = SimpleNamespace(algorithm_state="learned", environment_state="played")
 
-    default = Checkpointer().craft(None, None, state, {})
-    both = Checkpointer(fields=["algorithm_state", "environment_state"]).craft(
+    default = Checkpoint()(None, None, state, {})
+    both = Checkpoint(fields=["algorithm_state", "environment_state"])(
         None, None, state, {}
     )
 
@@ -372,10 +371,10 @@ def test_the_checkpointer_scores_by_mean_episode_return_unless_told_otherwise():
     state = SimpleNamespace(algorithm_state="learned")
     logs = {"episode_statistics/episode_return": np.array([1.0, np.nan, 5.0]), "bonus": [7.0]}
 
-    assert Checkpointer().craft(None, None, state, logs).score == 3.0
-    assert Checkpointer(score=lambda logs: logs["bonus"]).craft(None, None, state, logs).score == 7.0
-    assert Checkpointer().craft(None, None, state, {}).score == float("-inf")
-    assert Checkpointer().craft(None, None, state, {"loss": [1.0]}).score == float("-inf")
+    assert Checkpoint()(None, None, state, logs).score == 3.0
+    assert Checkpoint(score=lambda logs: logs["bonus"])(None, None, state, logs).score == 7.0
+    assert Checkpoint()(None, None, state, {}).score == float("-inf")
+    assert Checkpoint()(None, None, state, {"loss": [1.0]}).score == float("-inf")
 
 
 def log_scores(directory, scores, **options):
@@ -449,7 +448,7 @@ def race(step, environment):
     return podracer, podracer.init(jax.random.key(1))
 
 
-def test_the_render_artisan_plays_and_draws_the_first_environment():
+def test_the_render_artifact_plays_and_draws_the_first_environment():
     from boonta.environments import gymnax
 
     environment = zoo.wrap(gymnax.make("Breakout-MinAtar"), NUM_ENVS)
@@ -462,14 +461,14 @@ def test_the_render_artisan_plays_and_draws_the_first_environment():
         return state, carry, action, {}
 
     podracer, state = race(step, environment)
-    video = Render().craft(jax.random.key(0), podracer, state, {})
+    video = Video()(jax.random.key(0), podracer, state, {})
 
     frames, _, _, channels = video.data.shape
     assert 1 < frames <= 16 and channels == 3
     assert len(np.unique(video.data.reshape(frames, -1), axis=0)) > 1
 
 
-def test_the_render_artisan_stops_when_the_first_episode_ends():
+def test_the_render_artifact_stops_when_the_first_episode_ends():
     environment = zoo.wrap(corridor(), NUM_ENVS)
     environment.time_limit = lambda: 12
     environment.render = lambda state: np.zeros((1, 1, 3))
@@ -478,20 +477,20 @@ def test_the_render_artisan_stops_when_the_first_episode_ends():
         return state, carry, timestep.obs.argmax(-1) % 2, {}
 
     podracer, state = race(step, environment)
-    video = Render().craft(jax.random.key(0), podracer, state, {})
+    video = Video()(jax.random.key(0), podracer, state, {})
 
     frames, *_ = video.data.shape
     assert frames == corridor().shortest
 
 
-def test_the_transcript_artisan_plays_its_own_episode_and_decodes_each_environment(
+def test_the_transcript_artifact_plays_its_own_episode_and_decodes_each_environment(
     monkeypatch,
 ):
     class Tokenizer:
         def decode(self, tokens):
             return " ".join(map(str, tokens))
 
-    monkeypatch.setattr("boonta.artisans.transcript.load_tokenizer", lambda repo_id: Tokenizer())
+    monkeypatch.setattr("boonta.artifacts.transcript.load_tokenizer", lambda repo_id: Tokenizer())
     environment = zoo.wrap(corridor(), NUM_ENVS)
     environment.time_limit = lambda: 3
 
@@ -499,7 +498,7 @@ def test_the_transcript_artisan_plays_its_own_episode_and_decodes_each_environme
         return state, carry, jnp.arange(NUM_ENVS, dtype=jnp.int32) % 2, {}
 
     podracer, state = race(step, environment)
-    text = Transcript("repo", num_examples=3).craft(jax.random.key(0), podracer, state, {})
+    text = Transcript("repo", num_examples=3)(jax.random.key(0), podracer, state, {})
 
     assert text.data == "0: 0 0 0 0\n\n1: 1 1 1 1\n\n2: 0 0 0 0"
 
@@ -622,7 +621,7 @@ TRAINED_WITH = [
     "environment=dune_sea/oasis",
     "environment.kwargs.num_agents=8",
     "logger=[dashboard,orbax]",
-    "artisan=checkpoint",
+    "artifact=checkpoint",
     "seed=3",
     "num_steps=1_000",
     "hydra/launcher=submitit",
@@ -682,7 +681,7 @@ def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(mon
     monkeypatch.setitem(sys.modules, "wandb", types.ModuleType("wandb"))
     monkeypatch.delitem(sys.modules, "boonta.loggers.wandb", raising=False)
 
-    from boonta.artisans import Checkpoint
+    from boonta.artifacts import Checkpoint
     from boonta.loggers.wandb import WandbLogger
 
     logger = object.__new__(WandbLogger)
@@ -721,7 +720,7 @@ def test_wandb_logger_absorbs_extra_kwargs_and_logs_mixed_summaries(monkeypatch)
     monkeypatch.setitem(sys.modules, "wandb", fake_wandb)
     monkeypatch.delitem(sys.modules, "boonta.loggers.wandb", raising=False)
 
-    from boonta.artisans import Text
+    from boonta.artifacts import Text
     from boonta.loggers.wandb import WandbLogger
 
     logger = WandbLogger(
@@ -745,7 +744,7 @@ def test_trackio_logger_logs_metrics_summaries_and_artifacts(monkeypatch):
     import sys
     import types
 
-    from boonta.artisans import Checkpoint, Metrics, Text
+    from boonta.artifacts import Checkpoint, Metrics, Text
 
     init_calls = []
     finished_via_module = []
@@ -862,7 +861,7 @@ def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(tmp_path, 
 
     import orbax.checkpoint as ocp
 
-    from boonta.artisans import Checkpoint, Metrics
+    from boonta.artifacts import Checkpoint, Metrics
     from boonta.loggers import huggingface as hf_logger
 
     created = []
@@ -966,7 +965,7 @@ def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_pat
     assert loaded["r"].item() == 2.0 and np.isnan(loaded["all_nan"].item())
 
 
-def test_an_artisan_seed_can_be_built_from_a_step_count_beyond_32_bits():
+def test_an_artifact_seed_can_be_built_from_a_step_count_beyond_32_bits():
     import jax
 
     key = jax.random.key(0)

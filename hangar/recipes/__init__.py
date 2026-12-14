@@ -105,7 +105,7 @@ def make(cfg):
 def load_agent(run: str):
     import jax
 
-    from boonta.artisans.trueskill import Agent
+    from boonta.artifacts.trueskill import Agent
     from boonta.utils import load_checkpoint
 
     folder = next(folder for folder in (Path(run), *Path(run).parents) if (folder / ".hydra").is_dir())

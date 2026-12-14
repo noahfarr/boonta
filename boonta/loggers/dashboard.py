@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text as RichText
 from rich.theme import Theme
 
-from boonta.artisans import Metrics, Text
+from boonta.artifacts import Metrics, Text
 from boonta.utils import PyTree
 
 MIN_WIDTH, MAX_WIDTH = 80, 120
