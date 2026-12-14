@@ -4,7 +4,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import (RecordEpisodeStatistics, StickyAction)
+from boonta.environments.wrappers import RecordEpisodeStatistics, StickyAction
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 
@@ -18,7 +18,8 @@ def make(
     curriculum,
     cell,
     stack,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
     sticky_action_probability: float = 0.0,
@@ -37,7 +38,13 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     lambda obs: obs.astype(jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype, param_dtype=param_dtype),
+                    nn.Conv(
+                        16,
+                        (3, 3),
+                        padding="VALID",
+                        dtype=dtype,
+                        param_dtype=param_dtype,
+                    ),
                     nn.relu,
                     Flatten(start_dim=-3),
                     nn.Dense(hidden_dim, dtype=dtype, param_dtype=param_dtype),
@@ -47,7 +54,9 @@ def make(
         ),
         torso=torso,
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)),
+            actor=Categorical(
+                nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)
+            ),
             critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
         ),
     )

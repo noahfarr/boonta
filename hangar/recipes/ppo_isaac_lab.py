@@ -4,8 +4,11 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import (ClipAction, NormalizeObservation,
-                                          RecordEpisodeStatistics)
+from boonta.environments.wrappers import (
+    ClipAction,
+    NormalizeObservation,
+    RecordEpisodeStatistics,
+)
 from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
 
@@ -17,7 +20,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.001,
     max_grad_norm: float = 1.0,
 ):
@@ -37,7 +41,9 @@ def make(
                         nn.elu,
                         nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                         nn.elu,
-                        nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype),
+                        nn.Dense(
+                            2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype
+                        ),
                     ]
                 )
             ),

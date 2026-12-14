@@ -32,7 +32,9 @@ class GLU(Block):
         gate = dense(hidden_dim, name="gate")(x)
         up = dense(hidden_dim, name="up")(x)
         x = dense(
-            self.features, kernel_init=self.out_kernel_init or self.kernel_init, name="down"
+            self.features,
+            kernel_init=self.out_kernel_init or self.kernel_init,
+            name="down",
         )(self.activation(gate) * up)
         return None, x
 

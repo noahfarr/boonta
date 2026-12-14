@@ -10,8 +10,8 @@ from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
 
 from boonta.utils.checkpoint import load_checkpoint, resolve_checkpoint
-from hangar.scripts.wandb import load_artifact
 from hangar import recipes
+from hangar.scripts.wandb import load_artifact
 
 
 def compose(overrides):
@@ -40,7 +40,9 @@ def resolve(run, num_envs):
 
     wandb_run = wandb.Api().run(run)
     cfg = compose([*wandb_run.metadata["args"], f"environment.num_envs={num_envs}"])
-    return cfg, lambda: load_artifact(wandb_run.project, wandb_run.id, entity=wandb_run.entity)
+    return cfg, lambda: load_artifact(
+        wandb_run.project, wandb_run.id, entity=wandb_run.entity
+    )
 
 
 def main(run, seed, num_steps, num_envs):

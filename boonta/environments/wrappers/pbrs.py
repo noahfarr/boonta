@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from typing import Any
 
-import jax.numpy as jnp
 from flax import struct
 
 from boonta import Timestep

@@ -61,9 +61,7 @@ def main(cfg):
         for key, artifact in zip(
             jax.random.split(artifact_key, max(len(artifacts), 1)), artifacts
         ):
-            logger.log_artifact(
-                artifact(key, podracer, state, logs), step
-            )
+            logger.log_artifact(artifact(key, podracer, state, logs), step)
         data |= monitor.metrics(
             num_steps=num_rollouts * int(cfg.environment.num_envs) * num_steps
         )

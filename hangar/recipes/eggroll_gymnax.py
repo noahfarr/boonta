@@ -6,7 +6,6 @@ import optax
 from hydra.utils import get_method, instantiate
 
 from boonta import environments
-from boonta.algorithms.eggroll import EGGROLL
 from boonta.environments.wrappers import (
     Group,
     RecordEpisodeStatistics,
@@ -62,7 +61,9 @@ def make(
                 param_dtype=param_dtype,
             )
         )
-        env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
+        env = TransformAction(
+            env, lambda action: low + (action + 1.0) * 0.5 * (high - low)
+        )
 
     agent = instantiate(algorithm)(
         network=network,

@@ -1,17 +1,52 @@
-from .actor_critic import ActorCritic
-from .architectures import (GPT2, PI0, Expert, Gemma, GemmaLayer, GPT2Layer, PI0Layer, Qwen3,
-                            ViT, ViTLayer)
-from .blocks import (FFN, GLU, RNN, SSM, RTUCarry, RTUCell, AdaptiveRMSNorm, Block, Chunk, Chunked,
-                     Highway, Identity, LearnedPositionalEmbedding, LoRA,
-                     MinGRUCell, PatchEmbedding, Projection, QueryKeyNorm,
-                     Residual, RNNCellBase, SelfAttention, SelfAttentionCarry,
-                     TensorParallelSelfAttentionCarry,
-                     SinusoidalPositionalEmbedding, SSMCellBase, Stack,
-                     Stateless, Tower, causal_attention_mask,
-                     joint_attention_mask,
-                     reset_carry, rotary_positional_embedding,
-                     sinusoidal_time_embedding)
 from . import distributions
+from .actor_critic import ActorCritic
+from .architectures import (
+    GPT2,
+    PI0,
+    Expert,
+    Gemma,
+    GemmaLayer,
+    GPT2Layer,
+    PI0Layer,
+    Qwen3,
+    ViT,
+    ViTLayer,
+)
+from .blocks import (
+    FFN,
+    GLU,
+    RNN,
+    SSM,
+    AdaptiveRMSNorm,
+    Block,
+    Chunk,
+    Chunked,
+    Highway,
+    Identity,
+    LearnedPositionalEmbedding,
+    LoRA,
+    MinGRUCell,
+    PatchEmbedding,
+    Projection,
+    QueryKeyNorm,
+    Residual,
+    RNNCellBase,
+    RTUCarry,
+    RTUCell,
+    SelfAttention,
+    SelfAttentionCarry,
+    SinusoidalPositionalEmbedding,
+    SSMCellBase,
+    Stack,
+    Stateless,
+    TensorParallelSelfAttentionCarry,
+    Tower,
+    causal_attention_mask,
+    joint_attention_mask,
+    reset_carry,
+    rotary_positional_embedding,
+    sinusoidal_time_embedding,
+)
 from .feature_extractor import FeatureExtractor
 from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
 from .kernels import get_attention_implementation, get_scan_implementation

@@ -9,10 +9,9 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import group_relative_advantage_estimator
 from boonta.utils import permute, remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
-
-from boonta.target_estimators import group_relative_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
@@ -114,21 +113,18 @@ class RecurrentGRPO:
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
                 * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
-            actor_loss = (
-                -(
-                    jnp.minimum(
-                        ratio * advantages,
-                        jnp.clip(
-                            ratio,
-                            1.0 - self.clip_coefficient,
-                            1.0 + self.clip_coefficient,
-                        )
-                        * advantages,
+            actor_loss = -(
+                jnp.minimum(
+                    ratio * advantages,
+                    jnp.clip(
+                        ratio,
+                        1.0 - self.clip_coefficient,
+                        1.0 + self.clip_coefficient,
                     )
-                    * episode_mask
-                ).sum()
-                / jnp.maximum(episode_mask.sum(), 1.0)
-            )
+                    * advantages,
+                )
+                * episode_mask
+            ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
 
             log_ratio = aux["reference_log_prob"] - log_probs
             reference_kl = (
@@ -183,9 +179,7 @@ class RecurrentGRPO:
             carry=trajectory.initial_carry,
             temperature=1.0,
         )
-        reference_log_prob = reference.log_prob(
-            jnp.swapaxes(trajectory.actions, 0, 1)
-        )
+        reference_log_prob = reference.log_prob(jnp.swapaxes(trajectory.actions, 0, 1))
 
         batch = jax.tree.map(
             lambda leaf: leaf.reshape(

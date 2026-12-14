@@ -7,8 +7,16 @@ from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics, Stagger
-from boonta.networks import (SSM, ActorCritic, Categorical, FeatureExtractor,
-                             Highway, MinGRUCell, Network, Tower)
+from boonta.networks import (
+    SSM,
+    ActorCritic,
+    Categorical,
+    FeatureExtractor,
+    Highway,
+    MinGRUCell,
+    Network,
+    Tower,
+)
 from boonta.utils import log_schedule
 
 from . import recipe
@@ -24,22 +32,35 @@ class Board(nn.Module):
     @nn.compact
     def __call__(self, obs):
         grid, clock = obs[..., :2], obs[..., 2:3]
-        planes = jax.nn.one_hot(grid.astype(jnp.int32), 7, dtype=self.dtype or jnp.float32)
+        planes = jax.nn.one_hot(
+            grid.astype(jnp.int32), 7, dtype=self.dtype or jnp.float32
+        )
         planes = planes.reshape(*grid.shape[:-3], *grid.shape[-3:-1], -1)
         planes = jnp.concatenate([planes, clock.astype(planes.dtype) / 120.0], axis=-1)
         hidden = nn.relu(
             nn.Conv(
-                32, (3, 3), use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+                32,
+                (3, 3),
+                use_bias=False,
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
             )(planes)
         )
         hidden = nn.relu(
             nn.Conv(
-                64, (3, 3), use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+                64,
+                (3, 3),
+                use_bias=False,
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
             )(hidden)
         )
         hidden = hidden.reshape(*hidden.shape[:-3], -1)
         return nn.Dense(
-            self.features, use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+            self.features,
+            use_bias=False,
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
         )(hidden)
 
 
@@ -69,9 +90,7 @@ def make(
         torso=Tower(
             Highway(
                 SSM(
-                    MinGRUCell(
-                        features=FEATURES, dtype=dtype, param_dtype=param_dtype
-                    )
+                    MinGRUCell(features=FEATURES, dtype=dtype, param_dtype=param_dtype)
                 ),
                 dtype=dtype,
                 param_dtype=param_dtype,
@@ -93,7 +112,12 @@ def make(
         ),
     )
 
-    gradient_steps = num_steps // (environment.num_envs * podracer.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    gradient_steps = (
+        num_steps
+        // (environment.num_envs * podracer.rollout_length)
+        * algorithm.update_epochs
+        * algorithm.num_minibatches
+    )
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 
     agent = instantiate(algorithm)(

@@ -41,7 +41,9 @@ class FineWeb:
     def sample(self, state, key, batch_shape):
         batch_size, length = batch_shape
         if length != self.length:
-            raise ValueError(f"FineWeb expects (batch, {self.length}), got {batch_shape}")
+            raise ValueError(
+                f"FineWeb expects (batch, {self.length}), got {batch_shape}"
+            )
         indices = (state.cursor + jnp.arange(batch_size)) % self.pool_size
         tokens = jnp.swapaxes(jnp.asarray(state.windows)[indices], 0, 1)
         terminated = jnp.zeros_like(tokens, bool).at[0].set(True)
@@ -51,7 +53,9 @@ class FineWeb:
             actions=tokens[1:],
             aux={},
         )
-        return state.replace(cursor=(state.cursor + batch_size) % self.pool_size), trajectory
+        return state.replace(
+            cursor=(state.cursor + batch_size) % self.pool_size
+        ), trajectory
 
     def close(self):
         pass

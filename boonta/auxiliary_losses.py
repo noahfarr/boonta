@@ -23,9 +23,7 @@ class DR3:
         )
         done = dones[:, 1:].astype(jnp.float32)
         similarity = jnp.sum(features[:, :-1] * features[:, 1:], axis=-1)
-        dr3 = jnp.sum(similarity * (1.0 - done)) / jnp.maximum(
-            jnp.sum(1.0 - done), 1.0
-        )
+        dr3 = jnp.sum(similarity * (1.0 - done)) / jnp.maximum(jnp.sum(1.0 - done), 1.0)
         lox.log({"auxiliary_loss/dr3": dr3})
         return self.coefficient * dr3
 

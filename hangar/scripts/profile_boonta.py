@@ -75,7 +75,9 @@ if __name__ == "__main__":
     parser.add_argument("--directory", default=None)
     args = parser.parse_args()
     directory = args.directory or tempfile.mkdtemp(prefix="boonta-profile-")
-    totals = profile(args.overrides, args.num_updates, args.seed, directory, args.warmups)
+    totals = profile(
+        args.overrides, args.num_updates, args.seed, directory, args.warmups
+    )
     print(f"trace: {directory}")
     total = sum(totals.values())
     for name, duration in totals.most_common(args.top):

@@ -67,9 +67,9 @@ def build(repo_id, context_length, dtype, param_dtype):
 def main(repo_id, prompt, max_new_tokens, context_length, seed):
     tokenizer = load_tokenizer(repo_id)
     prompt_ids = tokenizer.encode(prompt).ids
-    assert (
-        len(prompt_ids) <= context_length
-    ), f"prompt length {len(prompt_ids)} exceeds context length {context_length}"
+    assert len(prompt_ids) <= context_length, (
+        f"prompt length {len(prompt_ids)} exceeds context length {context_length}"
+    )
 
     network, variables = build(
         repo_id,

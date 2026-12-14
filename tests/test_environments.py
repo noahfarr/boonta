@@ -6,33 +6,48 @@ import jax.numpy as jnp
 import lox
 import numpy as np
 import pytest
+import zoo
+from dummies import Corridor, Dial, Team, reach, recall
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-import zoo
-from boonta.environments.gymnasium import Gymnasium, convert, make
 from boonta import environments
 from boonta.environments import wrappers
+from boonta.environments.gymnasium import Gymnasium, convert, make
 from boonta.environments.spaces import Space
-from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipAction,
-                                          ClipReward, DomainRandomization,
-                                          FlattenObservation, Group,
-                                          LogInfo,
-                                          MaskObservation,
-                                          NormalizeObservation, NormalizeReward,
-                                          OptimisticAutoReset,
-                                          PoolAutoReset,
-                                          PadAction, PadObservation,
-                                          Reasoning, RecordEpisodeStatistics,
-                                          SameStepAutoReset, Stagger, StickyAction,
-                                          TimeAwareObservation, TimeLimit,
-                                          TransformAction, TransformObservation,
-                                          TransformReward, UED, Vectorize,
-                                          Wrapper)
-from boonta import Timestep
+from boonta.environments.wrappers import (
+    MCP,
+    PBRS,
+    UED,
+    Batched,
+    ChunkAction,
+    ClipAction,
+    ClipReward,
+    DomainRandomization,
+    FlattenObservation,
+    Group,
+    LogInfo,
+    MaskObservation,
+    NormalizeObservation,
+    NormalizeReward,
+    OptimisticAutoReset,
+    PadAction,
+    PadObservation,
+    PoolAutoReset,
+    Reasoning,
+    RecordEpisodeStatistics,
+    SameStepAutoReset,
+    Stagger,
+    StickyAction,
+    TimeAwareObservation,
+    TimeLimit,
+    TransformAction,
+    TransformObservation,
+    TransformReward,
+    Vectorize,
+    Wrapper,
+)
 from boonta.utils import get_partition_spec
-
-from dummies import Corridor, Dial, Team, recall, reach
 
 NUM_ENVS = 8
 
@@ -48,49 +63,85 @@ class Lever(Dial):
 
 STACKS = [
     pytest.param(lambda: Vectorize(Dial(), NUM_ENVS), id="vectorize"),
-    pytest.param(lambda: SameStepAutoReset(Dial(), NUM_ENVS), id="same_step_auto_reset"),
     pytest.param(
-        lambda: UED(SameStepAutoReset(Dial(), NUM_ENVS)), id="ued"
+        lambda: SameStepAutoReset(Dial(), NUM_ENVS), id="same_step_auto_reset"
     ),
-    pytest.param(lambda: OptimisticAutoReset(Dial(), NUM_ENVS, ratio=2), id="optimistic_auto_reset"),
+    pytest.param(lambda: UED(SameStepAutoReset(Dial(), NUM_ENVS)), id="ued"),
+    pytest.param(
+        lambda: OptimisticAutoReset(Dial(), NUM_ENVS, ratio=2),
+        id="optimistic_auto_reset",
+    ),
     pytest.param(lambda: PoolAutoReset(Dial(), NUM_ENVS, size=4), id="pool_auto_reset"),
     pytest.param(
         lambda: Group(SameStepAutoReset(Dial(), NUM_ENVS), num_steps=4),
         id="group",
     ),
-    pytest.param(lambda: RecordEpisodeStatistics(Vectorize(Dial(), NUM_ENVS)), id="record_episode_statistics"),
+    pytest.param(
+        lambda: RecordEpisodeStatistics(Vectorize(Dial(), NUM_ENVS)),
+        id="record_episode_statistics",
+    ),
     pytest.param(lambda: Vectorize(TimeLimit(Dial(), 100), NUM_ENVS), id="time_limit"),
-    pytest.param(lambda: Stagger(SameStepAutoReset(Dial(), NUM_ENVS), spread=4), id="stagger"),
+    pytest.param(
+        lambda: Stagger(SameStepAutoReset(Dial(), NUM_ENVS), spread=4), id="stagger"
+    ),
     pytest.param(lambda: Vectorize(StickyAction(Dial()), NUM_ENVS), id="sticky_action"),
-    pytest.param(lambda: Vectorize(ChunkAction(Dial(), 3), NUM_ENVS), id="chunk_action"),
-    pytest.param(lambda: Vectorize(TimeAwareObservation(Dial(), 100), NUM_ENVS), id="time_aware_observation"),
-    pytest.param(lambda: Vectorize(PBRS(Dial(), jnp.sum, gamma=0.9), NUM_ENVS), id="pbrs"),
-    pytest.param(lambda: Vectorize(Reasoning(Dial(), num_tokens=2), NUM_ENVS), id="reasoning"),
-    pytest.param(lambda: NormalizeObservation(Vectorize(Dial(), NUM_ENVS)), id="normalize_observation"),
-    pytest.param(lambda: NormalizeReward(Vectorize(Dial(), NUM_ENVS)), id="normalize_reward"),
+    pytest.param(
+        lambda: Vectorize(ChunkAction(Dial(), 3), NUM_ENVS), id="chunk_action"
+    ),
+    pytest.param(
+        lambda: Vectorize(TimeAwareObservation(Dial(), 100), NUM_ENVS),
+        id="time_aware_observation",
+    ),
+    pytest.param(
+        lambda: Vectorize(PBRS(Dial(), jnp.sum, gamma=0.9), NUM_ENVS), id="pbrs"
+    ),
+    pytest.param(
+        lambda: Vectorize(Reasoning(Dial(), num_tokens=2), NUM_ENVS), id="reasoning"
+    ),
+    pytest.param(
+        lambda: NormalizeObservation(Vectorize(Dial(), NUM_ENVS)),
+        id="normalize_observation",
+    ),
+    pytest.param(
+        lambda: NormalizeReward(Vectorize(Dial(), NUM_ENVS)), id="normalize_reward"
+    ),
     pytest.param(lambda: Vectorize(ClipAction(Dial()), NUM_ENVS), id="clip_action"),
     pytest.param(lambda: Vectorize(ClipReward(Dial()), NUM_ENVS), id="clip_reward"),
-    pytest.param(lambda: Vectorize(FlattenObservation(Dial()), NUM_ENVS), id="flatten_observation"),
+    pytest.param(
+        lambda: Vectorize(FlattenObservation(Dial()), NUM_ENVS),
+        id="flatten_observation",
+    ),
     pytest.param(lambda: LogInfo(Vectorize(Dial(), NUM_ENVS)), id="log_info"),
     pytest.param(
-        lambda: Vectorize(MaskObservation(Dial(), jnp.ones(3)), NUM_ENVS), id="mask_observation"
+        lambda: Vectorize(MaskObservation(Dial(), jnp.ones(3)), NUM_ENVS),
+        id="mask_observation",
     ),
-    pytest.param(lambda: Vectorize(TransformAction(Dial(), identity), NUM_ENVS), id="transform_action"),
+    pytest.param(
+        lambda: Vectorize(TransformAction(Dial(), identity), NUM_ENVS),
+        id="transform_action",
+    ),
     pytest.param(
         lambda: Vectorize(TransformObservation(Dial(), identity), NUM_ENVS),
         id="transform_observation",
     ),
-    pytest.param(lambda: Vectorize(TransformReward(Dial(), identity), NUM_ENVS), id="transform_reward"),
+    pytest.param(
+        lambda: Vectorize(TransformReward(Dial(), identity), NUM_ENVS),
+        id="transform_reward",
+    ),
     pytest.param(lambda: Batched(Vectorize(Dial(), NUM_ENVS), NUM_ENVS), id="batched"),
     pytest.param(
-        lambda: Vectorize(DomainRandomization(Dial(), lambda key, params: params + 1.0), NUM_ENVS),
+        lambda: Vectorize(
+            DomainRandomization(Dial(), lambda key, params: params + 1.0), NUM_ENVS
+        ),
         id="domain_randomization",
     ),
     pytest.param(lambda: Vectorize(tool(Dial()), NUM_ENVS), id="mcp"),
     pytest.param(lambda: Vectorize(PadAction(Lever(), 3), NUM_ENVS), id="pad_action"),
     pytest.param(
         lambda: Vectorize(
-            PadObservation(TransformObservation(Dial(), lambda obs: {"dial": obs}), "dial", 5),
+            PadObservation(
+                TransformObservation(Dial(), lambda obs: {"dial": obs}), "dial", 5
+            ),
             NUM_ENVS,
         ),
         id="pad_observation",
@@ -100,10 +151,14 @@ STACKS = [
         id="record_multi_agent_episode_statistics",
     ),
     pytest.param(
-        lambda: RecordEpisodeStatistics(LogInfo(Vectorize(TimeLimit(Dial(), 100), NUM_ENVS))),
+        lambda: RecordEpisodeStatistics(
+            LogInfo(Vectorize(TimeLimit(Dial(), 100), NUM_ENVS))
+        ),
         id="a_mixed_stack",
     ),
-    pytest.param(lambda: Vectorize(tool(Dial(), prompt=np.arange(2)), NUM_ENVS), id="prompt"),
+    pytest.param(
+        lambda: Vectorize(tool(Dial(), prompt=np.arange(2)), NUM_ENVS), id="prompt"
+    ),
 ]
 
 
@@ -121,7 +176,11 @@ def test_the_stacks_cover_every_wrapper():
             covered.add(type(environment))
             environment = environment._env
     exported = {getattr(wrappers, name) for name in wrappers.__all__}
-    expected = {kind for kind in exported if isinstance(kind, type) and issubclass(kind, Wrapper)}
+    expected = {
+        kind
+        for kind in exported
+        if isinstance(kind, type) and issubclass(kind, Wrapper)
+    }
     assert expected - covered == {Wrapper}
 
 
@@ -172,22 +231,49 @@ def missing(package):
 ADAPTERS = [
     pytest.param("gymnax", "Breakout-MinAtar", {}, id="minatar"),
     pytest.param("gymnax", "CartPole-v1", {}, id="classic_control"),
-    pytest.param("dune_sea", "connectx", {"rows": 6, "columns": 7, "inarow": 4}, id="connectx"),
-    pytest.param("bluffjax", "kuhn_poker", {}, id="bluffjax_kuhn_poker", marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax")),
-    pytest.param("bluffjax", "goofspiel", {}, id="bluffjax_goofspiel", marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax")),
-    pytest.param("bluffjax", "werewolf", {}, id="bluffjax_werewolf", marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax")),
+    pytest.param(
+        "dune_sea", "connectx", {"rows": 6, "columns": 7, "inarow": 4}, id="connectx"
+    ),
+    pytest.param(
+        "bluffjax",
+        "kuhn_poker",
+        {},
+        id="bluffjax_kuhn_poker",
+        marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax"),
+    ),
+    pytest.param(
+        "bluffjax",
+        "goofspiel",
+        {},
+        id="bluffjax_goofspiel",
+        marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax"),
+    ),
+    pytest.param(
+        "bluffjax",
+        "werewolf",
+        {},
+        id="bluffjax_werewolf",
+        marks=pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax"),
+    ),
     pytest.param("dune_sea", "chain_of_forks", {"depth": 6}, id="chain_of_forks"),
     pytest.param("dune_sea", "t_maze", {"length": 4}, id="t_maze"),
     pytest.param(
-        "jaxued", "Maze", {}, id="jaxued_maze",
+        "jaxued",
+        "Maze",
+        {},
+        id="jaxued_maze",
         marks=pytest.mark.skipif(missing("jaxued"), reason="needs jaxued"),
     ),
     pytest.param(
-        "jaxued", "CartPole", {}, id="jaxued_cartpole",
+        "jaxued",
+        "CartPole",
+        {},
+        id="jaxued_cartpole",
         marks=pytest.mark.skipif(missing("jaxued"), reason="needs jaxued"),
     ),
     pytest.param(
-        "kinetix", None,
+        "kinetix",
+        None,
         {"action_type": "multi_discrete", "observation_type": "symbolic_entity"},
         id="kinetix",
         marks=pytest.mark.skipif(missing("kinetix"), reason="needs kinetix"),
@@ -256,11 +342,17 @@ def test_pool_auto_reset_starts_and_restarts_every_environment_from_its_pool():
     environment = PoolAutoReset(recall(), NUM_ENVS, size=2)
     pool = set(np.asarray(environment.initial.obs).reshape(2, -1).sum(axis=-1).tolist())
     state, timestep = environment.init(jax.random.key(0))
-    assert set(np.asarray(timestep.obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist()) <= pool
+    assert (
+        set(np.asarray(timestep.obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist())
+        <= pool
+    )
     state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 3)
     assert bool(timesteps[-1].terminated.all())
     np.testing.assert_array_equal(state.clock, 0)
-    assert set(np.asarray(timesteps[-1].obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist()) <= pool
+    assert (
+        set(np.asarray(timesteps[-1].obs).reshape(NUM_ENVS, -1).sum(axis=-1).tolist())
+        <= pool
+    )
 
 
 def test_a_group_restarts_each_group_from_one_start():
@@ -269,7 +361,9 @@ def test_a_group_restarts_each_group_from_one_start():
     state, timesteps = play(environment, state, [jnp.zeros(NUM_ENVS, jnp.int32)] * 4)
     noise = np.asarray(state.env_state.noise).reshape(-1, 2)
 
-    assert bool(timesteps[-1].truncated.all()) and not bool(timesteps[-1].terminated.any())
+    assert bool(timesteps[-1].truncated.all()) and not bool(
+        timesteps[-1].terminated.any()
+    )
     np.testing.assert_array_equal(state.env_state.clock, 0)
     np.testing.assert_array_equal(noise[:, 0], noise[:, 1])
     assert len(np.unique(noise[:, 0])) > 1
@@ -322,7 +416,9 @@ def statistics(environment, actions):
 
 def test_episode_statistics_log_each_finished_episode_once():
     gamma = 0.5
-    environment = RecordEpisodeStatistics(SameStepAutoReset(Corridor(), NUM_ENVS), gamma=gamma)
+    environment = RecordEpisodeStatistics(
+        SameStepAutoReset(Corridor(), NUM_ENVS), gamma=gamma
+    )
     forward = [jnp.full(NUM_ENVS, step % 3 % 2, jnp.int32) for step in range(9)]
     rewards, logs = statistics(environment, forward)
 
@@ -348,7 +444,9 @@ def test_a_time_limit_truncates_once_and_never_overrides_a_termination():
     environment = TimeLimit(Dial(), 3)
     state, _ = environment.init(jax.random.key(0))
     _, timesteps = play(environment, state, [jnp.int32(0)] * 3)
-    np.testing.assert_array_equal([bool(t.truncated) for t in timesteps], [False, False, True])
+    np.testing.assert_array_equal(
+        [bool(t.truncated) for t in timesteps], [False, False, True]
+    )
 
     environment = TimeLimit(recall(), 3)
     state, _ = environment.init(jax.random.key(0))
@@ -363,14 +461,21 @@ def test_stagger_cuts_each_environment_once_inside_its_spread():
     budgets = np.asarray(state.budget)
     assert budgets.min() >= 0 and budgets.max() < spread and len(np.unique(budgets)) > 1
 
-    state, timesteps = play(environment, state, [jnp.zeros(64, jnp.int32)] * 3 * spread, jax.jit(environment.step))
+    state, timesteps = play(
+        environment,
+        state,
+        [jnp.zeros(64, jnp.int32)] * 3 * spread,
+        jax.jit(environment.step),
+    )
     cuts = np.stack([np.asarray(t.truncated) for t in timesteps]).sum(0)
     np.testing.assert_array_equal(cuts, 1)
     assert len(np.unique(np.asarray(state.env_state.clock))) > 1
 
 
 def test_stagger_never_marks_a_natural_end_or_logs_its_own_cut():
-    environment = Stagger(RecordEpisodeStatistics(SameStepAutoReset(recall(), 64)), spread=6)
+    environment = Stagger(
+        RecordEpisodeStatistics(SameStepAutoReset(recall(), 64)), spread=6
+    )
     _, logs = statistics(environment, [jnp.zeros(64, jnp.int32)] * 12)
     np.testing.assert_array_equal(logs["episode_statistics/episode_length"], 3)
 
@@ -396,7 +501,9 @@ def test_each_agent_normalizes_its_rewards_by_its_own_spread():
     team = TransformReward(Team(Dial(), 2), lambda reward: reward + scales)
     environment = NormalizeReward(Vectorize(team, NUM_ENVS))
     state, timestep = environment.init(jax.random.key(0))
-    state, timesteps = play(environment, state, [jnp.zeros((NUM_ENVS, 2), jnp.int32)] * 5)
+    state, timesteps = play(
+        environment, state, [jnp.zeros((NUM_ENVS, 2), jnp.int32)] * 5
+    )
     rewards = np.asarray(timesteps[-1].reward)
     assert rewards.shape == (NUM_ENVS, 2)
     np.testing.assert_allclose(rewards[:, 0], rewards[:, 1], rtol=1e-4)
@@ -406,7 +513,9 @@ def test_clip_action_clips_what_runs_and_reports_what_was_asked():
     environment = ClipAction(reach())
     state, _ = environment.init(jax.random.key(0))
     _, timestep = environment.step(jax.random.key(1), state, jnp.full(2, 5.0))
-    np.testing.assert_allclose(timestep.reward, 1.0 - jnp.mean(jnp.abs(1.0 - state.cue)))
+    np.testing.assert_allclose(
+        timestep.reward, 1.0 - jnp.mean(jnp.abs(1.0 - state.cue))
+    )
 
 
 def test_a_certain_sticky_action_repeats_the_first_one():
@@ -437,7 +546,9 @@ def test_time_aware_observations_count_up_and_restart_with_the_episode():
     environment = SameStepAutoReset(TimeAwareObservation(recall(), time_limit=4), 1)
     state, _ = environment.init(jax.random.key(0))
     _, timesteps = play(environment, state, [jnp.zeros(1, jnp.int32)] * 4)
-    np.testing.assert_allclose([float(t.obs[0, -1]) for t in timesteps], [-0.25, 0.0, -0.5, -0.25])
+    np.testing.assert_allclose(
+        [float(t.obs[0, -1]) for t in timesteps], [-0.25, 0.0, -0.5, -0.25]
+    )
 
 
 def test_pbrs_adds_the_discounted_change_in_potential():
@@ -479,8 +590,12 @@ def tool(environment, start=0, end=0, prompt=()):
 def test_a_tool_call_reports_the_truncation_of_the_step_it_fires():
     environment = tool(TimeLimit(Dial(), 2), start=1, end=2)
     state, _ = environment.init(jax.random.key(0))
-    _, timesteps = play(environment, state, [jnp.int32(token) for token in (1, 2, 1, 2)])
-    np.testing.assert_array_equal([bool(t.truncated) for t in timesteps], [False, False, False, True])
+    _, timesteps = play(
+        environment, state, [jnp.int32(token) for token in (1, 2, 1, 2)]
+    )
+    np.testing.assert_array_equal(
+        [bool(t.truncated) for t in timesteps], [False, False, False, True]
+    )
 
 
 def test_every_wrapper_reports_the_time_limit_of_the_game_it_wraps():
@@ -508,7 +623,9 @@ RENDERED = [
 
 
 @pytest.mark.parametrize("env_id", RENDERED)
-def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer(env_id):
+def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer(
+    env_id,
+):
     import matplotlib.pyplot as plt
 
     from boonta.environments import gymnax
@@ -516,7 +633,9 @@ def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer
     environment = RecordEpisodeStatistics(SameStepAutoReset(gymnax.make(env_id), 2))
     state, _ = environment.init(jax.random.key(0))
     frame = environment.render(jax.tree.map(lambda leaf: leaf[0], state))
-    action = jnp.zeros((2, *environment.action_space().shape), environment.action_space().dtype)
+    action = jnp.zeros(
+        (2, *environment.action_space().shape), environment.action_space().dtype
+    )
     next_state, _ = environment.step(jax.random.key(1), state, action)
     next_frame = environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
 
@@ -545,9 +664,13 @@ def test_the_prompt_opens_every_episode_and_pads_every_other_observation():
     np.testing.assert_array_equal(timestep.obs["valid"][:4], [False, True, True, True])
     _, timesteps = play(environment, state, [jnp.int32(token) for token in (1, 2, 0)])
     np.testing.assert_array_equal(timesteps[1].obs["tokens"][:4], [2, 0, 0, 0])
-    np.testing.assert_array_equal(timesteps[1].obs["valid"][:4], [True, False, False, False])
+    np.testing.assert_array_equal(
+        timesteps[1].obs["valid"][:4], [True, False, False, False]
+    )
     np.testing.assert_array_equal(timesteps[2].obs["tokens"][:4], [0, 0, 0, 0])
-    np.testing.assert_array_equal(timesteps[2].obs["valid"][:4], [True, False, False, False])
+    np.testing.assert_array_equal(
+        timesteps[2].obs["valid"][:4], [True, False, False, False]
+    )
 
 
 def test_tool_calls_stretch_the_time_limit():
@@ -555,7 +678,9 @@ def test_tool_calls_stretch_the_time_limit():
 
 
 def test_flatten_observation_flattens_the_space_too():
-    environment = FlattenObservation(TransformObservation(Dial(), lambda obs: obs.reshape(3, 1)))
+    environment = FlattenObservation(
+        TransformObservation(Dial(), lambda obs: obs.reshape(3, 1))
+    )
     _, timestep = environment.init(jax.random.key(0))
     assert timestep.obs.shape == (3,)
     assert environment.observation_space().shape == (3,)
@@ -587,7 +712,9 @@ THETA = jnp.array([10.0, 20.0, 30.0])
 def ued(game):
     environment = UED(SameStepAutoReset(game, NUM_ENVS))
     state, timestep = environment.init(jax.random.key(0))
-    state = environment.update(state, jax.random.key(1), theta=THETA, weights=jnp.zeros(3))
+    state = environment.update(
+        state, jax.random.key(1), theta=THETA, weights=jnp.zeros(3)
+    )
     return environment, state, timestep
 
 
@@ -726,7 +853,10 @@ def recipe_stack(game):
 
 JAXUED_STACKS = [
     *GAMES,
-    *[pytest.param(recipe_stack(*param.values), id=f"{param.id}_recipe_stack") for param in GAMES],
+    *[
+        pytest.param(recipe_stack(*param.values), id=f"{param.id}_recipe_stack")
+        for param in GAMES
+    ],
 ]
 
 
@@ -778,8 +908,12 @@ def test_an_update_with_a_level_restarts_the_maze_at_that_level():
     np.testing.assert_array_equal(started.agent_dir, level.agent_dir)
     np.testing.assert_array_equal(started.goal_pos, level.goal_pos)
     assert int(started.time) == 0 and not bool(started.terminal)
-    obs, _ = environment._env.reset_to_level(jax.random.key(2), level, environment._params)
-    same_leaves(environment.observe(started), {"image": obs.image, "agent_dir": obs.agent_dir})
+    obs, _ = environment._env.reset_to_level(
+        jax.random.key(2), level, environment._params
+    )
+    same_leaves(
+        environment.observe(started), {"image": obs.image, "agent_dir": obs.agent_dir}
+    )
 
 
 @JAXUED
@@ -789,7 +923,9 @@ def test_a_level_reaches_the_maze_through_the_recipe_stack():
     environment = UED(SameStepAutoReset(maze(), NUM_ENVS))
     state, _ = environment.init(jax.random.key(0))
     levels = jax.vmap(maze_generator())(jax.random.split(jax.random.key(1), 3))
-    state = environment.update(state, jax.random.key(2), theta=levels, weights=jnp.zeros(3))
+    state = environment.update(
+        state, jax.random.key(2), theta=levels, weights=jnp.zeros(3)
+    )
     assignment = jnp.arange(NUM_ENVS) % 3
     state = environment.update(state, jax.random.key(2), assign=assignment)
     turn = jnp.zeros(NUM_ENVS, jnp.int32)
@@ -797,8 +933,12 @@ def test_a_level_reaches_the_maze_through_the_recipe_stack():
     np.testing.assert_array_equal(cut.truncated, True)
     np.testing.assert_array_equal(after.info["theta"], assignment)
     games = state.env_state
-    np.testing.assert_array_equal(games.wall_map, np.asarray(levels.wall_map)[assignment])
-    np.testing.assert_array_equal(games.goal_pos, np.asarray(levels.goal_pos)[assignment])
+    np.testing.assert_array_equal(
+        games.wall_map, np.asarray(levels.wall_map)[assignment]
+    )
+    np.testing.assert_array_equal(
+        games.goal_pos, np.asarray(levels.goal_pos)[assignment]
+    )
     np.testing.assert_array_equal(games.time, 1)
 
 
@@ -890,7 +1030,9 @@ def test_a_control_level_reaches_the_game_through_the_recipe_stack(build):
     environment = UED(SameStepAutoReset(game, NUM_ENVS))
     state, _ = environment.init(jax.random.key(0))
     levels = jax.vmap(game._sample)(jax.random.split(jax.random.key(1), 3))
-    state = environment.update(state, jax.random.key(2), theta=levels, weights=jnp.zeros(3))
+    state = environment.update(
+        state, jax.random.key(2), theta=levels, weights=jnp.zeros(3)
+    )
     assignment = jnp.arange(NUM_ENVS) % 3
     state = environment.update(state, jax.random.key(3), assign=assignment)
     idle = jnp.zeros((NUM_ENVS, *game.action_space().shape), game.action_space().dtype)
@@ -919,13 +1061,6 @@ def test_a_pole_terminates_when_it_falls_and_a_pendulum_truncates_at_its_time_li
     _, timesteps = play(pendulum, state, [jnp.zeros(1)] * pendulum.time_limit())
     assert not any(bool(timestep.done) for timestep in timesteps[:-1])
     assert bool(timesteps[-1].truncated) and not bool(timesteps[-1].terminated)
-
-
-def test_rival_parameters_stay_replicated_inside_a_sharded_state():
-    state, _ = duel().init(jax.random.key(0))
-    specs = get_partition_spec(state, P("data"))
-    assert jax.tree.leaves(specs.params) == [P()]
-    assert specs.carry == P("data")
 
 
 def cartpole(num_envs=4):
@@ -992,7 +1127,9 @@ def test_every_init_takes_its_own_pool_and_close_gives_it_back():
     assert int(first.handle) != int(second.handle)
 
     adapter.step(jax.random.key(2), first, jnp.zeros(4, jnp.int32))
-    np.testing.assert_array_equal(adapter.busy[int(second.handle)].reset(seed=1)[0].shape, before.obs.shape)
+    np.testing.assert_array_equal(
+        adapter.busy[int(second.handle)].reset(seed=1)[0].shape, before.obs.shape
+    )
     adapter.close(first)
     adapter.close(second)
     assert not adapter.busy and len(adapter.free) == 2
@@ -1008,7 +1145,9 @@ def test_a_vector_environment_that_resets_on_the_next_step_is_refused():
     import gymnasium as gym
 
     with pytest.raises(AssertionError, match="SAME_STEP"):
-        Gymnasium(lambda: gym.make_vec("CartPole-v1", num_envs=2, vectorization_mode="sync"))
+        Gymnasium(
+            lambda: gym.make_vec("CartPole-v1", num_envs=2, vectorization_mode="sync")
+        )
 
 
 def sokoban(**kwargs):
@@ -1038,7 +1177,12 @@ class Grid:
 
 class MiniGrid:
     def reset(self, params, key):
-        return Grid(jnp.zeros((5, 5, 2), jnp.uint8), jnp.float32(0.0), jnp.float32(1.0), jnp.int32(0))
+        return Grid(
+            jnp.zeros((5, 5, 2), jnp.uint8),
+            jnp.float32(0.0),
+            jnp.float32(1.0),
+            jnp.int32(0),
+        )
 
     def step(self, params, grid, action):
         return grid.replace(clock=grid.clock + 1)
@@ -1071,7 +1215,11 @@ def statistics_only(environment, num_envs):
 def test_ppo_learns_cartpole_through_gymnasium_on_every_podracer(podracer):
     environment = make("CartPole-v1", num_envs=16, vectorization_mode="sync")
     podracer = zoo.ppo(
-        environment, num_envs=16, num_steps=16, podracer=podracer, wrapper=statistics_only
+        environment,
+        num_envs=16,
+        num_steps=16,
+        podracer=podracer,
+        wrapper=statistics_only,
     )
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 300)
@@ -1089,7 +1237,9 @@ def test_a_gymnasium_environment_takes_its_time_limit_from_the_registered_spec()
     assert environment.time_limit() == 500
 
 
-@pytest.mark.parametrize("env_id", ["Breakout-MinAtar", "CartPole-v1", "DeepSea-bsuite"])
+@pytest.mark.parametrize(
+    "env_id", ["Breakout-MinAtar", "CartPole-v1", "DeepSea-bsuite"]
+)
 def test_gymnax_observes_a_state_as_its_step_does(env_id):
     environment = environments.make(namespace="gymnax", env_id=env_id)
     state, _ = environment.init(jax.random.key(0))

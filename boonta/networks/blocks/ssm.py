@@ -1,11 +1,12 @@
 import jax
 import jax.numpy as jnp
 from flax import linen as nn
+
 from boonta.utils import broadcast
 from boonta.utils.typing import Array, Carry, Key
 
-from .block import Block
 from ..kernels import get_scan_implementation
+from .block import Block
 
 
 def binary_operator(

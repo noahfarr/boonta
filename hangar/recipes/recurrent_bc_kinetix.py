@@ -41,9 +41,9 @@ class Entities(nn.Module):
             embedded = dense(self.features)(fields)
             marker = jnp.zeros(embedded.shape[:-1] + (len(groups),), embedded.dtype)
             marker = marker.at[..., tag].set(1.0)
-            tokens.append(dense(self.features)(
-                jnp.concatenate([embedded, marker], axis=-1)
-            ))
+            tokens.append(
+                dense(self.features)(jnp.concatenate([embedded, marker], axis=-1))
+            )
             valid.append(mask)
         tokens = jnp.concatenate(tokens, axis=-2)
         valid = jnp.concatenate(valid, axis=-1)

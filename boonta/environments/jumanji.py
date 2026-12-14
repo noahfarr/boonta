@@ -22,8 +22,8 @@ def _unsolve(state, key: Key, iters: int):
 
     def empty(grid, cell):
         inside = jnp.all((cell >= 0) & (cell < size))
-        return inside & (fixed[cell[0], cell[1]] != WALL) & (
-            grid[cell[0], cell[1]] != BOX
+        return (
+            inside & (fixed[cell[0], cell[1]] != WALL) & (grid[cell[0], cell[1]] != BOX)
         )
 
     def spot(key):
@@ -52,9 +52,7 @@ def _unsolve(state, key: Key, iters: int):
         agent = jnp.where(can_pull | can_step, back, agent)
         return (grid, agent), None
 
-    (boxes, agent), _ = jax.lax.scan(
-        pull, (boxes, agent), jax.random.split(key, iters)
-    )
+    (boxes, agent), _ = jax.lax.scan(pull, (boxes, agent), jax.random.split(key, iters))
     variable = boxes.at[agent[0], agent[1]].set(AGENT)
     return state.replace(
         variable_grid=variable.astype(state.variable_grid.dtype),
@@ -112,9 +110,7 @@ class Jumanji(Environment):
             )
             timestep = timestep.replace(
                 observation=timestep.observation._replace(
-                    grid=jnp.stack(
-                        [state.variable_grid, state.fixed_grid], axis=-1
-                    ),
+                    grid=jnp.stack([state.variable_grid, state.fixed_grid], axis=-1),
                     step_count=state.step_count,
                 )
             )
@@ -133,9 +129,7 @@ class Jumanji(Environment):
 
     def action_space(self) -> Space:
         spec = self._env.action_spec
-        return Space(
-            shape=(), dtype=jnp.int32, low=0, high=spec.num_values - 1
-        )
+        return Space(shape=(), dtype=jnp.int32, low=0, high=spec.num_values - 1)
 
     def time_limit(self) -> int:
         return int(self._env.time_limit)
@@ -154,8 +148,9 @@ def make(
     import jumanji
 
     if dataset is not None:
-        from jumanji.environments.routing.sokoban.generator import \
-            HuggingFaceDeepMindGenerator
+        from jumanji.environments.routing.sokoban.generator import (
+            HuggingFaceDeepMindGenerator,
+        )
 
         kwargs["generator"] = HuggingFaceDeepMindGenerator(dataset)
     if box_bonus is not None:
@@ -168,9 +163,7 @@ def make(
                 )
                 solved = self.count_targets(next_state) == rw.N_BOXES
                 return (
-                    box_bonus * boxes
-                    + rw.LEVEL_COMPLETE_BONUS * solved
-                    + rw.STEP_BONUS
+                    box_bonus * boxes + rw.LEVEL_COMPLETE_BONUS * solved + rw.STEP_BONUS
                 )
 
         kwargs["reward_fn"] = Scaled()

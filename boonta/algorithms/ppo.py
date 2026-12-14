@@ -9,10 +9,9 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import permute, remove_feature_axis
 from boonta.utils.typing import Array, Key, PyTree
-
-from boonta.target_estimators import generalized_advantage_estimator
 
 
 @struct.dataclass(frozen=True)

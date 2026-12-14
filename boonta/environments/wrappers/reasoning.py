@@ -3,6 +3,7 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 from flax import struct
+
 from boonta import Timestep
 from boonta.utils import Array, Key, PyTree
 
@@ -19,9 +20,9 @@ class Reasoning(Wrapper):
     def __init__(self, env, num_tokens: int, cost: float = 0.0):
         super().__init__(env)
         space = env.action_space()
-        assert jnp.issubdtype(
-            space.dtype, jnp.integer
-        ), f"Reasoning requires a discrete action space, got dtype {space.dtype}"
+        assert jnp.issubdtype(space.dtype, jnp.integer), (
+            f"Reasoning requires a discrete action space, got dtype {space.dtype}"
+        )
         assert num_tokens >= 1, f"num_tokens ({num_tokens}) must be >= 1"
         self._num_tokens = num_tokens
         self._cost = cost

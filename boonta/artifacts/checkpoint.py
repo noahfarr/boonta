@@ -1,6 +1,6 @@
+import operator
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-import operator
 from typing import Any
 
 import numpy as np

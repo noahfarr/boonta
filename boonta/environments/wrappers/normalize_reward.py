@@ -46,9 +46,7 @@ class NormalizeReward(Wrapper):
         batch_m2 = m2.sum(axis=0) + (count * (mean - batch_mean) ** 2).sum(axis=0)
         return batch_m2 / batch_count
 
-    def init(
-        self, key: Key
-    ) -> tuple[NormalizeRewardState, Timestep]:
+    def init(self, key: Key) -> tuple[NormalizeRewardState, Timestep]:
         env_state, timestep = self._env.init(key)
         zeros = jnp.zeros(timestep.reward.shape, jnp.float32)
         return NormalizeRewardState(env_state, zeros, zeros, zeros, zeros), timestep

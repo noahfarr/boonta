@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from dummies import publish
 from jax.sharding import NamedSharding
 from jax.sharding import PartitionSpec as P
 from omegaconf import OmegaConf
@@ -13,8 +14,6 @@ from boonta import datasets
 from boonta.datasets.kinetix import Kinetix
 from boonta.datasets.minari import Minari, convert, stack
 from boonta.utils import mesh
-
-from dummies import publish
 
 LENGTHS = [5, 1, 7, 3]
 CONFIGS = Path(__file__).parents[1] / "hangar/config/dataset"
@@ -29,7 +28,9 @@ def episode(length, index, dict_obs=False):
         observations={"position": observations, "velocity": -observations}
         if dict_obs
         else observations,
-        actions=100.0 * index + np.arange(length * 2, dtype=np.float64).reshape(length, 2) + 1,
+        actions=100.0 * index
+        + np.arange(length * 2, dtype=np.float64).reshape(length, 2)
+        + 1,
         rewards=100.0 * index + np.arange(1, length + 1, dtype=np.float64),
         terminations=flags,
         truncations=~flags,
@@ -157,7 +158,8 @@ def runs(rewards):
     episode, step = np.divmod(rewards.astype(np.int64), 100)
     cuts = np.flatnonzero(np.diff(episode)) + 1
     return [
-        (int(owner[0]), steps) for owner, steps in zip(np.split(episode, cuts), np.split(step, cuts))
+        (int(owner[0]), steps)
+        for owner, steps in zip(np.split(episode, cuts), np.split(step, cuts))
     ]
 
 
@@ -201,7 +203,9 @@ def test_each_update_hands_over_the_pool_staged_the_call_before(archive):
     handed = [dataset.update(dataset.init(), key, sharding) for key in (first, second)]
     dataset.close()
 
-    jax.tree.map(np.testing.assert_array_equal, handed[0], dataset.stage(first, sharding))
+    jax.tree.map(
+        np.testing.assert_array_equal, handed[0], dataset.stage(first, sharding)
+    )
     jax.tree.map(
         np.testing.assert_array_equal,
         handed[1],
@@ -219,7 +223,9 @@ def test_close_stops_the_staging_thread(archive):
 def test_the_config_hands_the_device_count_and_pool_size_to_the_dataset(monkeypatch):
     received = {}
     monkeypatch.setitem(
-        datasets.registry, "minari", lambda dataset_id, **kwargs: received.update(kwargs)
+        datasets.registry,
+        "minari",
+        lambda dataset_id, **kwargs: received.update(kwargs),
     )
     run = OmegaConf.merge(
         {"environment": {"env_id": "hopper"}, "mesh": {"num_devices": 2}},
@@ -252,16 +258,16 @@ def manager():
 def kinetix_sample():
     dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
     return jax.jit(
-        lambda: dataset.sample(dataset.init(), jax.random.key(0), (TRAJECTORIES, STEPS))[1]
+        lambda: dataset.sample(
+            dataset.init(), jax.random.key(0), (TRAJECTORIES, STEPS)
+        )[1]
     )()
 
 
 def test_kinetix_marks_starts_and_shifts_the_label_out_of_view():
     trajectory = kinetix_sample()
     action = manager().load_next_batch().action
-    np.testing.assert_array_equal(
-        np.asarray(trajectory.dones).T, STARTS
-    )
+    np.testing.assert_array_equal(np.asarray(trajectory.dones).T, STARTS)
     np.testing.assert_array_equal(
         np.swapaxes(np.asarray(trajectory.actions), 0, 1), action
     )
@@ -272,7 +278,9 @@ def test_kinetix_packs_every_leaf_into_fewer_transfers_and_back():
     original = dataset.gather()
     packed = dataset.serve()
     assert len(packed) < len(jax.tree.leaves(original))
-    restored = dataset.unpack({name: jnp.asarray(value) for name, value in packed.items()})
+    restored = dataset.unpack(
+        {name: jnp.asarray(value) for name, value in packed.items()}
+    )
     for want, got in zip(jax.tree.leaves(original), jax.tree.leaves(restored)):
         assert want.dtype == got.dtype
         np.testing.assert_array_equal(want, np.asarray(got))

@@ -4,10 +4,10 @@ import lox
 import numpy as np
 import optax
 import pytest
-
 import zoo
-from boonta.auxiliary_losses import DR3
 from dummies import corridor, reach, recall, recall_continuous
+
+from boonta.auxiliary_losses import DR3
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
 
@@ -77,7 +77,10 @@ def test_a_loss_on_the_sown_features_trains_the_network(build):
     _, plain = train(learner(build, energy(0.0)), 2)
     _, shrunk = train(learner(build, energy(10.0)), 2)
 
-    plain, shrunk = np.asarray(plain["features/energy"]), np.asarray(shrunk["features/energy"])
+    plain, shrunk = (
+        np.asarray(plain["features/energy"]),
+        np.asarray(shrunk["features/energy"]),
+    )
     np.testing.assert_allclose(shrunk[0], plain[0], rtol=1e-5)
     assert shrunk.mean() < plain.mean()
 
@@ -92,11 +95,19 @@ EVERY = [
     pytest.param(zoo.dqn, corridor, {"q_values"}, id="dqn"),
     pytest.param(zoo.sac, reach, set(), id="sac"),
     pytest.param(zoo.reppo, reach, set(), id="reppo"),
-    pytest.param(zoo.recurrent_ppo, recall, {"value", "dones", "carry"}, id="recurrent_ppo"),
+    pytest.param(
+        zoo.recurrent_ppo, recall, {"value", "dones", "carry"}, id="recurrent_ppo"
+    ),
     pytest.param(zoo.recurrent_grpo, recall, {"dones", "carry"}, id="recurrent_grpo"),
-    pytest.param(zoo.recurrent_pqn, recall, {"q_values", "dones", "carry"}, id="recurrent_pqn"),
-    pytest.param(zoo.recurrent_dqn, recall, {"q_values", "dones", "carry"}, id="recurrent_dqn"),
-    pytest.param(zoo.recurrent_sac, recall_continuous, {"dones", "carry"}, id="recurrent_sac"),
+    pytest.param(
+        zoo.recurrent_pqn, recall, {"q_values", "dones", "carry"}, id="recurrent_pqn"
+    ),
+    pytest.param(
+        zoo.recurrent_dqn, recall, {"q_values", "dones", "carry"}, id="recurrent_dqn"
+    ),
+    pytest.param(
+        zoo.recurrent_sac, recall_continuous, {"dones", "carry"}, id="recurrent_sac"
+    ),
     pytest.param(zoo.bc, corridor, set(), id="bc"),
     pytest.param(zoo.iql, reach, set(), id="iql"),
     pytest.param(zoo.recurrent_bc, recall, {"dones", "carry"}, id="recurrent_bc"),
@@ -111,7 +122,16 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
 
     def record(params, apply, observations, actions, aux, dist, variables, **kwargs):
         received.append(
-            {"params", "apply", "observations", "actions", "aux", "dist", "variables", *kwargs}
+            {
+                "params",
+                "apply",
+                "observations",
+                "actions",
+                "aux",
+                "dist",
+                "variables",
+                *kwargs,
+            }
         )
         replayed.append(apply(params).log_prob(actions).shape)
         assert set(variables["intermediates"]) == {"features"}

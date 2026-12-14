@@ -108,7 +108,9 @@ class Libero(Environment):
         simulator = self.simulator(index)
         simulator.seed(int(seed))
         simulator.reset()
-        obs = simulator.set_init_state(self.init_states[int(seed) % len(self.init_states)])
+        obs = simulator.set_init_state(
+            self.init_states[int(seed) % len(self.init_states)]
+        )
         for _ in range(self.num_settle_steps):
             obs, *_ = simulator.step(NO_OP)
         return self.extract_obs(obs)
@@ -126,10 +128,15 @@ class Libero(Environment):
             simulator = self.simulator(index)
             reward, terminated, truncated = 0.0, False, False
             for offset, action in enumerate(chunk):
-                obs, step_reward, done, _ = simulator.step(np.asarray(action, np.float32))
+                obs, step_reward, done, _ = simulator.step(
+                    np.asarray(action, np.float32)
+                )
                 reward += step_reward
                 terminated = bool(done) or bool(simulator.check_success())
-                truncated = not terminated and time[index] + offset + 1 >= self.max_episode_steps
+                truncated = (
+                    not terminated
+                    and time[index] + offset + 1 >= self.max_episode_steps
+                )
                 if terminated or truncated:
                     break
             observation = self.extract_obs(obs)

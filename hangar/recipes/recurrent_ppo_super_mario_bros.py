@@ -7,8 +7,11 @@ from optax.contrib._muon import MuonDimensionNumbers
 
 from boonta import environments
 from boonta.environments.pynes import super_mario_bros
-from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
-                                          TransformReward)
+from boonta.environments.wrappers import (
+    LogInfo,
+    RecordEpisodeStatistics,
+    TransformReward,
+)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 from boonta.utils import log_schedule
 
@@ -123,13 +126,16 @@ def make(
                     param_dtype=param_dtype,
                 )
             ),
-            critic=nn.Dense(
-                1, use_bias=False, dtype=dtype, param_dtype=param_dtype
-            ),
+            critic=nn.Dense(1, use_bias=False, dtype=dtype, param_dtype=param_dtype),
         ),
     )
 
-    gradient_steps = num_steps // (environment.num_envs * podracer.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    gradient_steps = (
+        num_steps
+        // (environment.num_envs * podracer.rollout_length)
+        * algorithm.update_epochs
+        * algorithm.num_minibatches
+    )
     schedule = log_schedule(
         optax.cosine_decay_schedule(learning_rate, gradient_steps),
         "optimizer/learning_rate",

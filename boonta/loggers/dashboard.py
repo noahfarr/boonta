@@ -35,11 +35,20 @@ SYSTEM = (
     ("Overhead", "monitor/overhead", "s"),
 )
 COMPILE = "monitor/compilation_time"
-PALETTE = ("rgb(206,206,92)", "rgb(130,200,120)", "rgb(120,130,230)", "rgb(230,150,100)", "rgb(232,120,120)")
+PALETTE = (
+    "rgb(206,206,92)",
+    "rgb(130,200,120)",
+    "rgb(120,130,230)",
+    "rgb(230,150,100)",
+    "rgb(232,120,120)",
+)
 THEME = Theme(
     {
         "boonta.name": f"bold {PALETTE[0]}",
-        **{f"boonta.heading.{index}": f"bold {color}" for index, color in enumerate(PALETTE)},
+        **{
+            f"boonta.heading.{index}": f"bold {color}"
+            for index, color in enumerate(PALETTE)
+        },
         **{f"boonta.value.{index}": color for index, color in enumerate(PALETTE)},
         "boonta.label": "dim",
         "boonta.unit": "bright_black",
@@ -84,7 +93,10 @@ def cell(value: str, style: str = "") -> RichText:
     text = RichText(justify="right")
     numeric = any(character.isdigit() for character in value)
     for character in value:
-        text.append(character, style="boonta.unit" if numeric and character in "%KMBTGsW" else style)
+        text.append(
+            character,
+            style="boonta.unit" if numeric and character in "%KMBTGsW" else style,
+        )
     return text
 
 
@@ -141,7 +153,9 @@ class DashboardLogger:
             return
         step = int(np.asarray(steps).max())
         metrics = {
-            key: float(np.nanmean(arr)) if np.isfinite(arr := np.asarray(value)).any() else float("nan")
+            key: float(np.nanmean(arr))
+            if np.isfinite(arr := np.asarray(value)).any()
+            else float("nan")
             for key, value in data.items()
         }
         self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
@@ -164,7 +178,9 @@ class DashboardLogger:
         if jax.process_index() != 0:
             return
         for key, value in data.items():
-            self.summary[key] = abbreviate(float(value)) if np.isscalar(value) else value
+            self.summary[key] = (
+                abbreviate(float(value)) if np.isscalar(value) else value
+            )
 
     def interrupted(self, handler):
         def handle(signum, frame):
@@ -209,7 +225,10 @@ class DashboardLogger:
             parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
         groups = self.groups()
         if groups:
-            parts += [f"{name} {number(value)}" for name, value in next(iter(groups.values()))[:2]]
+            parts += [
+                f"{name} {number(value)}"
+                for name, value in next(iter(groups.values()))[:2]
+            ]
         parts.append(f"{timedelta(seconds=int(time.monotonic() - self.start))} elapsed")
         return " · ".join(parts)
 
@@ -226,7 +245,9 @@ class DashboardLogger:
     def system(self) -> list[tuple[str, str]]:
         entries = []
         for label, key, unit in SYSTEM:
-            if key not in self.metrics or (label == "VRAM" and "gpu/utilization" not in self.metrics):
+            if key not in self.metrics or (
+                label == "VRAM" and "gpu/utilization" not in self.metrics
+            ):
                 continue
             value = self.metrics[key]
             if unit == "percent":
@@ -239,26 +260,48 @@ class DashboardLogger:
                 entries.append((label, f"{value:.1f}{unit}"))
         return entries
 
-    def section(self, heading: str, entries: list[tuple[str, str]], unit: str = "", color: int = 0) -> Table:
+    def section(
+        self,
+        heading: str,
+        entries: list[tuple[str, str]],
+        unit: str = "",
+        color: int = 0,
+    ) -> Table:
         color %= len(PALETTE)
         grid = Table.grid(padding=(0, 1), expand=True)
         grid.add_column(ratio=1, justify="left", no_wrap=True, overflow="ellipsis")
-        grid.add_column(max_width=18, justify="right", no_wrap=True, overflow="ellipsis")
-        grid.add_row(RichText(heading, style=f"boonta.heading.{color}"), RichText(unit, style="boonta.unit"))
+        grid.add_column(
+            max_width=18, justify="right", no_wrap=True, overflow="ellipsis"
+        )
+        grid.add_row(
+            RichText(heading, style=f"boonta.heading.{color}"),
+            RichText(unit, style="boonta.unit"),
+        )
         if len(entries) > self.max_rows:
             hidden = len(entries) - self.max_rows + 1
             entries = [*entries[: self.max_rows - 1], (f"+{hidden} more", "")]
         for label, value in entries:
-            grid.add_row(RichText(label, style="boonta.label"), cell(value, f"boonta.value.{color}"))
+            grid.add_row(
+                RichText(label, style="boonta.label"),
+                cell(value, f"boonta.value.{color}"),
+            )
         return grid
 
     def sections(self) -> list[Table]:
         run = [(key, str(value)) for key, value in self.summary.items()]
-        run += [(key.split("/", 1)[1], number(value)) for key, value in self.metrics.items() if key.startswith("summary/")]
+        run += [
+            (key.split("/", 1)[1], number(value))
+            for key, value in self.metrics.items()
+            if key.startswith("summary/")
+        ]
         run.append(("Steps", abbreviate(self.step)))
         if self.epoch():
             run.append(("Epoch", self.epoch()))
-        speed = [(label, abbreviate(self.metrics[key])) for label, key in SPEEDS if key in self.metrics]
+        speed = [
+            (label, abbreviate(self.metrics[key]))
+            for label, key in SPEEDS
+            if key in self.metrics
+        ]
         if COMPILE in self.metrics:
             speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
         sections = [
@@ -267,7 +310,9 @@ class DashboardLogger:
             self.section("System", self.system(), color=2),
         ]
         sections += [
-            self.section(name, [(label, number(value)) for label, value in entries], color=index)
+            self.section(
+                name, [(label, number(value)) for label, value in entries], color=index
+            )
             for index, (name, entries) in enumerate(self.groups().items(), start=3)
         ]
         return sections
@@ -304,4 +349,10 @@ class DashboardLogger:
         else:
             parts.pop()
         width = min(self.console.width, MAX_WIDTH)
-        return Panel(Group(*parts), box=box.ROUNDED, width=width, padding=(0, 1), border_style="boonta.border")
+        return Panel(
+            Group(*parts),
+            box=box.ROUNDED,
+            width=width,
+            padding=(0, 1),
+            border_style="boonta.border",
+        )

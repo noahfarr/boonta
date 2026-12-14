@@ -18,7 +18,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -32,8 +33,9 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    lambda obs: jnp.moveaxis(obs[..., 0], -3, -1).astype(jnp.float32)
-                    / 255.0,
+                    lambda obs: (
+                        jnp.moveaxis(obs[..., 0], -3, -1).astype(jnp.float32) / 255.0
+                    ),
                     conv(32, (8, 8), strides=(4, 4)),
                     nn.relu,
                     conv(64, (4, 4), strides=(2, 2)),
@@ -46,7 +48,10 @@ def make(
                 ]
             ),
         ),
-        head=ActorCritic(actor=Categorical(nn.Dense(num_actions, param_dtype=param_dtype)), critic=nn.Dense(1, param_dtype=param_dtype)),
+        head=ActorCritic(
+            actor=Categorical(nn.Dense(num_actions, param_dtype=param_dtype)),
+            critic=nn.Dense(1, param_dtype=param_dtype),
+        ),
     )
 
     agent = instantiate(algorithm)(

@@ -9,10 +9,9 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import soft_td_lambda
 from boonta.utils import permute
 from boonta.utils.typing import Array, Key, PyTree
-
-from boonta.target_estimators import soft_td_lambda
 
 
 @struct.dataclass(frozen=True)
@@ -67,7 +66,6 @@ class REPPO:
     def sigma(self):
         return 0.75 * (self.vmax - self.vmin) / self.num_bins
 
-
     @property
     def network(self) -> nn.Module:
         return self.actor
@@ -111,9 +109,7 @@ class REPPO:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(
-        self, state: REPPOState, key: Key, trajectory: Trajectory
-    ) -> REPPOState:
+    def update(self, state: REPPOState, key: Key, trajectory: Trajectory) -> REPPOState:
         def bootstrap(
             state: REPPOState, trajectory: Trajectory, key: Key
         ) -> tuple[Array, Array]:
@@ -130,9 +126,9 @@ class REPPO:
                     axis=-1,
                 )
                 alpha = jnp.exp(self.alpha.apply(state.alpha_params))
-                soft_reward = reward - self.gamma * (
-                    1.0 - terminated
-                ) * alpha * next_log_prob
+                soft_reward = (
+                    reward - self.gamma * (1.0 - terminated) * alpha * next_log_prob
+                )
                 return soft_reward, next_value
 
             num_steps, *_ = trajectory.rewards.shape
@@ -237,9 +233,7 @@ class REPPO:
         ) -> tuple[Array, PyTree]:
             log_alpha, variables = self.alpha.apply(alpha_params, mutable=True)
             alpha = jnp.exp(log_alpha)
-            target_entropy = (
-                self.action_dim * self.target_entropy_scale - log_prob
-            )
+            target_entropy = self.action_dim * self.target_entropy_scale - log_prob
             loss = (alpha * jax.lax.stop_gradient(target_entropy)).mean()
             return loss, variables
 

@@ -7,6 +7,17 @@ import jax.numpy as jnp
 import lox
 import numpy as np
 import pytest
+import zoo
+from dummies import (
+    Dial,
+    Episodes,
+    Probe,
+    corridor,
+    demonstrations,
+    flatten,
+    publish,
+    recordings,
+)
 from jax.sharding import PartitionSpec as P
 
 from boonta.algorithms.wrappers.population import Population
@@ -16,17 +27,15 @@ from boonta.podracers import anakin, quadinaros, sebulba
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import mesh
 
-import zoo
-from dummies import (Dial, Episodes, Probe, corridor, demonstrations, flatten, publish,
-                     recordings)
-
 NUM_ENVS, NUM_STEPS, ACTORS = 8, 3, 2
 
 
 def on_anakin(algorithm=None, environment=None, **hooks):
     jax.set_mesh(mesh(2))
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
-    return anakin.Anakin(algorithm or Probe(), environment, rollout_length=NUM_STEPS, **hooks)
+    return anakin.Anakin(
+        algorithm or Probe(), environment, rollout_length=NUM_STEPS, **hooks
+    )
 
 
 def on_sebulba(algorithm=None, environment=None, **hooks):
@@ -42,7 +51,9 @@ def on_sebulba(algorithm=None, environment=None, **hooks):
 
 def on_quadinaros(algorithm=None, environment=None, dataset=None, **hooks):
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
-    dataset = dataset or Episodes(flatten(demonstrations(Dial(), jax.random.key(0), 16)))
+    dataset = dataset or Episodes(
+        flatten(demonstrations(Dial(), jax.random.key(0), 16))
+    )
     jax.set_mesh(mesh(2))
     return quadinaros.Quadinaros(
         algorithm or Probe(), environment, dataset, batch_shape=(16,), **hooks
@@ -276,7 +287,9 @@ def test_sebulba_actors_keep_their_environments_and_carries():
     for _ in range(2):
         state, _ = podracer.train(state, jax.random.key(1), 2)
     for actor in state.actors:
-        np.testing.assert_array_equal(np.asarray(actor.environment_state.clock), 4 * NUM_STEPS)
+        np.testing.assert_array_equal(
+            np.asarray(actor.environment_state.clock), 4 * NUM_STEPS
+        )
         np.testing.assert_array_equal(np.asarray(actor.carry), 4 * NUM_STEPS)
 
 
@@ -370,7 +383,9 @@ def test_quadinaros_pit_steers_the_data():
     class Steer(Pit):
         def __call__(self, key, state):
             trajectories = state.dataset_state.trajectories
-            obs = trajectories.timesteps.obs.at[..., 1].set(state.algorithm_state.version)
+            obs = trajectories.timesteps.obs.at[..., 1].set(
+                state.algorithm_state.version
+            )
             timesteps = trajectories.timesteps.replace(obs=obs)
             return state.replace(
                 dataset_state=state.dataset_state.replace(
@@ -407,7 +422,12 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
     rows = 64
     podracer = on_quadinaros()
     state = podracer.init(jax.random.key(0))
-    text = type(podracer).fit.lower(podracer, state, jax.random.key(1), 4).compile().as_text()
+    text = (
+        type(podracer)
+        .fit.lower(podracer, state, jax.random.key(1), 4)
+        .compile()
+        .as_text()
+    )
 
     assert f"f32[{rows},2,3]" not in text
     assert f"f32[{rows // 2},2,3]" in text
@@ -425,7 +445,9 @@ def sharded_sebulba(algorithm, environment, num_envs, num_steps):
     return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
-def sharded_quadinaros(algorithm, environment, dataset, batch_shape, num_envs=16, model=1):
+def sharded_quadinaros(
+    algorithm, environment, dataset, batch_shape, num_envs=16, model=1
+):
     jax.set_mesh(mesh(4, model=model))
     return quadinaros.Quadinaros(
         algorithm, zoo.wrap(environment, num_envs), dataset, batch_shape=batch_shape
@@ -433,39 +455,57 @@ def sharded_quadinaros(algorithm, environment, dataset, batch_shape, num_envs=16
 
 
 def extractor(state, layer):
-    return state.algorithm_state.params["params"]["feature_extractor"]["observation_extractor"][layer]
+    return state.algorithm_state.params["params"]["feature_extractor"][
+        "observation_extractor"
+    ][layer]
 
 
 def assert_same_parameters(replicated, sharded):
-    for left, right in zip(jax.tree.leaves(replicated), jax.tree.leaves(sharded), strict=True):
+    for left, right in zip(
+        jax.tree.leaves(replicated), jax.tree.leaves(sharded), strict=True
+    ):
         np.testing.assert_allclose(np.asarray(left), np.asarray(right), atol=1e-5)
 
 
 def train_ppo(podracer, num_updates=5, feature_extractor=None):
-    built = zoo.ppo(corridor(), num_envs=8, podracer=podracer, feature_extractor=feature_extractor)
-    state, _ = built.train(built.init(jax.random.key(0)), jax.random.key(1), num_updates)
+    built = zoo.ppo(
+        corridor(), num_envs=8, podracer=podracer, feature_extractor=feature_extractor
+    )
+    state, _ = built.train(
+        built.init(jax.random.key(0)), jax.random.key(1), num_updates
+    )
     return state
 
 
 @pytest.mark.parametrize("model", [1, 2, 4], ids=["fsdp", "fsdp-and-tensor", "tensor"])
 def test_anakin_trains_the_same_with_its_parameters_and_moments_sharded(model):
     replicated = train_ppo(sharded_anakin)
-    sharded = train_ppo(partial(sharded_anakin, model=model), feature_extractor=zoo.megatron())
+    sharded = train_ppo(
+        partial(sharded_anakin, model=model), feature_extractor=zoo.megatron()
+    )
 
     data = 4 // model
     kernel = extractor(sharded, "layers_0")["kernel"]
-    moment = sharded.algorithm_state.optimizer_state[1][0].mu["feature_extractor"]["observation_extractor"]["layers_2"]["kernel"]
+    moment = sharded.algorithm_state.optimizer_state[1][0].mu["feature_extractor"][
+        "observation_extractor"
+    ]["layers_2"]["kernel"]
     assert kernel.addressable_shards[0].data.shape == (4 // data, 32 // model)
     assert moment.addressable_shards[0].data.shape == (32 // model, 32 // data)
-    assert_same_parameters(replicated.algorithm_state.params, sharded.algorithm_state.params)
+    assert_same_parameters(
+        replicated.algorithm_state.params, sharded.algorithm_state.params
+    )
 
 
 def test_sebulba_trains_the_same_with_its_learner_sharded():
     replicated = train_ppo(sharded_sebulba)
     sharded = train_ppo(sharded_sebulba, feature_extractor=zoo.megatron())
 
-    assert extractor(sharded, "layers_0")["kernel"].addressable_shards[0].data.shape == (2, 32)
-    assert_same_parameters(replicated.algorithm_state.params, sharded.algorithm_state.params)
+    assert extractor(sharded, "layers_0")["kernel"].addressable_shards[
+        0
+    ].data.shape == (2, 32)
+    assert_same_parameters(
+        replicated.algorithm_state.params, sharded.algorithm_state.params
+    )
 
 
 @pytest.mark.parametrize("model", [1, 2], ids=["fsdp", "fsdp-and-tensor"])
@@ -479,12 +519,21 @@ def test_quadinaros_trains_the_same_with_its_parameters_sharded(model, monkeypat
     replicated, sharded = fit(), fit(zoo.megatron(), model=model)
 
     data = 4 // model
-    assert extractor(sharded, "layers_0")["kernel"].addressable_shards[0].data.shape == (4 // data, 32 // model)
-    assert_same_parameters(replicated.algorithm_state.params, sharded.algorithm_state.params)
+    assert extractor(sharded, "layers_0")["kernel"].addressable_shards[
+        0
+    ].data.shape == (4 // data, 32 // model)
+    assert_same_parameters(
+        replicated.algorithm_state.params, sharded.algorithm_state.params
+    )
 
 
 def test_labelled_parameters_leave_the_batch_dimension_to_the_environments():
-    built = zoo.ppo(corridor(), num_envs=8, podracer=sharded_anakin, feature_extractor=zoo.megatron())
+    built = zoo.ppo(
+        corridor(),
+        num_envs=8,
+        podracer=sharded_anakin,
+        feature_extractor=zoo.megatron(),
+    )
     state = built.init(jax.random.key(0))
 
     for leaf in jax.tree.leaves((state.timestep, state.environment_state)):
@@ -494,9 +543,14 @@ def test_labelled_parameters_leave_the_batch_dimension_to_the_environments():
 def test_a_label_that_cannot_split_a_dimension_evenly_is_refused():
     uneven = zoo.FeatureExtractor(
         observation_extractor=nn.Dense(
-            6, kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), (None, "data"))
+            6,
+            kernel_init=nn.with_partitioning(
+                nn.initializers.lecun_normal(), (None, "data")
+            ),
         )
     )
-    built = zoo.ppo(corridor(), num_envs=8, podracer=sharded_anakin, feature_extractor=uneven)
+    built = zoo.ppo(
+        corridor(), num_envs=8, podracer=sharded_anakin, feature_extractor=uneven
+    )
     with pytest.raises(ValueError, match="does not evenly divide the dimension size 6"):
         built.init(jax.random.key(0))

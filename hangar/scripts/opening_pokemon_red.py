@@ -53,7 +53,9 @@ def opening(pool, out, snapshots=None):
             state.tofile(out)
             if snapshots:
                 Image.fromarray(pool.screen()).save(f"{snapshots}/opening.png")
-            print(f"wrote {out}: map {pool.read(MAP)} after {attempt} control attempts, {state.size} bytes")
+            print(
+                f"wrote {out}: map {pool.read(MAP)} after {attempt} control attempts, {state.size} bytes"
+            )
             return True
         for _ in range(8):
             pool.press(A, hold=5, frames=15)

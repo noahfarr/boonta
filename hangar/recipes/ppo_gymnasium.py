@@ -5,8 +5,13 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics
-from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
-                             Gaussian, Network)
+from boonta.networks import (
+    ActorCritic,
+    Categorical,
+    FeatureExtractor,
+    Gaussian,
+    Network,
+)
 
 from . import recipe
 
@@ -16,7 +21,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -24,10 +30,14 @@ def make(
 
     space = env.action_space()
     if jnp.issubdtype(space.dtype, jnp.integer):
-        actor = Categorical(nn.Dense(space.num_actions, dtype=jnp.float32, param_dtype=param_dtype))
+        actor = Categorical(
+            nn.Dense(space.num_actions, dtype=jnp.float32, param_dtype=param_dtype)
+        )
     else:
         action_dim, *_ = space.shape
-        actor = Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype))
+        actor = Gaussian(
+            nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)
+        )
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -40,7 +50,9 @@ def make(
                 ]
             ),
         ),
-        head=ActorCritic(actor=actor, critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)),
+        head=ActorCritic(
+            actor=actor, critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)
+        ),
     )
 
     agent = instantiate(algorithm)(

@@ -113,7 +113,9 @@ class Kinetix:
             f"of fixed length. Set batch_shape to match."
         )
         del key
-        return state, self.weave(self.unpack(io_callback(self.serve, self.shapes, ordered=False)))
+        return state, self.weave(
+            self.unpack(io_callback(self.serve, self.shapes, ordered=False))
+        )
 
     def levels(self):
         batch = self.manager.validation_batch
@@ -161,10 +163,12 @@ def make(
 
 def renderer(observation: str, static) -> Callable:
     from kinetix.environment import EnvParams
-    from kinetix.environment.spaces import (EntityObservations,
-                                            PixelObservations,
-                                            SymbolicObservations,
-                                            SymbolicPaddedObservations)
+    from kinetix.environment.spaces import (
+        EntityObservations,
+        PixelObservations,
+        SymbolicObservations,
+        SymbolicPaddedObservations,
+    )
 
     kinds = {
         "symbolic_flat": SymbolicObservations,

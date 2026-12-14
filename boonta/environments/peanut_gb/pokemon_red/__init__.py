@@ -96,14 +96,18 @@ def cap(ram):
 def leveling(ram):
     held = jnp.stack([byte(ram, address) for address in LEVELS], axis=-1)
     filled = jnp.arange(len(LEVELS)) < party_size(ram)[..., None]
-    raised = jnp.sum(jnp.where(filled, jnp.minimum(held, cap(ram)[..., None]), 0), axis=-1)
+    raised = jnp.sum(
+        jnp.where(filled, jnp.minimum(held, cap(ram)[..., None]), 0), axis=-1
+    )
     return jnp.maximum(raised - STARTER_LEVEL, 0)
 
 
 def earned(ram):
     held = jnp.stack(
         [
-            byte(ram, address) * 65536 + byte(ram, address + 1) * 256 + byte(ram, address + 2)
+            byte(ram, address) * 65536
+            + byte(ram, address + 1) * 256
+            + byte(ram, address + 2)
             for address in EXPERIENCE
         ],
         axis=-1,
@@ -128,7 +132,9 @@ def caught(ram):
 
 
 def health(ram, addresses):
-    held = jnp.stack([byte(ram, a) * 256 + byte(ram, a + 1) for a in addresses], axis=-1)
+    held = jnp.stack(
+        [byte(ram, a) * 256 + byte(ram, a + 1) for a in addresses], axis=-1
+    )
     filled = jnp.arange(len(addresses)) < party_size(ram)[..., None]
     return jnp.where(filled, held, 0)
 
@@ -153,14 +159,18 @@ def lit(ram):
     lo, hi = EVENTS
     held = ram[..., lo - 0xC000 : hi - 0xC000 + 1].astype(jnp.uint32)
     held = held.reshape(*held.shape[:-1], -1, 4)
-    return held[..., 0] | (held[..., 1] << 8) | (held[..., 2] << 16) | (held[..., 3] << 24)
+    return (
+        held[..., 0] | (held[..., 1] << 8) | (held[..., 2] << 16) | (held[..., 3] << 24)
+    )
 
 
 def bits(ram):
     held = lit(ram)
-    return ((held[..., None] >> jnp.arange(32, dtype=jnp.uint32)) & 1).reshape(
-        *held.shape[:-1], -1
-    ).astype(jnp.uint8)
+    return (
+        ((held[..., None] >> jnp.arange(32, dtype=jnp.uint32)) & 1)
+        .reshape(*held.shape[:-1], -1)
+        .astype(jnp.uint8)
+    )
 
 
 def events(ram):
@@ -192,7 +202,9 @@ def place(ram):
 
 def extent(ram):
     here = place(ram)
-    return (jnp.asarray(WIDTHS)[here] * jnp.asarray(HEIGHTS)[here]).astype(jnp.float32) / 360.0
+    return (jnp.asarray(WIDTHS)[here] * jnp.asarray(HEIGHTS)[here]).astype(
+        jnp.float32
+    ) / 360.0
 
 
 def walk(ram):
@@ -209,7 +221,11 @@ def crop(seen, ram, height, width):
     down = _y_position(ram) + (jnp.arange(height) - height // 2)[:, None]
     across = x_position(ram) + (jnp.arange(width) - width // 2)[None, :]
     inside = (across >= 0) & (across < wide) & (down >= 0) & (down < tall)
-    index = jnp.asarray(OFFSETS)[here] + jnp.clip(down, 0, tall - 1) * wide + jnp.clip(across, 0, wide - 1)
+    index = (
+        jnp.asarray(OFFSETS)[here]
+        + jnp.clip(down, 0, tall - 1) * wide
+        + jnp.clip(across, 0, wide - 1)
+    )
     word = seen[index // 32]
     bit = jnp.uint32(1) << (index % 32).astype(jnp.uint32)
     return jnp.where(inside & ((word & bit) > 0), 255, 0).astype(jnp.uint8)

@@ -18,7 +18,9 @@ class EMA:
             size for index, size in enumerate(jnp.shape(leaf)) if index not in axis
         )
         return cls(
-            mean=jax.tree.map(lambda leaf: jnp.zeros(keep(leaf), jnp.float32), template),
+            mean=jax.tree.map(
+                lambda leaf: jnp.zeros(keep(leaf), jnp.float32), template
+            ),
             var=jax.tree.map(lambda leaf: jnp.zeros(keep(leaf), jnp.float32), template),
             steps=jnp.array(0, jnp.float32),
             decay=decay,

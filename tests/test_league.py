@@ -11,6 +11,7 @@ from flax import struct
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
+from boonta import Timestep
 from boonta.algorithms.sac import SAC
 from boonta.artifacts import Checkpoint
 from boonta.curricula import league
@@ -21,9 +22,9 @@ from boonta.loggers.orbax import OrbaxLogger
 from boonta.networks import Network, SquashedGaussian
 from boonta.networks.layers import Parameter
 from boonta.podracers import anakin
-from boonta import Timestep
 from boonta.utils import load_checkpoint, mesh
 from tests import zoo
+
 
 @struct.dataclass(frozen=True)
 class SkillState:
@@ -69,7 +70,9 @@ class DuelEnv(Environment):
         return Space(shape=(2, 1), dtype=jnp.float32, low=0.0, high=1.0)
 
     def action_space(self):
-        return Space(shape=(2,), dtype=jnp.float32, low=-jnp.ones((2,)), high=jnp.ones((2,)))
+        return Space(
+            shape=(2,), dtype=jnp.float32, low=-jnp.ones((2,)), high=jnp.ones((2,))
+        )
 
     def _timestep(self, action, done):
         margin = jnp.tanh(action[..., 0] - action[..., 1])
@@ -100,7 +103,9 @@ class DuelEnv(Environment):
         return DuelState(jnp.where(done, 0, clock)), self._timestep(action, done)
 
 
-def _build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, **kwargs):
+def _build_duel(
+    learners, num_envs=16, capacity=8, references=(), oracle=None, **kwargs
+):
     jax.set_mesh(mesh(1))
     roster, env, pit, lap = league.make(
         oracle or SkillAlgorithm(),
@@ -138,7 +143,9 @@ def test_event_driven_ewma_never_decays_unplayed_and_counts_self_play_once():
 
 
 def test_stale_mask_discards_interrupted_episodes_after_swap():
-    podracer = _build_duel([MainPlayer()], num_envs=8, capacity=4, lanes=1, window=100.0)
+    podracer = _build_duel(
+        [MainPlayer()], num_envs=8, capacity=4, lanes=1, window=100.0
+    )
     state = podracer.init(jax.random.key(0))
     pit = state.pit_state.replace(
         opponents=jnp.array([[1]], jnp.int32),
@@ -190,7 +197,9 @@ def test_exploiter_reset_clears_winrate_and_does_not_retrigger_threshold():
     )
     state, logs1 = podracer.train(state, jax.random.key(1), 1)
     assert float(logs1["learner_1/num_admitted"][0]) == 1.0
-    assert float(state.algorithm_state.algorithm_states.params[1, 0]) == pytest.approx(0.0)
+    assert float(state.algorithm_state.algorithm_states.params[1, 0]) == pytest.approx(
+        0.0
+    )
     assert float(state.pit_state.winrates[1, 0]) == pytest.approx(0.5)
     assert float(state.pit_state.num_games[1, 0]) == pytest.approx(0.0)
     assert not bool(state.pit_state.resets.any())
@@ -213,13 +222,17 @@ def test_live_only_min_winrate_requires_all_live_targets():
     )
     valid = jnp.arange(8) < pit.num_policies
     probs = learners[2].match(pit.winrates[2], valid, 2)
-    assert not bool(learners[2].admit(probs, pit.winrates[2], pit.num_games[2], jnp.int32(1)))
+    assert not bool(
+        learners[2].admit(probs, pit.winrates[2], pit.num_games[2], jnp.int32(1))
+    )
     pit = pit.replace(
         winrates=pit.winrates.at[2, 1].set(0.75),
         num_games=pit.num_games.at[2, 1].set(10.0),
     )
     probs = learners[2].match(pit.winrates[2], valid, 2)
-    assert bool(learners[2].admit(probs, pit.winrates[2], pit.num_games[2], jnp.int32(1)))
+    assert bool(
+        learners[2].admit(probs, pit.winrates[2], pit.num_games[2], jnp.int32(1))
+    )
 
 
 def test_archive_eviction_preserves_pinned_and_clears_overwritten_column():
@@ -249,7 +262,9 @@ def test_archive_eviction_preserves_pinned_and_clears_overwritten_column():
 
 
 def test_league_config_instantiates_the_learners_it_is_given():
-    config = OmegaConf.load(Path(__file__).parents[1] / "hangar/config/curriculum/league.yaml")
+    config = OmegaConf.load(
+        Path(__file__).parents[1] / "hangar/config/curriculum/league.yaml"
+    )
     config.learners = [
         {"_target_": "boonta.curricula.league.MainPlayer"},
         {"_target_": "boonta.curricula.league.MainExploiter"},
@@ -275,11 +290,19 @@ class TwoAgentSlab(Environment):
 
     def observation_space(self):
         return Space(
-            shape=(2, 4), dtype=jnp.float32, low=jnp.full((2, 4), -2.0), high=jnp.full((2, 4), 2.0)
+            shape=(2, 4),
+            dtype=jnp.float32,
+            low=jnp.full((2, 4), -2.0),
+            high=jnp.full((2, 4), 2.0),
         )
 
     def action_space(self):
-        return Space(shape=(2, 2), dtype=jnp.float32, low=-jnp.ones((2, 2)), high=jnp.ones((2, 2)))
+        return Space(
+            shape=(2, 2),
+            dtype=jnp.float32,
+            low=-jnp.ones((2, 2)),
+            high=jnp.ones((2, 2)),
+        )
 
     def init(self, key):
         zeros_obs = jnp.zeros((self.num_envs, 2, 4), jnp.float32)
@@ -304,7 +327,9 @@ class TwoAgentSlab(Environment):
         )
         violations = (jnp.abs(action) > 0.7).astype(jnp.float32)
         next_clock = jnp.where(done, jnp.int32(0), clock)
-        obs = jnp.broadcast_to((next_clock / self.horizon)[:, None, None], (self.num_envs, 2, 4))
+        obs = jnp.broadcast_to(
+            (next_clock / self.horizon)[:, None, None], (self.num_envs, 2, 4)
+        )
         term = jnp.broadcast_to(done[:, None], (self.num_envs, 2))
         return TwoAgentSlabState(next_clock), Timestep(
             obs=obs,
@@ -319,7 +344,10 @@ def _build_sac_league(num_envs: int):
     envs_per_learner = num_envs // 2
     actor = Network(feature_extractor=zoo.encoder(), head=SquashedGaussian(nn.Dense(4)))
     algorithm = SAC(
-        updates_per_step=1, gamma=0.95, tau=0.1, target_entropy=-2.0,
+        updates_per_step=1,
+        gamma=0.95,
+        tau=0.1,
+        target_entropy=-2.0,
         actor=actor,
         critic=zoo.critics(),
         alpha=Parameter(),
@@ -379,8 +407,12 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
     eval_podracer.close(restored)
 
     np.testing.assert_allclose(
-        np.asarray(restored.algorithm_state.algorithm_states.params["params"]["head"]["kernel"]),
-        np.asarray(state.algorithm_state.algorithm_states.params["params"]["head"]["kernel"]),
+        np.asarray(
+            restored.algorithm_state.algorithm_states.params["params"]["head"]["kernel"]
+        ),
+        np.asarray(
+            state.algorithm_state.algorithm_states.params["params"]["head"]["kernel"]
+        ),
         atol=1e-6,
     )
     np.testing.assert_allclose(

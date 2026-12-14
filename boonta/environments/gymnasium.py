@@ -7,8 +7,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import struct
-from jax.sharding import PartitionSpec as P
 from jax.experimental import io_callback
+from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep
 from boonta.utils import Array, Key, canonicalize_dtype
@@ -27,10 +27,14 @@ def convert(space) -> Space:
     from gymnasium import spaces
 
     if isinstance(space, spaces.Box):
-        return Space(shape=space.shape, dtype=space.dtype, low=space.low, high=space.high)
+        return Space(
+            shape=space.shape, dtype=space.dtype, low=space.low, high=space.high
+        )
     if isinstance(space, spaces.Discrete):
         start = int(space.start)
-        return Space(shape=(), dtype=jnp.int32, low=start, high=start + int(space.n) - 1)
+        return Space(
+            shape=(), dtype=jnp.int32, low=start, high=start + int(space.n) - 1
+        )
     if isinstance(space, spaces.MultiDiscrete):
         return Space(
             shape=space.shape,
@@ -120,7 +124,10 @@ class Gymnasium(Environment):
         seed = jax.random.randint(key, (), 0, jnp.iinfo(jnp.int32).max)
         handle, obs = io_callback(
             self.open,
-            (jax.ShapeDtypeStruct((), jnp.int32), self.batched(self._observation_space)),
+            (
+                jax.ShapeDtypeStruct((), jnp.int32),
+                self.batched(self._observation_space),
+            ),
             seed,
         )
         flags = jnp.zeros((self.num_envs,), bool)

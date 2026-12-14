@@ -38,9 +38,7 @@ class XLandMiniGrid(Environment):
         )
         return state, timestep
 
-    def step(
-        self, key: Key, state: Any, action: Array
-    ) -> tuple[Any, Timestep]:
+    def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         timestep = self._env.step(self.params, state, action)
         terminated = timestep.last() & (timestep.discount == 0.0)
         truncated = timestep.last() & (timestep.discount == 1.0)

@@ -4,9 +4,11 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import (NormalizeObservation,
-                                          NormalizeReward,
-                                          RecordEpisodeStatistics)
+from boonta.environments.wrappers import (
+    NormalizeObservation,
+    NormalizeReward,
+    RecordEpisodeStatistics,
+)
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter
 
@@ -18,7 +20,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     actor_learning_rate: float = 0.0003,
     critic_learning_rate: float = 0.0003,
     alpha_learning_rate: float = 0.0003,
@@ -44,7 +47,9 @@ def make(
                 ]
             ),
         ),
-        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
+        head=SquashedGaussian(
+            nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)
+        ),
     )
 
     critic = Network(
@@ -66,7 +71,9 @@ def make(
                 nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
                 nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                 nn.swish,
-                nn.Dense(algorithm.num_bins, dtype=jnp.float32, param_dtype=param_dtype),
+                nn.Dense(
+                    algorithm.num_bins, dtype=jnp.float32, param_dtype=param_dtype
+                ),
             ]
         ),
     )

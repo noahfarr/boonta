@@ -6,7 +6,10 @@ import yaml
 pytest.importorskip("hydra_plugins.hydra_submitit_launcher")
 
 from hydra_plugins.hydra_determined_launcher.launcher import (  # noqa: E402
-    DeterminedExecutor, DeterminedInfoWatcher, DeterminedSubmititLauncher)
+    DeterminedExecutor,
+    DeterminedInfoWatcher,
+    DeterminedSubmititLauncher,
+)
 
 
 def test_the_watcher_describes_only_unfinished_experiments():
@@ -14,7 +17,13 @@ def test_the_watcher_describes_only_unfinished_experiments():
     for ident in ("12", "3", "40"):
         watcher.register_job(ident)
     watcher._finished.add("40")
-    assert watcher._make_command() == ["det", "experiment", "describe", "--json", "3,12"]
+    assert watcher._make_command() == [
+        "det",
+        "experiment",
+        "describe",
+        "--json",
+        "3,12",
+    ]
 
 
 def test_the_watcher_reads_states_from_describe():
@@ -26,8 +35,16 @@ def test_the_watcher_reads_states_from_describe():
             {"experiment": {"id": 41, "state": "STATE_CANCELED"}},
         ]
     )
-    states = {ident: info["State"] for ident, info in DeterminedInfoWatcher().read_info(output).items()}
-    assert states == {"3": "RUNNING", "12": "COMPLETED", "40": "FAILED", "41": "CANCELLED"}
+    states = {
+        ident: info["State"]
+        for ident, info in DeterminedInfoWatcher().read_info(output).items()
+    }
+    assert states == {
+        "3": "RUNNING",
+        "12": "COMPLETED",
+        "40": "FAILED",
+        "41": "CANCELLED",
+    }
 
 
 def test_the_submission_never_restarts_by_default(tmp_path):
@@ -44,5 +61,7 @@ def test_hydra_discovers_the_launcher():
     from hydra.core.plugins import Plugins
     from hydra.plugins.launcher import Launcher
 
-    names = [launcher.__qualname__ for launcher in Plugins.instance().discover(Launcher)]
+    names = [
+        launcher.__qualname__ for launcher in Plugins.instance().discover(Launcher)
+    ]
     assert DeterminedSubmititLauncher.__qualname__ in names

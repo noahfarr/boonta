@@ -27,9 +27,9 @@ class Board(nn.Module):
         state = Flatten(start_dim=-3)(obs["board"])
         for _ in range(self.layers):
             state = nn.relu(
-                nn.Dense(
-                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
-                )(state)
+                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
+                    state
+                )
             )
         return {"state": state, "mask": obs["mask"]}
 

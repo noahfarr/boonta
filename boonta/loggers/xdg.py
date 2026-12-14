@@ -29,7 +29,9 @@ class XdgLogger:
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         path = artifact.encode(self.directory / f"{artifact.name}-{step}.mp4")
-        subprocess.Popen([opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(
+            [opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
         pass

@@ -16,7 +16,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):

@@ -26,7 +26,6 @@ class GymnaxState(WrapperState):
 
 
 class Gymnax(Environment):
-
     def __init__(self, env, params):
         self._env = env
         self._params = params
@@ -103,7 +102,9 @@ class Gymnax(Environment):
             finally:
                 plt.close(visualizer.fig)
             if not hasattr(visualizer, "im"):
-                raise NotImplementedError(f"gymnax has no renderer for {self._env.name}")
+                raise NotImplementedError(
+                    f"gymnax has no renderer for {self._env.name}"
+                )
             FigureCanvasAgg(visualizer.fig)
             self._visualizer = visualizer
         else:

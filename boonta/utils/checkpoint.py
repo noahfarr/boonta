@@ -13,7 +13,6 @@ import jax
 import jax.numpy as jnp
 from flax import serialization
 
-
 REMOTE = re.compile(r"^(?P<host>[A-Za-z0-9_.@-]{2,}):(?P<path>(?!//).+)$")
 LATEST = (
     'd={path}; [ -d "$d/checkpoints/latest" ] && d="$d/checkpoints/latest"; '
@@ -233,7 +232,8 @@ def load_checkpoint(path, target=None, fields=None):
         if isinstance(wanted, dict):
             if isinstance(node, dict):
                 partial_ok = not prefix or (
-                    include is not None and any(_is_prefix(prefix, pat) for pat in include)
+                    include is not None
+                    and any(_is_prefix(prefix, pat) for pat in include)
                 )
                 if not partial_ok:
                     expected = {
@@ -276,9 +276,11 @@ def load_checkpoint(path, target=None, fields=None):
             return raw
         template = align(raw, target)
         restored = jax.tree.map(
-            lambda leaf, ref: jax.device_put(jnp.asarray(leaf, ref.dtype), ref.sharding)
-            if isinstance(ref, jax.Array)
-            else leaf,
+            lambda leaf, ref: (
+                jax.device_put(jnp.asarray(leaf, ref.dtype), ref.sharding)
+                if isinstance(ref, jax.Array)
+                else leaf
+            ),
             serialization.from_state_dict(template, raw),
             template,
         )

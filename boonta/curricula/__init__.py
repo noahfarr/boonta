@@ -1,7 +1,6 @@
 from boonta.algorithms import Algorithm
-from boonta.utils.typing import Environment
-
 from boonta.podracers.podracer import Lap, Pit
+from boonta.utils.typing import Environment
 
 from . import league, neupl, plr
 from .curriculum import Curriculum

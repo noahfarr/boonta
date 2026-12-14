@@ -8,7 +8,6 @@ from .vectorize import Vectorize
 
 
 class PoolAutoReset(Vectorize):
-
     def __init__(self, env, num_envs: int, size: int, seed: int = 0):
         super().__init__(env, num_envs=num_envs)
         assert size > 0

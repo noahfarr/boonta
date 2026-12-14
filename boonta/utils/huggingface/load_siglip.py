@@ -84,9 +84,15 @@ def load_siglip(
         source, transform = sources[keys]
         value = nn.unbox(target)
         weight = transform(jnp.asarray(state[source]), value.shape).astype(value.dtype)
-        return target.replace_boxed(weight) if isinstance(target, nn.meta.AxisMetadata) else weight
+        return (
+            target.replace_boxed(weight)
+            if isinstance(target, nn.meta.AxisMetadata)
+            else weight
+        )
 
     params = jax.tree_util.tree_map_with_path(
-        leaf, template(stack, image_size), is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata)
+        leaf,
+        template(stack, image_size),
+        is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata),
     )
     return {"params": params}

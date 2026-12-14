@@ -19,7 +19,16 @@ def mon(level=STARTER, experience=0, health=1, full=1):
     return level, experience, health, full
 
 
-def ram(party=(), size=None, badges=0, flags=(), owned=(), place="REDS_HOUSE_2F", at=(3, 6), menu=False):
+def ram(
+    party=(),
+    size=None,
+    badges=0,
+    flags=(),
+    owned=(),
+    place="REDS_HOUSE_2F",
+    at=(3, 6),
+    menu=False,
+):
     image = np.zeros(gb.RAM_SIZE, np.uint8)
 
     def put(address, value, width=1):
@@ -55,9 +64,16 @@ def pay(monkeypatch):
         script = iter(later)
         frame = np.zeros((4, 4), np.uint8)
         monkeypatch.setattr(
-            gb, "advancer", lambda pool: lambda emulator, action: (emulator, frame, next(script))
+            gb,
+            "advancer",
+            lambda pool: lambda emulator, action: (emulator, frame, next(script)),
         )
-        env = gb.GameBoy(SimpleNamespace(close=lambda: None), (np.zeros(1, np.uint8), frame, start), pokemon, **weights)
+        env = gb.GameBoy(
+            SimpleNamespace(close=lambda: None),
+            (np.zeros(1, np.uint8), frame, start),
+            pokemon,
+            **weights,
+        )
         state, _ = env.init(jax.random.key(0))
         timesteps = []
         for _ in later:
@@ -72,11 +88,27 @@ def pay(monkeypatch):
     "image, expected",
     [
         pytest.param(ram(), 0, id="no party"),
-        pytest.param(ram([mon(5), mon(30)]), 5 + LEADER[0] - STARTER, id="capped at the first leader"),
-        pytest.param(ram([mon(5), mon(30)], badges=0b11), 5 + LEADER[2] - STARTER, id="a badge lifts the cap"),
-        pytest.param(ram([mon(5), mon(5)], badges=0b11), 5, id="under the cap pays as it is"),
-        pytest.param(ram([mon(10), mon(3)]), 10 + 3 - STARTER, id="a catch pays its level"),
-        pytest.param(ram([mon(5), mon(30), mon(99)], size=2), 5 + LEADER[0] - STARTER, id="beyond the party"),
+        pytest.param(
+            ram([mon(5), mon(30)]),
+            5 + LEADER[0] - STARTER,
+            id="capped at the first leader",
+        ),
+        pytest.param(
+            ram([mon(5), mon(30)], badges=0b11),
+            5 + LEADER[2] - STARTER,
+            id="a badge lifts the cap",
+        ),
+        pytest.param(
+            ram([mon(5), mon(5)], badges=0b11), 5, id="under the cap pays as it is"
+        ),
+        pytest.param(
+            ram([mon(10), mon(3)]), 10 + 3 - STARTER, id="a catch pays its level"
+        ),
+        pytest.param(
+            ram([mon(5), mon(30), mon(99)], size=2),
+            5 + LEADER[0] - STARTER,
+            id="beyond the party",
+        ),
     ],
 )
 def test_leveling_counts_party_levels_up_to_the_next_leaders_cap(image, expected):
@@ -86,14 +118,32 @@ def test_leveling_counts_party_levels_up_to_the_next_leaders_cap(image, expected
 @pytest.mark.parametrize(
     "image, expected",
     [
-        pytest.param(ram([mon(experience=1000), mon(experience=300)]), 1300, id="the whole party"),
-        pytest.param(ram([mon(experience=1000), mon(experience=300)], size=1), 1000, id="beyond the party"),
-        pytest.param(ram([mon(experience=0xFFFFFF)]), LEADER[0] ** 3, id="an impossible read clamps"),
-        pytest.param(ram([mon(experience=2959)]), LEADER[0] ** 3, id="clamped without a badge"),
-        pytest.param(ram([mon(experience=2959)], badges=0b1), 2959, id="a badge lifts the ceiling"),
+        pytest.param(
+            ram([mon(experience=1000), mon(experience=300)]), 1300, id="the whole party"
+        ),
+        pytest.param(
+            ram([mon(experience=1000), mon(experience=300)], size=1),
+            1000,
+            id="beyond the party",
+        ),
+        pytest.param(
+            ram([mon(experience=0xFFFFFF)]),
+            LEADER[0] ** 3,
+            id="an impossible read clamps",
+        ),
+        pytest.param(
+            ram([mon(experience=2959)]), LEADER[0] ** 3, id="clamped without a badge"
+        ),
+        pytest.param(
+            ram([mon(experience=2959)], badges=0b1),
+            2959,
+            id="a badge lifts the ceiling",
+        ),
     ],
 )
-def test_experience_counts_each_member_up_to_the_cube_of_the_next_leaders_level(image, expected):
+def test_experience_counts_each_member_up_to_the_cube_of_the_next_leaders_level(
+    image, expected
+):
     assert float(pokemon.earned(image)) == pytest.approx(expected)
 
 
@@ -101,12 +151,23 @@ def test_experience_counts_each_member_up_to_the_cube_of_the_next_leaders_level(
     "party, vitality, fainted",
     [
         pytest.param([], 0.0, False, id="no party"),
-        pytest.param([mon(health=10, full=20), mon(health=5, full=20)], 15 / 40, False, id="hurt"),
-        pytest.param([mon(health=10, full=20), mon(health=0, full=20)], 10 / 40, False, id="one down"),
-        pytest.param([mon(health=0, full=20), mon(health=0, full=20)], 0.0, True, id="all down"),
+        pytest.param(
+            [mon(health=10, full=20), mon(health=5, full=20)], 15 / 40, False, id="hurt"
+        ),
+        pytest.param(
+            [mon(health=10, full=20), mon(health=0, full=20)],
+            10 / 40,
+            False,
+            id="one down",
+        ),
+        pytest.param(
+            [mon(health=0, full=20), mon(health=0, full=20)], 0.0, True, id="all down"
+        ),
     ],
 )
-def test_vitality_is_the_party_health_fraction_and_fainting_needs_every_member_down(party, vitality, fainted):
+def test_vitality_is_the_party_health_fraction_and_fainting_needs_every_member_down(
+    party, vitality, fainted
+):
     assert float(pokemon.vitality(ram(party))) == pytest.approx(vitality)
     assert bool(pokemon.fainted(ram(party))) == fainted
 
@@ -128,12 +189,19 @@ def test_a_place_is_the_loaded_map_alone():
     places = [int(pokemon.place(ram(place=name))) for name in names]
     assert len(set(places)) == len(names)
     assert all(0 <= place < pokemon.NUM_MAPS for place in places)
-    assert int(pokemon.place(ram(place=names[0], badges=0b11, flags=(1, 2)))) == places[0]
+    assert (
+        int(pokemon.place(ram(place=names[0], badges=0b11, flags=(1, 2)))) == places[0]
+    )
 
 
 @pytest.mark.parametrize(
     "place, size",
-    [("PALLET_TOWN", 1.0), ("ROUTE_1", 2.0), ("VIRIDIAN_CITY", 4.0), ("REDS_HOUSE_2F", 64 / 360)],
+    [
+        ("PALLET_TOWN", 1.0),
+        ("ROUTE_1", 2.0),
+        ("VIRIDIAN_CITY", 4.0),
+        ("REDS_HOUSE_2F", 64 / 360),
+    ],
 )
 def test_a_map_is_sized_against_pallet_town(place, size):
     assert float(pokemon.extent(ram(place=place))) == pytest.approx(size)
@@ -142,13 +210,29 @@ def test_a_map_is_sized_against_pallet_town(place, size):
 @pytest.mark.parametrize(
     "fresh, gained, accepted",
     [
-        pytest.param(jnp.zeros(78, jnp.uint32).at[3].set(0b101), 2, True, id="a normal gain"),
-        pytest.param(jnp.zeros(78, jnp.uint32).at[0].set((1 << gb.BURST) - 1), gb.BURST, True, id="the largest burst"),
-        pytest.param(jnp.zeros(78, jnp.uint32).at[0].set((1 << (gb.BURST + 1)) - 1), 0, False, id="one bit too many"),
-        pytest.param(jnp.full(78, 0xFFFFFFFF, jnp.uint32), 0, False, id="a corrupt read"),
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[3].set(0b101), 2, True, id="a normal gain"
+        ),
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[0].set((1 << gb.BURST) - 1),
+            gb.BURST,
+            True,
+            id="the largest burst",
+        ),
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[0].set((1 << (gb.BURST + 1)) - 1),
+            0,
+            False,
+            id="one bit too many",
+        ),
+        pytest.param(
+            jnp.full(78, 0xFFFFFFFF, jnp.uint32), 0, False, id="a corrupt read"
+        ),
     ],
 )
-def test_sifting_flags_pays_a_normal_gain_and_refuses_a_corrupt_burst(fresh, gained, accepted):
+def test_sifting_flags_pays_a_normal_gain_and_refuses_a_corrupt_burst(
+    fresh, gained, accepted
+):
     held = jnp.zeros(78, jnp.uint32)
     kept, paid = gb.sift(held, fresh)
     assert float(paid) == gained
@@ -160,7 +244,13 @@ def test_sifting_flags_pays_a_normal_gain_and_refuses_a_corrupt_burst(fresh, gai
     [
         pytest.param(
             {"flag_reward": 1.0},
-            [ram(), ram(flags=(0, 1)), ram(flags=(0, 1, 2)), ram(flags=(0,)), ram(flags=(0, 1))],
+            [
+                ram(),
+                ram(flags=(0, 1)),
+                ram(flags=(0, 1, 2)),
+                ram(flags=(0,)),
+                ram(flags=(0, 1)),
+            ],
             [2.0, 1.0, 0.0, 0.0],
             id="flags",
         ),
@@ -178,13 +268,22 @@ def test_sifting_flags_pays_a_normal_gain_and_refuses_a_corrupt_burst(fresh, gai
         ),
         pytest.param(
             {"experience_reward": 0.01},
-            [ram([mon(experience=100)]), ram([mon(experience=600)]), ram([mon(experience=400)]), ram([mon(experience=2000)])],
+            [
+                ram([mon(experience=100)]),
+                ram([mon(experience=600)]),
+                ram([mon(experience=400)]),
+                ram([mon(experience=2000)]),
+            ],
             [5.0, 0.0, 14.0],
             id="experience",
         ),
         pytest.param(
             {"catch_reward": 1.0},
-            [ram([mon()], owned=(0,)), ram([mon()], owned=(0, 1, 2)), ram([mon()], owned=(0,))],
+            [
+                ram([mon()], owned=(0,)),
+                ram([mon()], owned=(0, 1, 2)),
+                ram([mon()], owned=(0,)),
+            ],
             [2.0, 0.0],
             id="catches",
         ),
@@ -200,13 +299,23 @@ def test_progress_is_paid_once_and_a_loss_is_never_refunded(pay, weights, rams, 
     [
         pytest.param(
             {"map_reward": 1.0},
-            [ram(place="REDS_HOUSE_2F"), ram(place="ROUTE_1"), ram(place="REDS_HOUSE_2F"), ram(place="ROUTE_1")],
+            [
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+            ],
             [2.0, 0.0, 0.0],
             id="a place",
         ),
         pytest.param(
             {"map_reward": 1.0},
-            [ram(place="REDS_HOUSE_2F"), ram(place="ROUTE_1"), ram(place="ROUTE_1", flags=(0,)), ram(place="REDS_HOUSE_2F")],
+            [
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+                ram(place="ROUTE_1", flags=(0,)),
+                ram(place="REDS_HOUSE_2F"),
+            ],
             [2.0, 0.0, 64 / 360],
             id="a place after a new flag",
         ),
@@ -218,7 +327,9 @@ def test_progress_is_paid_once_and_a_loss_is_never_refunded(pay, weights, rams, 
         ),
     ],
 )
-def test_a_place_or_tile_pays_its_first_visit_and_a_new_flag_starts_the_count_over(pay, weights, rams, paid):
+def test_a_place_or_tile_pays_its_first_visit_and_a_new_flag_starts_the_count_over(
+    pay, weights, rams, paid
+):
     rewards = [float(timestep.reward) for timestep in pay(rams, **weights)]
     np.testing.assert_allclose(rewards, paid, rtol=1e-5)
 
@@ -227,11 +338,19 @@ def test_a_place_or_tile_pays_its_first_visit_and_a_new_flag_starts_the_count_ov
     "rams, paid",
     [
         pytest.param(
-            [ram([mon(health=10, full=20)]), ram([mon(health=0, full=20)]), ram([mon(health=0, full=20)])],
+            [
+                ram([mon(health=10, full=20)]),
+                ram([mon(health=0, full=20)]),
+                ram([mon(health=0, full=20)]),
+            ],
             [-1.0, 0.0],
             id="a blackout costs once",
         ),
-        pytest.param([ram(), ram(menu=True), ram(menu=True), ram()], [-0.5, -0.5, 0.0], id="the menu costs each step it is open"),
+        pytest.param(
+            [ram(), ram(menu=True), ram(menu=True), ram()],
+            [-0.5, -0.5, 0.0],
+            id="the menu costs each step it is open",
+        ),
         pytest.param(
             [
                 ram([mon(health=10, full=20)]),
@@ -244,28 +363,46 @@ def test_a_place_or_tile_pays_its_first_visit_and_a_new_flag_starts_the_count_ov
             id="a revive after a blackout pays no heal",
         ),
         pytest.param(
-            [ram(), ram([mon(health=20, full=20)]), ram([mon(health=12, full=20)]), ram([mon(health=20, full=20)])],
+            [
+                ram(),
+                ram([mon(health=20, full=20)]),
+                ram([mon(health=12, full=20)]),
+                ram([mon(health=20, full=20)]),
+            ],
             [0.0, 0.0, 0.4],
             id="the starter is neither a heal nor a death",
         ),
         pytest.param(
-            [ram([mon(health=5, full=10)]), ram([mon(health=5, full=10), mon(health=10, full=10)])],
+            [
+                ram([mon(health=5, full=10)]),
+                ram([mon(health=5, full=10), mon(health=10, full=10)]),
+            ],
             [0.0],
             id="a catch pays no heal",
         ),
     ],
 )
-def test_penalties_and_heals_follow_the_party_without_ending_the_episode(pay, rams, paid):
+def test_penalties_and_heals_follow_the_party_without_ending_the_episode(
+    pay, rams, paid
+):
     timesteps = pay(rams, faint_penalty=1.0, heal_reward=1.0, menu_penalty=0.5)
-    np.testing.assert_allclose([float(timestep.reward) for timestep in timesteps], paid, rtol=1e-5)
-    assert not any(bool(timestep.terminated or timestep.truncated) for timestep in timesteps)
+    np.testing.assert_allclose(
+        [float(timestep.reward) for timestep in timesteps], paid, rtol=1e-5
+    )
+    assert not any(
+        bool(timestep.terminated or timestep.truncated) for timestep in timesteps
+    )
 
 
 @pytest.fixture(scope="module")
 def env():
     if not START.exists():
-        pytest.skip(f"no opening state at {START}; make it with hangar/scripts/opening_pokemon_red.py")
-    held = gb.make("pokemon_red", num_envs=1, num_threads=1, menu_penalty=0.01, tile_reward=1.0)
+        pytest.skip(
+            f"no opening state at {START}; make it with hangar/scripts/opening_pokemon_red.py"
+        )
+    held = gb.make(
+        "pokemon_red", num_envs=1, num_threads=1, menu_penalty=0.01, tile_reward=1.0
+    )
     yield held
     held.pool.close()
 
@@ -300,7 +437,9 @@ def test_random_play_raises_no_emulator_errors(env):
     assert env.pool.state_size < 65536
     for _ in range(200):
         key, k = jax.random.split(key)
-        state, _ = env.step(k, state, jax.random.randint(k, (), 0, env.pool.num_actions))
+        state, _ = env.step(
+            k, state, jax.random.randint(k, (), 0, env.pool.num_actions)
+        )
     assert env.pool.errors() == 0
 
 
@@ -324,4 +463,8 @@ def test_walking_one_tile_down_and_back_pays_the_new_tile_once(env):
     moved, first = env.step(key, state, jnp.int32(gb.ACTIONS.index("down")))
     back, second = env.step(key, moved, jnp.int32(gb.ACTIONS.index("up")))
     assert float(first.reward) == 1.0 and float(second.reward) == 0.0
-    assert int(pokemon.walk(moved.ram)) != int(pokemon.walk(state.ram)) == int(pokemon.walk(back.ram))
+    assert (
+        int(pokemon.walk(moved.ram))
+        != int(pokemon.walk(state.ram))
+        == int(pokemon.walk(back.ram))
+    )

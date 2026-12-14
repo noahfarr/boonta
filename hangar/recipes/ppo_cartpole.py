@@ -15,7 +15,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -27,10 +28,26 @@ def make(
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
-                    [nn.Dense(64, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(64, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)]
+                    [
+                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                        nn.tanh,
+                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                        nn.tanh,
+                        nn.Dense(
+                            num_actions, dtype=jnp.float32, param_dtype=param_dtype
+                        ),
+                    ]
                 )
             ),
-            critic=nn.Sequential([nn.Dense(64, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(64, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)]),
+            critic=nn.Sequential(
+                [
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                    nn.tanh,
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                    nn.tanh,
+                    nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
+                ]
+            ),
         ),
     )
 

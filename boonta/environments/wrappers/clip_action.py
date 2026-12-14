@@ -4,7 +4,6 @@ from .wrapper import Wrapper
 
 
 class ClipAction(Wrapper):
-
     def __init__(self, env, low=None, high=None):
         super().__init__(env)
         self.low = low

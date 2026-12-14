@@ -116,7 +116,9 @@ def make_episode_buffer(
         max_size=None,
     )
 
-    def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBufferState:
+    def add(
+        state: TrajectoryBufferState, trajectory: Trajectory
+    ) -> TrajectoryBufferState:
         return buffer.add(state, unpack(trajectory, add_batches))
 
     def sample(state: TrajectoryBufferState, key: Key) -> Trajectory:
@@ -128,9 +130,7 @@ def make_episode_buffer(
             key, size * time, (sample_batch_size,), p=weights / weights.sum()
         )
         return pack(
-            window(
-                state.experience, flat // time, flat % time, sample_sequence_length
-            )
+            window(state.experience, flat // time, flat % time, sample_sequence_length)
         )
 
     return buffer.replace(add=add, sample=sample)

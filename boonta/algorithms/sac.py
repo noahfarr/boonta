@@ -41,7 +41,6 @@ class SAC:
     target_entropy: float
     auxiliary_losses: tuple[Callable, ...] = ()
 
-
     @property
     def network(self) -> nn.Module:
         return self.actor
@@ -97,9 +96,7 @@ class SAC:
         ) -> tuple[Array, tuple[PyTree, Array]]:
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
-            dist = self.actor.apply(
-                state.params, next_observations, temperature=1.0
-            )
+            dist = self.actor.apply(state.params, next_observations, temperature=1.0)
             next_action, next_log_prob = dist.sample_and_log_prob(seed=key)
 
             next_q_value = remove_feature_axis(
@@ -107,9 +104,9 @@ class SAC:
                     state.target_critic_params, next_observations, next_action
                 )
             )
-            target_q_value = rewards + self.gamma * (
-                1.0 - terminations
-            ) * (jnp.min(next_q_value, axis=0) - alpha * next_log_prob)
+            target_q_value = rewards + self.gamma * (1.0 - terminations) * (
+                jnp.min(next_q_value, axis=0) - alpha * next_log_prob
+            )
 
             q_value, variables = self.critic.apply(
                 critic_params,
@@ -146,9 +143,7 @@ class SAC:
             loss = (alpha * log_prob - jnp.min(q_value, axis=0)).mean()
 
             def apply(params: PyTree) -> PyTree:
-                return self.actor.apply(
-                    params, observations, temperature=1.0
-                )
+                return self.actor.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(

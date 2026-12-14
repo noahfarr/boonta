@@ -7,8 +7,13 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics
-from boonta.networks import (ActorCritic, Categorical, FeatureExtractor,
-                             Gaussian, Network)
+from boonta.networks import (
+    ActorCritic,
+    Categorical,
+    FeatureExtractor,
+    Gaussian,
+    Network,
+)
 
 from . import recipe
 

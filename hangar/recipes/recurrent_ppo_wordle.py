@@ -126,7 +126,9 @@ def make(
         action_shape=(),
         prompt=prompt,
     )
-    game_length = len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
+    game_length = (
+        len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
+    )
     env = instantiate(environment.auto_reset, env)
 
     dtype = jnp.dtype(dtype)

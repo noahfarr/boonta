@@ -5,9 +5,9 @@ import jax.numpy as jnp
 import numpy as np
 from flax import struct
 
+from boonta import Timestep
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep
 from boonta.utils import Array, Key
 
 WORD_LENGTH = 5
@@ -61,7 +61,6 @@ def get_obs(state: EnvState) -> Array:
 
 
 class Wordle(Environment):
-
     def __init__(
         self,
         answer_pool: np.ndarray,
@@ -78,9 +77,7 @@ class Wordle(Environment):
         self.yellow_reward = yellow_reward
         self.green_reward = green_reward
 
-    def init(
-        self, key: Key
-    ) -> tuple[EnvState, Timestep]:
+    def init(self, key: Key) -> tuple[EnvState, Timestep]:
         num_answers, *_ = self.answer_pool.shape
         index = jax.random.randint(key, (), 0, num_answers)
         state = EnvState(

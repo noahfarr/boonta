@@ -10,7 +10,8 @@ from flax import struct
 from boonta import Timestep
 from boonta.utils import Array, Key
 
-from .. import build, load as load_library, register_targets
+from .. import build, register_targets
+from .. import load as load_library
 from ..environment import Environment
 from ..spaces import Space
 
@@ -62,7 +63,10 @@ def load():
         held.pokemon_destroy.argtypes = [ctypes.c_int32]
         register_targets(
             held,
-            {"pokemon_advance": "pokemon_ffi_advance", "pokemon_render": "pokemon_ffi_render"},
+            {
+                "pokemon_advance": "pokemon_ffi_advance",
+                "pokemon_render": "pokemon_ffi_render",
+            },
         )
         library = held
     return library
@@ -97,7 +101,13 @@ class Pool:
         self.obs_height = int(self.lib.pokemon_obs_height(self.handle))
         self.obs_width = int(self.lib.pokemon_obs_width(self.handle))
 
-    def press(self, action: int, hold: int | None = None, frames: int | None = None, slot: int = 0):
+    def press(
+        self,
+        action: int,
+        hold: int | None = None,
+        frames: int | None = None,
+        slot: int = 0,
+    ):
         self.lib.pokemon_press(
             self.handle,
             slot,
@@ -150,7 +160,10 @@ def advancer(pool: Pool):
         jax.ShapeDtypeStruct((RAM_SIZE,), jnp.uint8),
     )
     call = jax.ffi.ffi_call(
-        "pokemon_advance", shapes, vmap_method="broadcast_all", input_output_aliases={0: 0}
+        "pokemon_advance",
+        shapes,
+        vmap_method="broadcast_all",
+        input_output_aliases={0: 0},
     )
 
     def advance(state, action):
@@ -257,8 +270,12 @@ class GameBoy(Environment):
         self._render = renderer(pool)
         emulator, frame, ram = snapshot
         ram = jnp.asarray(ram)
-        visited, _ = _visit(jnp.zeros((game.NUM_MAPS + 31) // 32, jnp.uint32), game.place(ram))
-        walked, _ = _visit(jnp.zeros((game.NUM_CELLS + 31) // 32, jnp.uint32), game.walk(ram))
+        visited, _ = _visit(
+            jnp.zeros((game.NUM_MAPS + 31) // 32, jnp.uint32), game.place(ram)
+        )
+        walked, _ = _visit(
+            jnp.zeros((game.NUM_CELLS + 31) // 32, jnp.uint32), game.walk(ram)
+        )
         self.start = GameBoyState(
             emulator=jnp.asarray(emulator),
             frames=jnp.repeat(jnp.asarray(frame)[None], stack, axis=0),
@@ -284,7 +301,9 @@ class GameBoy(Environment):
         }
 
     def tally(self, state: GameBoyState, fell: Array, mending: Array) -> dict:
-        info = jax.tree.map(lambda value: value.astype(jnp.float32), self.game.annotate(state.ram))
+        info = jax.tree.map(
+            lambda value: value.astype(jnp.float32), self.game.annotate(state.ram)
+        )
         info["maps"] = _visits(state.visited).astype(jnp.float32)
         info["tiles"] = _visits(state.walked).astype(jnp.float32)
         info["deaths"] = fell.astype(jnp.float32) * self._horizon
@@ -299,10 +318,14 @@ class GameBoy(Environment):
             reward=jnp.zeros((), jnp.float32),
             terminated=jnp.ones((), bool),
             truncated=jnp.zeros((), bool),
-            info=self.tally(self.start, jnp.zeros((), bool), jnp.zeros((), jnp.float32)),
+            info=self.tally(
+                self.start, jnp.zeros((), bool), jnp.zeros((), jnp.float32)
+            ),
         )
 
-    def step(self, key: Key, state: GameBoyState, action: Array) -> tuple[GameBoyState, Timestep]:
+    def step(
+        self, key: Key, state: GameBoyState, action: Array
+    ) -> tuple[GameBoyState, Timestep]:
         game = self.game
         emulator, frame, ram = self._advance(state.emulator, action)
 
@@ -364,9 +387,14 @@ class GameBoy(Environment):
         return {
             "image": Space(shape=shape, dtype=jnp.uint8, low=0, high=255),
             "tiles": Space(shape=(1, *shape[1:]), dtype=jnp.uint8, low=0, high=255),
-            "flags": Space(shape=self.game.bits(blank).shape, dtype=jnp.uint8, low=0, high=1),
+            "flags": Space(
+                shape=self.game.bits(blank).shape, dtype=jnp.uint8, low=0, high=1
+            ),
             "vitals": Space(
-                shape=self.game.vitals(blank).shape, dtype=jnp.float32, low=0.0, high=1.0
+                shape=self.game.vitals(blank).shape,
+                dtype=jnp.float32,
+                low=0.0,
+                high=1.0,
             ),
         }
 
@@ -424,4 +452,6 @@ def make(
         num_threads=num_threads,
         seed=seed,
     )
-    return GameBoy(pool, start(pool, START_STATES / f"{env_id}.bin"), games[env_id], **kwargs)
+    return GameBoy(
+        pool, start(pool, START_STATES / f"{env_id}.bin"), games[env_id], **kwargs
+    )

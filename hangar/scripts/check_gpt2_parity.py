@@ -78,9 +78,13 @@ def network_parameters(reference, stack):
             "embed": {"embedding": array(reference, "transformer.wte.weight")}
         },
         "torso": {
-            "position_embedding": {"embedding": array(reference, "transformer.wpe.weight")},
+            "position_embedding": {
+                "embedding": array(reference, "transformer.wpe.weight")
+            },
             **{
-                f"layers_{index}": layer_parameters(reference, index, stack.num_heads, head_dim)
+                f"layers_{index}": layer_parameters(
+                    reference, index, stack.num_heads, head_dim
+                )
                 for index in range(stack.num_layers)
             },
             "output_norm": {
@@ -99,16 +103,22 @@ def main():
     args = parser.parse_args()
 
     positions = args.length + 1
-    windows = np.memmap(args.tokens, dtype="<u2", mode="r")[: args.batch_size * positions]
+    windows = np.memmap(args.tokens, dtype="<u2", mode="r")[
+        : args.batch_size * positions
+    ]
     windows = np.asarray(windows, np.int32).reshape(args.batch_size, positions)
     inputs, targets = windows[:, :-1], windows[:, 1:]
 
     reference_model = GPT2LMHeadModel.from_pretrained(MODEL_ID).eval()
     with torch.no_grad():
-        reference_logits = reference_model(torch.as_tensor(inputs, dtype=torch.long)).logits
+        reference_logits = reference_model(
+            torch.as_tensor(inputs, dtype=torch.long)
+        ).logits
     reference_logits = reference_logits.cpu().numpy()
     reference_log_probs = jax.nn.log_softmax(jnp.asarray(reference_logits), axis=-1)
-    reference_loss = -jnp.take_along_axis(reference_log_probs, targets[..., None], axis=-1).mean()
+    reference_loss = -jnp.take_along_axis(
+        reference_log_probs, targets[..., None], axis=-1
+    ).mean()
 
     stack = GPT2(
         features=FEATURES,
@@ -121,7 +131,9 @@ def main():
     params = network_parameters(reference_model.state_dict(), stack)
     parameter_count = sum(leaf.size for leaf in jax.tree.leaves(params))
     if parameter_count != EXPECTED_PARAMETERS:
-        raise ValueError(f"Expected {EXPECTED_PARAMETERS} parameters, got {parameter_count}")
+        raise ValueError(
+            f"Expected {EXPECTED_PARAMETERS} parameters, got {parameter_count}"
+        )
 
     done = np.zeros(inputs.shape, bool)
     done[:, 0] = True

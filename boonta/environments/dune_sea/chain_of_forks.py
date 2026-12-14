@@ -3,9 +3,9 @@ import jax.numpy as jnp
 import numpy as np
 from flax import struct
 
+from boonta import Timestep
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep
 from boonta.utils import Array, Key
 
 
@@ -73,7 +73,9 @@ class ChainOfForks(Environment):
         hazard: float = 0.005,
         seed: int = 0,
     ):
-        start, successor, reward, terminal, rows, columns = layout(depth, length, lure, seed)
+        start, successor, reward, terminal, rows, columns = layout(
+            depth, length, lure, seed
+        )
         self.depth = depth
         self.hazard = hazard
         self.start = start
@@ -102,7 +104,9 @@ class ChainOfForks(Environment):
             truncated=jnp.bool_(False),
         )
 
-    def step(self, key: Key, state: ChainOfForksState, action: Array) -> tuple[ChainOfForksState, Timestep]:
+    def step(
+        self, key: Key, state: ChainOfForksState, action: Array
+    ) -> tuple[ChainOfForksState, Timestep]:
         cell = self.successor[state.cell, action]
         perished = jax.random.bernoulli(key, self.hazard)
         state = ChainOfForksState(cell=cell)

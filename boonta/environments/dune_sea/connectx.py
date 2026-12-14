@@ -2,9 +2,9 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
+from boonta import Timestep
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep
 from boonta.utils import Array, Key
 
 DIRECTIONS = ((0, 1), (1, 0), (1, 1), (1, -1))
@@ -63,7 +63,9 @@ class ConnectX(Environment):
         for distance in range(1, self.inarow):
             r, c = row + distance * down, column + distance * across
             inside = (r >= 0) & (r < self.rows) & (c >= 0) & (c < self.columns)
-            cell = board[jnp.clip(r, 0, self.rows - 1), jnp.clip(c, 0, self.columns - 1)]
+            cell = board[
+                jnp.clip(r, 0, self.rows - 1), jnp.clip(c, 0, self.columns - 1)
+            ]
             alive = alive & inside & (cell == piece)
             length = length + alive
         return length
@@ -120,7 +122,9 @@ class Uniform:
     def init(self, key: Key, timestep: Timestep) -> tuple[None, None]:
         return None, None
 
-    def step(self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0):
+    def step(
+        self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0
+    ):
         mask = timestep.obs["mask"]
         action = jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
         return state, carry, action, {}
@@ -148,12 +152,16 @@ class Negamax:
 
     def move(self, view: Array, key: Key) -> Array:
         values = self.search(self.game.restore(view, 0), self.depth)
-        return jax.random.categorical(key, jnp.where(values == values.max(), 0.0, -jnp.inf))
+        return jax.random.categorical(
+            key, jnp.where(values == values.max(), 0.0, -jnp.inf)
+        )
 
     def init(self, key: Key, timestep: Timestep) -> tuple[None, None]:
         return None, None
 
-    def step(self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0):
+    def step(
+        self, state, carry, key: Key, timestep: Timestep, temperature: float = 1.0
+    ):
         board = timestep.obs["board"]
         keys = jax.random.split(key, board.shape[0])
         return state, carry, jax.vmap(self.move)(board, keys), {}

@@ -66,7 +66,9 @@ class BluffJAX(Environment):
         width = obs.shape[-1]
         num_actions = self._env.action_space().n
         return {
-            "observation": Space((self.num_agents, width), jnp.float32, -jnp.inf, jnp.inf),
+            "observation": Space(
+                (self.num_agents, width), jnp.float32, -jnp.inf, jnp.inf
+            ),
             "mask": Space((self.num_agents, num_actions), jnp.bool_, 0, 1),
         }
 

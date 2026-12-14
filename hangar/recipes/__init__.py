@@ -108,7 +108,11 @@ def load_agent(run: str):
     from boonta.artifacts.trueskill import Agent
     from boonta.utils import load_checkpoint
 
-    folder = next(folder for folder in (Path(run), *Path(run).parents) if (folder / ".hydra").is_dir())
+    folder = next(
+        folder
+        for folder in (Path(run), *Path(run).parents)
+        if (folder / ".hydra").is_dir()
+    )
     podracer = make(OmegaConf.load(folder / ".hydra" / "config.yaml"))
     template = jax.tree.map(
         lambda leaf: jax.ShapeDtypeStruct(leaf.shape, leaf.dtype),

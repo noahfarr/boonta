@@ -44,9 +44,7 @@ class RecurrentDQN:
     def init(self, key: Key, timestep: Timestep) -> tuple[RecurrentDQNState, PyTree]:
         network_key, carry_key = jax.random.split(key)
 
-        carry = self.network.initialize_carry(
-            carry_key, (*timestep.reward.shape, 1)
-        )
+        carry = self.network.initialize_carry(carry_key, (*timestep.reward.shape, 1))
         sequence = timestep.to_sequence()
         params = self.network.init(
             network_key,
@@ -141,9 +139,9 @@ class RecurrentDQN:
                 temperature=1.0,
             )
             next_q_values = next_dist.preferences
-            target_q_value = rewards + self.gamma * (
-                1.0 - terminations
-            ) * jnp.max(next_q_values, axis=-1)
+            target_q_value = rewards + self.gamma * (1.0 - terminations) * jnp.max(
+                next_q_values, axis=-1
+            )
 
             (_, dist), variables = self.network.apply(
                 params,
@@ -155,9 +153,7 @@ class RecurrentDQN:
             )
             q_values = dist.preferences
             q_value = remove_feature_axis(
-                jnp.take_along_axis(
-                    q_values, add_feature_axis(actions), axis=-1
-                )
+                jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
             )
             td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()

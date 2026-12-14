@@ -5,11 +5,12 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import lox
-from boonta.algorithms import Algorithm
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
+
 from boonta import Timestep, Trajectory
+from boonta.algorithms import Algorithm
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
@@ -39,7 +40,11 @@ class Anakin:
         algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
-            state.algorithm_state, state.carry, algorithm_key, state.timestep, temperature
+            state.algorithm_state,
+            state.carry,
+            algorithm_key,
+            state.timestep,
+            temperature,
         )
         environment_state, timestep = self.environment.step(
             environment_key, state.environment_state, action
@@ -83,7 +88,9 @@ class Anakin:
 
         shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key)
         partition_spec = get_partition_spec(shapes)
-        return auto_axes(lambda key: nn.unbox(init_fn(key)), out_sharding=partition_spec)(key)
+        return auto_axes(
+            lambda key: nn.unbox(init_fn(key)), out_sharding=partition_spec
+        )(key)
 
     @property
     def batch_size(self) -> int:
@@ -125,10 +132,15 @@ class Anakin:
             state = state.replace(algorithm_state=algorithm_state, pit_state=pit_state)
             return self.pit(call_key, state)
 
-        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        partition_spec = jax.tree.map(
+            lambda leaf: jax.typeof(leaf).sharding.spec, state
+        )
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
-            lambda state, key: (auto_axes(step, out_sharding=partition_spec)(state, key), None),
+            lambda state, key: (
+                auto_axes(step, out_sharding=partition_spec)(state, key),
+                None,
+            ),
             state,
             keys,
         )
@@ -160,11 +172,12 @@ class Anakin:
             self.environment.close(state.environment_state)
             return state
 
-        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        partition_spec = jax.tree.map(
+            lambda leaf: jax.typeof(leaf).sharding.spec, state
+        )
         return auto_axes(evaluate_fn, out_sharding=partition_spec)(state, key)
 
     @partial(jax.jit, static_argnums=0)
     def close(self, state: AnakinState) -> AnakinState:
         self.environment.close(state.environment_state)
         return state
-

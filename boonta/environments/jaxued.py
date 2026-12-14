@@ -37,9 +37,7 @@ class JaxUED(Environment):
         return jax.tree.map(_strong_leaf, state)
 
     def cut(self, state: Any, reward: Array, done: Array) -> Array:
-        unlimited = self._params.replace(
-            max_steps_in_episode=jnp.iinfo(jnp.int32).max
-        )
+        unlimited = self._params.replace(max_steps_in_episode=jnp.iinfo(jnp.int32).max)
         return done & ~self._env.is_terminal(state, unlimited)
 
     def init(self, key: Key) -> tuple[Any, Timestep]:

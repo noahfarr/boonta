@@ -4,9 +4,13 @@ import numpy as np
 import pytest
 from flax import struct
 
-from boonta.buffers import (every_step, importance_weights, make_episode_buffer,
-                            make_prioritised_episode_buffer)
 from boonta import Trajectory
+from boonta.buffers import (
+    every_step,
+    importance_weights,
+    make_episode_buffer,
+    make_prioritised_episode_buffer,
+)
 
 ROWS, TIME, LENGTH, BATCH, EPISODE = 2, 32, 4, 256, 5
 
@@ -79,7 +83,9 @@ def test_sequences_start_at_episode_starts(make):
 def test_a_full_buffer_never_wraps_past_the_write_head(make):
     buffer = build(make, every_step)
     values = np.asarray(
-        unpack(buffer.sample(fill(buffer, TIME + 13), jax.random.key(0))).timesteps.value
+        unpack(
+            buffer.sample(fill(buffer, TIME + 13), jax.random.key(0))
+        ).timesteps.value
     )
     np.testing.assert_array_equal(np.diff(values, axis=0), 1.0)
     assert values.min() >= 13
@@ -112,7 +118,9 @@ def test_set_priorities_biases_sampling():
     sampled = buffer.sample(state, jax.random.key(0))
     starts = np.asarray(sampled.experience.timesteps.value)[0]
     assert np.mean(starts == 3.0) > 0.5
-    np.testing.assert_array_equal(np.asarray(sampled.indices) % TIME, starts.astype(int))
+    np.testing.assert_array_equal(
+        np.asarray(sampled.indices) % TIME, starts.astype(int)
+    )
 
 
 def test_importance_weights_are_largest_for_the_rarest_samples():

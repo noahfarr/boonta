@@ -15,11 +15,11 @@ import jax.numpy as jnp
 from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 
+from boonta import Trajectory
 from boonta.algorithms.wrappers import Wrapper as AlgorithmWrapper
 from boonta.environments.wrappers import Wrapper as EnvironmentWrapper
 from boonta.podracers.podracer import Lap, Pit
-from boonta import Trajectory
-from hangar import recipes
+
 
 def compose(overrides):
     with hydra.initialize(version_base=None, config_path="../config"):

@@ -5,6 +5,7 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import optax
+from dummies import Episodes, demonstrations, flatten
 from jax.sharding import NamedSharding
 
 from boonta.algorithms.bc import BC
@@ -24,19 +25,33 @@ from boonta.algorithms.reppo import REPPO
 from boonta.algorithms.sac import SAC
 from boonta.algorithms.wrappers import Magnet
 from boonta.buffers import make_blockwise_buffer
-from boonta.environments.wrappers import (Group,
-                                          RecordEpisodeStatistics,
-                                          SameStepAutoReset)
-from boonta.networks import (RNN, SSM, ActorCritic, Categorical,
-                             EpsilonGreedy, FeatureExtractor, Gaussian,
-                             Highway, MinGRUCell, Network, RTUCell,
-                             SelfAttention, SquashedGaussian, Tower,
-                             causal_attention_mask, llama, repeat)
+from boonta.environments.wrappers import (
+    Group,
+    RecordEpisodeStatistics,
+    SameStepAutoReset,
+)
+from boonta.networks import (
+    RNN,
+    SSM,
+    ActorCritic,
+    Categorical,
+    EpsilonGreedy,
+    FeatureExtractor,
+    Gaussian,
+    Highway,
+    MinGRUCell,
+    Network,
+    RTUCell,
+    SelfAttention,
+    SquashedGaussian,
+    Tower,
+    causal_attention_mask,
+    llama,
+    repeat,
+)
 from boonta.networks.layers import Identity, Parameter
 from boonta.podracers import anakin, quadinaros, sebulba
 from boonta.utils import mesh
-
-from dummies import Episodes, demonstrations, flatten
 
 WIDTH = 32
 
@@ -68,13 +83,19 @@ def megatron():
             [
                 nn.Dense(
                     WIDTH,
-                    kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("data", "model")),
-                    bias_init=nn.with_partitioning(nn.initializers.zeros_init(), ("model",)),
+                    kernel_init=nn.with_partitioning(
+                        nn.initializers.lecun_normal(), ("data", "model")
+                    ),
+                    bias_init=nn.with_partitioning(
+                        nn.initializers.zeros_init(), ("model",)
+                    ),
                 ),
                 nn.relu,
                 nn.Dense(
                     WIDTH,
-                    kernel_init=nn.with_partitioning(nn.initializers.lecun_normal(), ("model", "data")),
+                    kernel_init=nn.with_partitioning(
+                        nn.initializers.lecun_normal(), ("model", "data")
+                    ),
                 ),
                 nn.relu,
             ]
@@ -197,7 +218,9 @@ def group(environment, num_envs, num_steps, group_size, gamma=0.99):
 
 
 def shards_as(leaf, spec):
-    return leaf.sharding.is_equivalent_to(NamedSharding(leaf.sharding.mesh, spec), leaf.ndim)
+    return leaf.sharding.is_equivalent_to(
+        NamedSharding(leaf.sharding.mesh, spec), leaf.ndim
+    )
 
 
 def online(algorithm, environment, num_envs, num_steps, devices=1):
@@ -373,7 +396,10 @@ def pqn(
     auxiliary_losses=(),
 ):
     algorithm = PQN(
-        num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65,
+        num_minibatches=4,
+        update_epochs=2,
+        gamma=0.99,
+        q_lambda=0.65,
         network=Network(
             feature_extractor=encoder(),
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
@@ -387,7 +413,9 @@ def pqn(
 
 def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = DQN(
-        updates_per_step=4, gamma=0.99, tau=0.05,
+        updates_per_step=4,
+        gamma=0.99,
+        tau=0.05,
         network=Network(
             feature_extractor=encoder(),
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
@@ -536,7 +564,10 @@ def recurrent_pqn(
     torso=None,
 ):
     algorithm = RecurrentPQN(
-        num_minibatches=4, update_epochs=2, gamma=0.99, q_lambda=0.65,
+        num_minibatches=4,
+        update_epochs=2,
+        gamma=0.99,
+        q_lambda=0.65,
         network=Network(
             feature_extractor=encoder(),
             torso=torso or gru(),
@@ -551,7 +582,9 @@ def recurrent_pqn(
 
 def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentDQN(
-        updates_per_step=4, gamma=0.99, tau=0.05,
+        updates_per_step=4,
+        gamma=0.99,
+        tau=0.05,
         network=Network(
             feature_extractor=encoder(),
             torso=gru(),
@@ -590,7 +623,9 @@ def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()
 def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
     algorithm = BC(
         batch_size=batch_size,
-        network=Network(feature_extractor=feature_extractor or encoder(), head=policy(environment)),
+        network=Network(
+            feature_extractor=feature_extractor or encoder(), head=policy(environment)
+        ),
         optimizer=adam(),
         auxiliary_losses=auxiliary_losses,
     )
@@ -600,7 +635,9 @@ def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
 
 def iql(environment, batch_size=64, auxiliary_losses=()):
     algorithm = IQL(
-        gamma=0.99, tau=0.05, batch_size=batch_size,
+        gamma=0.99,
+        tau=0.05,
+        batch_size=batch_size,
         actor=Network(feature_extractor=encoder(), head=policy(environment)),
         critic=critics(),
         value=Network(feature_extractor=encoder(), head=nn.Dense(1)),
@@ -623,6 +660,4 @@ def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(demonstrations(environment, jax.random.key(7), 256))
-    return offline(
-        algorithm, environment, dataset, (batch_size, environment.shortest)
-    )
+    return offline(algorithm, environment, dataset, (batch_size, environment.shortest))

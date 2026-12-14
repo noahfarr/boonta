@@ -86,7 +86,9 @@ class WandbLogger:
             self.run.log(dict(artifact.data), step=step)
         elif isinstance(artifact, Text):
             escaped = html.escape(str(artifact.data))
-            self.run.log({artifact.name: wandb.Html(f"<pre>{escaped}</pre>")}, step=step)
+            self.run.log(
+                {artifact.name: wandb.Html(f"<pre>{escaped}</pre>")}, step=step
+            )
         elif isinstance(artifact, Video):
             with tempfile.TemporaryDirectory() as directory:
                 path = artifact.encode(f"{directory}/{artifact.name}.mp4")

@@ -9,9 +9,9 @@ import numpy as np
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
+from boonta import Timestep, Trajectory
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)
@@ -156,7 +156,9 @@ class Team(Environment):
         return jax.vmap(self.environment.step)(keys, state, action)
 
     def update(self, state, key, **kwargs):
-        return jax.vmap(lambda state: self.environment.update(state, key, **kwargs))(state)
+        return jax.vmap(lambda state: self.environment.update(state, key, **kwargs))(
+            state
+        )
 
     def action_mask(self, state):
         return jax.vmap(self.environment.action_mask)(state)
@@ -350,7 +352,9 @@ def space(leaf):
     if isinstance(leaf, dict):
         return gym.spaces.Dict({name: space(value) for name, value in leaf.items()})
     leaf = np.asarray(leaf)
-    bound = np.iinfo(leaf.dtype).max if np.issubdtype(leaf.dtype, np.integer) else np.inf
+    bound = (
+        np.iinfo(leaf.dtype).max if np.issubdtype(leaf.dtype, np.integer) else np.inf
+    )
     return gym.spaces.Box(-bound, bound, leaf.shape[1:], leaf.dtype)
 
 

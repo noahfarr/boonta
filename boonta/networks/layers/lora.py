@@ -1,8 +1,9 @@
 import flax.linen as nn
 import jax
 
-from ..quantization import QuantizedArray
 from boonta.utils.typing import PyTree
+
+from ..quantization import QuantizedArray
 
 
 class LoRA(nn.Module):
@@ -29,5 +30,7 @@ class LoRA(nn.Module):
         return jax.tree_util.tree_map_with_path(
             adapt_leaf,
             params,
-            is_leaf=lambda leaf: isinstance(leaf, (QuantizedArray, nn.meta.AxisMetadata)),
+            is_leaf=lambda leaf: isinstance(
+                leaf, (QuantizedArray, nn.meta.AxisMetadata)
+            ),
         )

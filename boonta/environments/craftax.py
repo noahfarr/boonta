@@ -33,9 +33,7 @@ class Craftax(Environment):
         )
         return state, timestep
 
-    def step(
-        self, key: Key, state: Any, action: Array
-    ) -> tuple[Any, Timestep]:
+    def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         params = self._env.default_params
         obs, state, reward, done, info = self._env.step_env(key, state, action, params)
         timestep = Timestep(
@@ -71,7 +69,9 @@ class Craftax(Environment):
             self._renderer = jax.jit(
                 renderer.render_craftax_pixels, static_argnames="block_pixel_size"
             )
-        return jnp.clip(self._renderer(state, block_pixel_size=block), 0, 255).astype(jnp.uint8)
+        return jnp.clip(self._renderer(state, block_pixel_size=block), 0, 255).astype(
+            jnp.uint8
+        )
 
 
 def make(env_id, **kwargs):

@@ -10,9 +10,9 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import EMA, Array, Key, PyTree, remove_feature_axis
 
-from boonta.target_estimators import generalized_advantage_estimator
 from .wrapper import Wrapper, WrapperState
 
 
@@ -113,7 +113,12 @@ class RND(Wrapper):
         )
 
     def step(
-        self, state: RNDState, carry: PyTree, key: Key, timestep: Timestep, temperature: float = 1.0
+        self,
+        state: RNDState,
+        carry: PyTree,
+        key: Key,
+        timestep: Timestep,
+        temperature: float = 1.0,
     ) -> tuple[RNDState, PyTree, Array, PyTree]:
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state, carry, key, timestep, temperature

@@ -5,8 +5,14 @@ import jax.numpy as jnp
 
 from boonta.utils.typing import Array, Carry, Dtype, Key
 
-from ..blocks import (GLU, Block, SelfAttention, broadcast_carry,
-                      causal_attention_mask, rotary_positional_embedding)
+from ..blocks import (
+    GLU,
+    Block,
+    SelfAttention,
+    broadcast_carry,
+    causal_attention_mask,
+    rotary_positional_embedding,
+)
 
 
 class GemmaLayer(Block):

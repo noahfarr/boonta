@@ -9,6 +9,7 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import q_lambda
 from boonta.utils import (
     add_feature_axis,
     canonicalize_dtype,
@@ -17,8 +18,6 @@ from boonta.utils import (
     remove_time_axis,
 )
 from boonta.utils.typing import Array, Key, PyTree
-
-from boonta.target_estimators import q_lambda
 
 
 @struct.dataclass(frozen=True)
@@ -43,9 +42,7 @@ class RecurrentPQN:
     def init(self, key: Key, timestep: Timestep) -> tuple[RecurrentPQNState, PyTree]:
         network_key, carry_key = jax.random.split(key)
 
-        carry = self.network.initialize_carry(
-            carry_key, (*timestep.reward.shape, 1)
-        )
+        carry = self.network.initialize_carry(carry_key, (*timestep.reward.shape, 1))
         sequence = timestep.to_sequence()
         params = self.network.init(
             network_key,
@@ -107,9 +104,7 @@ class RecurrentPQN:
             )
             q_values = dist.preferences
             q_value = remove_feature_axis(
-                jnp.take_along_axis(
-                    q_values, add_feature_axis(actions), axis=-1
-                )
+                jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
             )
             target_q_value = aux["target_q_value"]
             td_error = (q_value - target_q_value) * (1.0 - truncations)

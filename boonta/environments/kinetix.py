@@ -88,15 +88,21 @@ class Kinetix(Environment):
             from kinetix.render.renderer_pixels import make_render_pixels
 
             static = self._env.static_env_params.replace(downscale=downscale)
-            self._renderers[downscale] = jax.jit(make_render_pixels(self._params, static))
+            self._renderers[downscale] = jax.jit(
+                make_render_pixels(self._params, static)
+            )
         pixels = self._renderers[downscale](state)
         return pixels.transpose(1, 0, 2)[::-1].astype(jnp.uint8)
 
 
 def level_sampler():
     from jax2d.engine import PhysicsEngine
-    from kinetix.environment import (EnvParams, StaticEnvParams, UEDParams,
-                                     sample_kinetix_level)
+    from kinetix.environment import (
+        EnvParams,
+        StaticEnvParams,
+        UEDParams,
+        sample_kinetix_level,
+    )
 
     env_params, static_env_params, ued_params = (
         EnvParams(),
@@ -123,9 +129,15 @@ def make(
     levels=None,
 ):
     from jax2d.engine import PhysicsEngine
-    from kinetix.environment import (ActionType, EnvParams, ObservationType,
-                                     StaticEnvParams, UEDParams,
-                                     make_kinetix_env, sample_kinetix_level)
+    from kinetix.environment import (
+        ActionType,
+        EnvParams,
+        ObservationType,
+        StaticEnvParams,
+        UEDParams,
+        make_kinetix_env,
+        sample_kinetix_level,
+    )
 
     env_params = env_params or EnvParams()
     static_env_params = static_env_params or StaticEnvParams()

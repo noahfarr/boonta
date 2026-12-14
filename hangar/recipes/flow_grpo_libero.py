@@ -9,7 +9,7 @@ from boonta import environments
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import Group, RecordEpisodeStatistics
 from boonta.environments.wrappers.wrapper import Wrapper
-from boonta.networks import Network, PI0, ViT
+from boonta.networks import PI0, Network, ViT
 from boonta.networks.architectures.pi0 import Expert
 from boonta.networks.layers import LoRA
 from boonta.networks.pretrained import init_fn

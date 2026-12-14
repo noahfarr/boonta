@@ -7,9 +7,9 @@ from flax import linen as nn
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from ..kernels import get_attention_implementation
 from boonta.utils.typing import Array, Dtype, Key
 
+from ..kernels import get_attention_implementation
 from .block import Block
 
 
@@ -25,8 +25,12 @@ class SelfAttentionCarry:
 
 @struct.dataclass
 class TensorParallelSelfAttentionCarry(SelfAttentionCarry):
-    key: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
-    value: Array = struct.field(metadata={"partition_spec": P("data", None, "model", None)})
+    key: Array = struct.field(
+        metadata={"partition_spec": P("data", None, "model", None)}
+    )
+    value: Array = struct.field(
+        metadata={"partition_spec": P("data", None, "model", None)}
+    )
 
 
 def causal_attention_mask(
@@ -77,17 +81,17 @@ class SelfAttention(Block):
     ) -> tuple[SelfAttentionCarry, Array]:
         batch_size, sequence_length, *_ = x.shape
         context_length = self.context_length or sequence_length
-        assert (
-            segments is not None or sequence_length <= context_length
-        ), f"sequence_length must be less than or equal to context_length, but was sequence_length: {sequence_length}, context_length: {context_length}"
-        assert (
-            self.head_dim is not None or self.features % self.num_heads == 0
-        ), f"features must be divisible by num_heads, but was features: {self.features}, num_heads: {self.num_heads}"
+        assert segments is not None or sequence_length <= context_length, (
+            f"sequence_length must be less than or equal to context_length, but was sequence_length: {sequence_length}, context_length: {context_length}"
+        )
+        assert self.head_dim is not None or self.features % self.num_heads == 0, (
+            f"features must be divisible by num_heads, but was features: {self.features}, num_heads: {self.num_heads}"
+        )
 
         num_groups = self.num_groups or self.num_heads
-        assert (
-            self.num_heads % num_groups == 0
-        ), f"num_heads must be divisible by num_groups, but was num_heads: {self.num_heads}, num_groups: {num_groups}"
+        assert self.num_heads % num_groups == 0, (
+            f"num_heads must be divisible by num_groups, but was num_heads: {self.num_heads}, num_groups: {num_groups}"
+        )
 
         head_dim = self.head_dim or self.features // self.num_heads
 
@@ -148,10 +152,16 @@ class SelfAttention(Block):
         value = carry.value.at[batch_index, slots].set(
             new_value.astype(carry.value.dtype), mode="drop"
         )
-        position = carry.position.at[batch_index, slots].set(query_position, mode="drop")
+        position = carry.position.at[batch_index, slots].set(
+            query_position, mode="drop"
+        )
         segment = carry.segment.at[batch_index, slots].set(query_segment, mode="drop")
         position_offset = carry.position_offset + count[:, -1:]
-        segment_offset = carry.segment_offset + jnp.maximum(segments.max(axis=1, keepdims=True), 1) - 1
+        segment_offset = (
+            carry.segment_offset
+            + jnp.maximum(segments.max(axis=1, keepdims=True), 1)
+            - 1
+        )
 
         implementation, attention_dtype = get_attention_implementation(
             attention_query.shape[-1], sequence_length, num_keys

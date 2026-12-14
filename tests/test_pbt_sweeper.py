@@ -14,8 +14,7 @@ from omegaconf import OmegaConf
 
 from boonta.utils import load_checkpoint
 from hangar import recipes  # noqa: F401
-from hydra_plugins.hydra_pbt_sweeper._population import (choose, perturb,
-                                                         sample, typed)
+from hydra_plugins.hydra_pbt_sweeper._population import choose, perturb, sample, typed
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
@@ -39,9 +38,14 @@ class Launcher:
         self.batches = []
 
     def launch(self, overrides, initial_job_idx):
-        self.batches.append([dict(item.split("=", 1) for item in override) for override in overrides])
+        self.batches.append(
+            [dict(item.split("=", 1) for item in override) for override in overrides]
+        )
         return [
-            SimpleNamespace(status=JobStatus.COMPLETED, return_value={"score": self.score(job), "cost": 1.0})
+            SimpleNamespace(
+                status=JobStatus.COMPLETED,
+                return_value={"score": self.score(job), "cost": 1.0},
+            )
             for job in self.batches[-1]
         ]
 
@@ -50,7 +54,12 @@ def population(tmp_path, score, **settings):
     with initialize_config_dir(config_dir=str(CONFIG), version_base=None):
         cfg = compose(
             "train",
-            overrides=["hydra/sweeper=pbt", f"hydra.sweep.dir={tmp_path}", "num_steps=1200", "num_epochs=6"],
+            overrides=[
+                "hydra/sweeper=pbt",
+                f"hydra.sweep.dir={tmp_path}",
+                "num_steps=1200",
+                "num_epochs=6",
+            ],
             return_hydra_config=True,
         )
     for name, value in settings.items():
@@ -86,9 +95,18 @@ def test_perturbation_scales_by_a_factor_and_clips_to_the_bounds():
 def test_categoricals_shift_to_a_neighbour_and_stop_at_the_ends():
     rng = np.random.default_rng(0)
     space = {"minibatches": params()["minibatches"]}
-    shifted = {perturb({"minibatches": 8}, space, rng, [0.8, 1.25], 0.0)["minibatches"] for _ in range(100)}
-    lowest = {perturb({"minibatches": 1}, space, rng, [0.8, 1.25], 0.0)["minibatches"] for _ in range(100)}
-    highest = {perturb({"minibatches": 32}, space, rng, [0.8, 1.25], 0.0)["minibatches"] for _ in range(100)}
+    shifted = {
+        perturb({"minibatches": 8}, space, rng, [0.8, 1.25], 0.0)["minibatches"]
+        for _ in range(100)
+    }
+    lowest = {
+        perturb({"minibatches": 1}, space, rng, [0.8, 1.25], 0.0)["minibatches"]
+        for _ in range(100)
+    }
+    highest = {
+        perturb({"minibatches": 32}, space, rng, [0.8, 1.25], 0.0)["minibatches"]
+        for _ in range(100)
+    }
     assert shifted == {4, 16}
     assert lowest == {1, 2}
     assert highest == {16, 32}
@@ -125,13 +143,25 @@ def test_the_bottom_fraction_copies_a_significantly_better_member():
 
 @pytest.mark.parametrize(
     "members, fraction, count",
-    [(4, 0.25, 1), (10, 0.25, 3), (5, 0.2, 1), (8, 0.5, 4), (3, 0.5, 1), (2, 0.25, 1), (1, 0.25, 0)],
+    [
+        (4, 0.25, 1),
+        (10, 0.25, 3),
+        (5, 0.2, 1),
+        (8, 0.5, 4),
+        (3, 0.5, 1),
+        (2, 0.25, 1),
+        (1, 0.25, 0),
+    ],
 )
-def test_the_quantile_holds_the_ceiling_of_the_fraction_and_at_most_half(members, fraction, count):
+def test_the_quantile_holds_the_ceiling_of_the_fraction_and_at_most_half(
+    members, fraction, count
+):
     fitness = np.arange(members, dtype=np.float64).reshape(members, 1) * 100
     copied = set()
     for seed in range(50):
-        sources = choose(fitness, np.random.default_rng(seed), fraction=fraction, threshold=0.0)
+        sources = choose(
+            fitness, np.random.default_rng(seed), fraction=fraction, threshold=0.0
+        )
         losers = {member for member, source in enumerate(sources) if source != member}
         assert losers == set(range(count))
         assert all(source >= members - count for source in sources[:count])
@@ -159,7 +189,13 @@ def test_generations_must_divide_the_budget(tmp_path):
 
 
 def test_each_generation_resumes_from_the_one_before(tmp_path):
-    built = population(tmp_path, lambda job: float(job["recipe.learning_rate"]) * 1000, members=4, seeds=2, generations=3)
+    built = population(
+        tmp_path,
+        lambda job: float(job["recipe.learning_rate"]) * 1000,
+        members=4,
+        seeds=2,
+        generations=3,
+    )
     results = built.sweep(["algorithm=ppo", "num_steps=5", "num_epochs=7"])
 
     batches = built.launcher.batches
@@ -172,7 +208,10 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
             assert job["num_steps"] == str(400 * (generation + 1))
             assert job["num_epochs"] == str(2 * (generation + 1))
             assert job["scoring"] == "final"
-            assert job["hydra.sweep.subdir"] == f"generation_{generation}/member_{member}/seed_{seed}"
+            assert (
+                job["hydra.sweep.subdir"]
+                == f"generation_{generation}/member_{member}/seed_{seed}"
+            )
             assert job["+artifact@artifacts.checkpoint"] == "checkpoint"
             assert job["+logger@loggers.orbax"] == "orbax"
             assert job["++loggers.orbax.max_to_keep"] == "1"
@@ -186,22 +225,48 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
     with open(tmp_path / "population.csv") as handle:
         rows = list(csv.DictReader(handle))
     assert len(rows) == 12
-    assert {"generation", "member", "parent", "score", "score_0", "score_1", "recipe.learning_rate"} <= set(rows[0])
+    assert {
+        "generation",
+        "member",
+        "parent",
+        "score",
+        "score_0",
+        "score_1",
+        "recipe.learning_rate",
+    } <= set(rows[0])
     assert len(results["schedule"]) == 3
-    assert results["best_value"] == max(float(row["score"]) for row in rows if row["generation"] == "2")
+    assert results["best_value"] == max(
+        float(row["score"]) for row in rows if row["generation"] == "2"
+    )
 
 
 def test_a_copy_loads_the_winners_checkpoint_and_perturbs_its_parameters(tmp_path):
-    built = population(tmp_path, lambda job: float(job["recipe.learning_rate"]) * 1000, members=4, seeds=1, generations=2, threshold=0.0, resample_probability=0.0)
+    built = population(
+        tmp_path,
+        lambda job: float(job["recipe.learning_rate"]) * 1000,
+        members=4,
+        seeds=1,
+        generations=2,
+        threshold=0.0,
+        resample_probability=0.0,
+    )
     built.sweep([])
     first, second = built.launcher.batches
     scores = [float(job["recipe.learning_rate"]) for job in first]
     best, worst = int(np.argmax(scores)), int(np.argmin(scores))
     assert second[worst]["checkpoint"].endswith(f"generation_0/member_{best}/seed_0")
-    assert float(second[worst]["recipe.learning_rate"]) / scores[best] in (pytest.approx(0.8), pytest.approx(1.25))
+    assert float(second[worst]["recipe.learning_rate"]) / scores[best] in (
+        pytest.approx(0.8),
+        pytest.approx(1.25),
+    )
     for member in set(range(4)) - {worst}:
-        assert second[member]["checkpoint"].endswith(f"generation_0/member_{member}/seed_0")
-        assert second[member]["recipe.learning_rate"] == first[member]["recipe.learning_rate"]
+        assert second[member]["checkpoint"].endswith(
+            f"generation_0/member_{member}/seed_0"
+        )
+        assert (
+            second[member]["recipe.learning_rate"]
+            == first[member]["recipe.learning_rate"]
+        )
 
 
 def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
@@ -230,13 +295,21 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
         env=os.environ | {"PYTHONPATH": path, "JAX_PLATFORMS": "cpu"},
     )
     for member in range(2):
-        runs = [tmp_path / f"generation_{generation}/member_{member}/seed_0" for generation in range(2)]
+        runs = [
+            tmp_path / f"generation_{generation}/member_{member}/seed_0"
+            for generation in range(2)
+        ]
         first, second = (load_checkpoint(run) for run in runs)
         assert int(first["step"]) == 64
         assert int(second["step"]) == 128
         for run, step in zip(runs, (64, 128)):
             assert [item.name for item in (run / "checkpoints").iterdir()] == ["latest"]
-            assert [item.name for item in (run / "checkpoints/latest").iterdir()] == [str(step)]
+            assert [item.name for item in (run / "checkpoints/latest").iterdir()] == [
+                str(step)
+            ]
             assert np.load(run / "metrics.npz")["steps"].max() == step
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
-    assert set(results.best_params) == {"recipe.learning_rate", "algorithm.entropy_coefficient"}
+    assert set(results.best_params) == {
+        "recipe.learning_rate",
+        "algorithm.entropy_coefficient",
+    }

@@ -35,12 +35,18 @@ def trusted():
 
 
 def typed(entry: Any) -> DictConfig:
-    plain = OmegaConf.to_container(OmegaConf.create(entry), resolve=True, enum_to_str=True)
+    plain = OmegaConf.to_container(
+        OmegaConf.create(entry), resolve=True, enum_to_str=True
+    )
     return OmegaConf.merge(OmegaConf.structured(ParamConfig), plain)
 
 
 def newest(path: Path) -> Path:
-    from carbs import CARBS_CHECKPOINT_PREFIX, CARBS_CHECKPOINT_SUFFIX, get_checkpoint_obs_count
+    from carbs import (
+        CARBS_CHECKPOINT_PREFIX,
+        CARBS_CHECKPOINT_SUFFIX,
+        get_checkpoint_obs_count,
+    )
 
     if path.is_file():
         return path
@@ -90,7 +96,9 @@ class Search(Sweeper):
         self.num_random_samples = num_random_samples
         self.max_suggestion_cost = max_suggestion_cost
         self.resample_frequency = resample_frequency
-        self.num_candidates_for_suggestion_per_dim = num_candidates_for_suggestion_per_dim
+        self.num_candidates_for_suggestion_per_dim = (
+            num_candidates_for_suggestion_per_dim
+        )
         self.initial_search_radius = initial_search_radius
         self.exploration_bias = exploration_bias
         self.checkpoint_dir = checkpoint_dir
@@ -186,7 +194,11 @@ class Search(Sweeper):
                 suggestion = carbs.suggest().suggestion
                 override = tuple(
                     list(arguments)
-                    + [f"{key}={value}" for key, value in suggestion.items() if key in self.params]
+                    + [
+                        f"{key}={value}"
+                        for key, value in suggestion.items()
+                        if key in self.params
+                    ]
                 )
                 self.validate_batch_is_legal([override])
                 idx = self.job_idx
@@ -201,13 +213,19 @@ class Search(Sweeper):
                     value = ret.return_value
                     score = float(value[self.metric])
                     cost = float(value[self.cost])
-                    carbs.observe(ObservationInParam(input=suggestion, output=score, cost=cost))
-                    if best_value is None or (score > best_value if maximize else score < best_value):
+                    carbs.observe(
+                        ObservationInParam(input=suggestion, output=score, cost=cost)
+                    )
+                    if best_value is None or (
+                        score > best_value if maximize else score < best_value
+                    ):
                         best_value, best_params = score, dict(suggestion)
                     return
                 failures += 1
                 carbs.observe(
-                    ObservationInParam(input=suggestion, output=0.0, cost=0.0, is_failure=True)
+                    ObservationInParam(
+                        input=suggestion, output=0.0, cost=0.0, is_failure=True
+                    )
                 )
                 if (
                     completed >= self.n_jobs
@@ -244,8 +262,14 @@ class Search(Sweeper):
             if ret is not None and ret.status != JobStatus.COMPLETED:
                 ret.return_value
 
-        results = {"name": "carbs", "best_value": best_value, "best_params": best_params}
-        OmegaConf.save(OmegaConf.create(results), sweep_dir / "optimization_results.yaml")
+        results = {
+            "name": "carbs",
+            "best_value": best_value,
+            "best_params": best_params,
+        }
+        OmegaConf.save(
+            OmegaConf.create(results), sweep_dir / "optimization_results.yaml"
+        )
         log.info("best value: %s", best_value)
         log.info("best params: %s", best_params)
         return results

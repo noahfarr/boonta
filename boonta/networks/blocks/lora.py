@@ -1,11 +1,11 @@
 import flax.linen as nn
 import jax
 
-from ..quantization import QuantizedArray
 from boonta.utils.typing import Array, Carry, Key, PyTree
 
 from ..layers import LoRA as LoRAParams
 from ..pretrained import init_fn
+from ..quantization import QuantizedArray
 from .block import Block
 
 
@@ -20,14 +20,17 @@ class LoRA(Block):
         self, carry: Carry, x: Array, done: Array, **kwargs
     ) -> tuple[Carry, Array]:
         def init_base():
-            boxes = jax.eval_shape(self.block.init, jax.random.key(0), carry, x, done, **kwargs)
+            boxes = jax.eval_shape(
+                self.block.init, jax.random.key(0), carry, x, done, **kwargs
+            )
 
             def label(box, leaf):
                 if not isinstance(box, nn.Partitioned):
                     return leaf
                 if isinstance(leaf, QuantizedArray):
                     names = tuple(
-                        None if size == 1 else name for name, size in zip(box.names, leaf.scale.shape)
+                        None if size == 1 else name
+                        for name, size in zip(box.names, leaf.scale.shape)
                     )
                     return leaf.replace(
                         values=box.replace_boxed(leaf.values),

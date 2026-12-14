@@ -2,6 +2,7 @@ from functools import partial
 
 import flax.linen as nn
 import jax.numpy as jnp
+
 from boonta.utils.typing import Array, Dtype, Key
 
 from .ssm import SSMCellBase

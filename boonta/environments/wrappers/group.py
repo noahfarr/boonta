@@ -1,5 +1,3 @@
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from flax import struct
@@ -38,7 +36,9 @@ class Group(Wrapper):
         env_state, timestep = self.start(key)
         return GroupState(env_state, jnp.zeros(self.num_envs, jnp.int32)), timestep
 
-    def step(self, key: Key, state: GroupState, action: Array) -> tuple[GroupState, Timestep]:
+    def step(
+        self, key: Key, state: GroupState, action: Array
+    ) -> tuple[GroupState, Timestep]:
         step_key, reset_key = jax.random.split(key)
         env_state, timestep = self._env.step(step_key, state.env_state, action)
         step = state.step + 1
@@ -52,4 +52,6 @@ class Group(Wrapper):
             boundary, restart, lambda _: (env_state, timestep.obs), None
         )
         truncated = timestep.truncated | (boundary & ~timestep.terminated)
-        return GroupState(env_state, step), timestep.replace(obs=obs, truncated=truncated)
+        return GroupState(env_state, step), timestep.replace(
+            obs=obs, truncated=truncated
+        )
