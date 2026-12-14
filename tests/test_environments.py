@@ -508,15 +508,22 @@ RENDERED = [
 
 @pytest.mark.parametrize("env_id", RENDERED)
 def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer(env_id):
+    import matplotlib.pyplot as plt
+
     from boonta.environments import gymnax
 
     environment = RecordEpisodeStatistics(SameStepAutoReset(gymnax.make(env_id), 2))
     state, _ = environment.init(jax.random.key(0))
     frame = environment.render(jax.tree.map(lambda leaf: leaf[0], state))
+    action = jnp.zeros((2, *environment.action_space().shape), environment.action_space().dtype)
+    next_state, _ = environment.step(jax.random.key(1), state, action)
+    next_frame = environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
 
-    assert frame.dtype == np.uint8
+    assert frame.dtype == np.uint8 and next_frame.dtype == np.uint8
     assert frame.ndim == 3 and frame.shape[-1] == 3
+    assert next_frame.shape == frame.shape
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
+    assert plt.get_fignums() == []
 
 
 def test_a_gymnax_game_gymnax_cannot_draw_refuses_to_render():

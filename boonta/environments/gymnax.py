@@ -29,6 +29,7 @@ class Gymnax(Environment):
     def __init__(self, env, params):
         self._env = env
         self._params = params
+        self._visualizer = None
 
     def init(self, key: Key) -> tuple[GymnaxState, Timestep]:
         obs, env_state = self._env.reset_env(key, self._params)
@@ -89,24 +90,33 @@ class Gymnax(Environment):
         return int(self._params.max_steps_in_episode)
 
     def render(self, state: Any) -> np.ndarray:
-        import matplotlib.pyplot as plt
-        from gymnax.visualize import Visualizer
-
         state = getattr(state, "unwrapped", state)
-        visualizer = Visualizer(self._env, self._params, [state])
-        try:
-            visualizer.init()
+        if self._visualizer is None:
+            import matplotlib.pyplot as plt
+            from gymnax.visualize import Visualizer
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+            visualizer = Visualizer(self._env, self._params, [state])
+            try:
+                visualizer.init()
+            finally:
+                plt.close(visualizer.fig)
             if not hasattr(visualizer, "im"):
                 raise NotImplementedError(f"gymnax has no renderer for {self._env.name}")
-            visualizer.fig.canvas.draw()
-            image = np.asarray(visualizer.fig.canvas.buffer_rgba())[..., :3]
-            left, bottom, right, top = np.round(
-                visualizer.ax.get_window_extent().extents
-            ).astype(int)
-            height, *_ = image.shape
-            return image[height - top : height - bottom, left:right].copy()
-        finally:
-            plt.close(visualizer.fig)
+            FigureCanvasAgg(visualizer.fig)
+            self._visualizer = visualizer
+        else:
+            self._visualizer.state_seq = [state]
+            self._visualizer.update(0)
+
+        visualizer = self._visualizer
+        visualizer.fig.canvas.draw()
+        image = np.asarray(visualizer.fig.canvas.buffer_rgba())[..., :3]
+        left, bottom, right, top = np.round(
+            visualizer.ax.get_window_extent().extents
+        ).astype(int)
+        height, *_ = image.shape
+        return image[height - top : height - bottom, left:right].copy()
 
 
 def make(env_id, params=None, **kwargs):
