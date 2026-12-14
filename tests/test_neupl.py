@@ -92,17 +92,6 @@ def conditioned(obs, strategy, opponent):
     )
 
 
-def play(carry, params, joint, key, temperature):
-    obs = conditioned(joint.obs, params["strategy"], params["opponent"])
-    dist, _ = NETWORK.apply(params["params"], obs, temperature=temperature)
-    return carry, dist.sample(seed=key)
-
-
-def initialize(key, joint):
-    blank = jnp.zeros((SIZE,))
-    return NETWORK.init(key, conditioned(joint.obs, blank, blank), temperature=1.0), None
-
-
 def rock(params):
     def bias(path, leaf):
         if leaf.shape == (3,):
@@ -132,8 +121,6 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
     population, environment, pit, lap = neupl.make(
         algorithm,
         RockPaperScissors(num_envs),
-        play=play,
-        initialize=initialize,
         size=SIZE,
         groups=groups,
         **settings,
@@ -253,7 +240,11 @@ def test_learners_never_play_the_sink_and_only_face_earlier_policies():
 
 
 def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
-    template = initialize(jax.random.key(0), Timestep(obs=jnp.zeros((1, 1))))[0]
+    template = NETWORK.init(
+        jax.random.key(0),
+        conditioned(jnp.zeros((1, 1)), jnp.zeros((SIZE,)), jnp.zeros((SIZE,))),
+        temperature=1.0,
+    )
     podracer = build(
         num_envs=256,
         groups=32,

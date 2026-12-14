@@ -32,14 +32,9 @@ class Conditioned:
         )
 
     def init(self, key: Key, timestep: Timestep) -> tuple[PyTree, PyTree]:
-        return self.algorithm.init(
-            key,
-            self.conditioned(
-                jnp.zeros((self.size,), jnp.float32),
-                jnp.zeros((self.size,), jnp.float32),
-                timestep,
-            ),
-        )
+        zeros = jnp.zeros((self.size,), jnp.float32)
+        state, carry = self.algorithm.init(key, self.conditioned(zeros, zeros, timestep))
+        return (state, zeros, zeros), carry
 
     def step(
         self,

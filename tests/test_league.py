@@ -52,15 +52,6 @@ class SkillAlgorithm:
         return state.replace(params=state.params + self.delta)
 
 
-def skill_initialize(key, timestep):
-    return jnp.zeros((1,), jnp.float32), None
-
-
-def skill_play(carry, params, joint, key, temperature):
-    batch = joint.terminated.shape[0]
-    return carry, jnp.broadcast_to(params, (batch,))
-
-
 @struct.dataclass(frozen=True)
 class DuelState:
     clock: jax.Array
@@ -115,8 +106,6 @@ def _build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, *
         oracle or SkillAlgorithm(),
         DuelEnv(num_envs=num_envs, horizon=2),
         learners=learners,
-        play=skill_play,
-        initialize=skill_initialize,
         capacity=capacity,
         references=references,
         **kwargs,
@@ -352,11 +341,6 @@ def _build_sac_league(num_envs: int):
         algorithm,
         TwoAgentSlab(num_envs=num_envs),
         learners=learners,
-        play=lambda carry, params, view, key, temp: (
-            carry,
-            actor.apply(params, view.obs, temperature=0.0).sample(seed=key),
-        ),
-        initialize=lambda key, view: (actor.init(key, view.obs, temperature=0.0), None),
         capacity=8,
         lanes=2,
         match_interval=2,

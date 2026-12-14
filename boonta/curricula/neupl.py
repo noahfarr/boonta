@@ -7,9 +7,8 @@ import lox
 from flax import struct
 
 from boonta.algorithms import Algorithm
-from boonta.algorithms.wrappers.neural_population import NeuralPopulation, condition
-from boonta.algorithms.wrappers.versus import RivalState, Versus
-from boonta.algorithms.wrappers.wrapper import Wrapper
+from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
+from boonta.algorithms.wrappers.versus import Rival, Versus
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
@@ -175,19 +174,16 @@ class NeuPL(Pit):
 
     def rivals(
         self, sink: PyTree, params: PyTree, strategies: Array, members: Array, opponents: Array
-    ) -> PyTree:
+    ) -> tuple[PyTree, Array, Array]:
         plays_sink = opponents == 0
-        return {
-            "params": jax.tree.map(
-                lambda sink, trained: jnp.where(
-                    plays_sink.reshape(-1, *(1,) * jnp.ndim(trained)), sink, trained
-                ),
-                sink,
-                params,
+        rival_params = jax.tree.map(
+            lambda sink, trained: jnp.where(
+                plays_sink.reshape(-1, *(1,) * jnp.ndim(trained)), sink, trained
             ),
-            "strategy": strategies[opponents],
-            "opponent": strategies[members],
-        }
+            sink,
+            params,
+        )
+        return rival_params, strategies[opponents], strategies[members]
 
     def init(self, key: Key, state) -> NeuPLState:
         num_envs, *_ = state.timestep.terminated.shape
@@ -325,43 +321,10 @@ class NeuPL(Pit):
         )
 
 
-def conditioned_rival(algorithm, size: int):
-    while isinstance(algorithm, Wrapper):
-        algorithm = algorithm.algorithm
-
-    def observe(view, strategy, opponent):
-        batch, *_ = view.terminated.shape
-        return view.replace(
-            obs=condition(
-                view.obs,
-                jnp.broadcast_to(strategy, (batch, size)),
-                jnp.broadcast_to(opponent, (batch, size)),
-            )
-        )
-
-    def initialize(key: Key, view) -> tuple[PyTree, PyTree]:
-        zeros = jnp.zeros((size,), jnp.float32)
-        state, carry = algorithm.init(key, observe(view, zeros, zeros))
-        return state.params, carry
-
-    def play(carry, params, view, key, temperature):
-        _, carry, action, _ = algorithm.step(
-            RivalState(params=params["params"], step=jnp.int32(0)),
-            carry,
-            key,
-            observe(view, params["strategy"], params["opponent"]),
-            temperature=temperature,
-        )
-        return carry, action
-
-    return play, initialize
-
-
 def make(
     algorithm: Algorithm,
     environment: Environment,
-    play=None,
-    initialize=None,
+    rival=None,
     size: int = 8,
     groups: int = 16,
     solver: Callable[[Array], Array] | None = None,
@@ -380,18 +343,11 @@ def make(
         f"not {environment.num_agents}"
     )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
-    if play is None:
-        play, initialize = conditioned_rival(algorithm, size)
-
-    def initialize_rival(key: Key, joint) -> tuple[PyTree, PyTree]:
-        params, carry = initialize(key, joint)
-        blank = jnp.zeros((size,), jnp.float32)
-        return {"params": params, "strategy": blank, "opponent": blank}, carry
-
+    if rival is None:
+        rival = Conditioned(Rival(getattr(algorithm, "unwrapped", algorithm)), size)
     versus = Versus(
         population,
-        play,
-        initialize_rival,
+        rival,
         groups=groups,
         seat=seat,
         temperature=temperature,

@@ -129,14 +129,6 @@ def test_the_mover_may_play_every_open_column_and_the_waiting_seat_only_passes()
 
 
 def test_a_learner_plays_a_rival_across_a_batch_of_games():
-    def play(carry, params, view, key, temperature):
-        count, *_ = view.obs["board"].shape
-        return carry, jax.random.randint(key, (count,), 0, 7)
-
-    def initialize(key, view):
-        count, *_ = view.obs["board"].shape
-        return jnp.zeros(1), jnp.zeros(count)
-
     class Constant:
         def init(self, key, timestep):
             return SimpleNamespace(step=jnp.int32(0), replace=lambda **k: SimpleNamespace(step=k["step"])), None
@@ -146,7 +138,7 @@ def test_a_learner_plays_a_rival_across_a_batch_of_games():
             return state, carry, jnp.full((count,), 3, jnp.int32), {}
 
     environment = Vectorize(ConnectX(), 16)
-    algorithm = Versus(Constant(), play, initialize)
+    algorithm = Versus(Constant(), Uniform())
     env_state, timestep = environment.init(jax.random.key(0))
     alg_state, carry = algorithm.init(jax.random.key(0), timestep)
     assert timestep.reward.shape == (16, 2) and timestep.obs["board"].shape == (16, 2, 6, 7, 3)
@@ -229,20 +221,13 @@ def test_trueskill_expands_stacked_wrapped_learners():
             action = jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
             return state, carry, action, {}
 
-    def play(carry, params, view, key, temperature):
-        mask = view.obs["mask"]
-        return carry, jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
-
-    def initialize(key, view):
-        return jnp.zeros(1), None
-
     environment = RecordEpisodeStatistics(Vectorize(ConnectX(), 16))
     _, timestep = environment.init(jax.random.key(0))
 
     # Versus(Population(Magnet(...))) and Versus(Magnet(Population(...))) both expand to 2 members
     for stacked in (
-        Versus(Population(Magnet(DummyAlgorithm()), count=2), play, initialize),
-        Versus(Magnet(Population(DummyAlgorithm(), count=2)), play, initialize),
+        Versus(Population(Magnet(DummyAlgorithm()), count=2), Uniform()),
+        Versus(Magnet(Population(DummyAlgorithm(), count=2)), Uniform()),
     ):
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})
@@ -255,8 +240,8 @@ def test_trueskill_expands_stacked_wrapped_learners():
 
     # Versus(NeuralPopulation(Magnet(...))) and Versus(Magnet(NeuralPopulation(...))) expand to policies 1..size-1
     for stacked in (
-        Versus(NeuralPopulation(Magnet(DummyAlgorithm()), size=3, groups=2), play, initialize),
-        Versus(Magnet(NeuralPopulation(DummyAlgorithm(), size=3, groups=2)), play, initialize),
+        Versus(NeuralPopulation(Magnet(DummyAlgorithm()), size=3, groups=2), Uniform()),
+        Versus(Magnet(NeuralPopulation(DummyAlgorithm(), size=3, groups=2)), Uniform()),
     ):
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})

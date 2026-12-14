@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import jax
@@ -17,25 +16,30 @@ class RivalState:
     step: Array
 
 
-def algorithm_rival(algorithm):
-    while isinstance(algorithm, Wrapper):
-        algorithm = algorithm.algorithm
+@dataclass(frozen=True)
+class Rival:
+    algorithm: object
 
-    def initialize(key: Key, view: Timestep) -> tuple[PyTree, PyTree]:
-        state, carry = algorithm.init(key, view)
+    def init(self, key: Key, timestep: Timestep) -> tuple[PyTree, PyTree]:
+        state, carry = self.algorithm.init(key, timestep)
         return state.params, carry
 
-    def play(carry, params, view, key, temperature):
-        _, carry, action, _ = algorithm.step(
+    def step(
+        self,
+        params: PyTree,
+        carry: PyTree,
+        key: Key,
+        timestep: Timestep,
+        temperature: float = 1.0,
+    ) -> tuple[PyTree, PyTree, Array, PyTree]:
+        _, carry, action, _ = self.algorithm.step(
             RivalState(params=params, step=jnp.int32(0)),
             carry,
             key,
-            view,
+            timestep,
             temperature=temperature,
         )
-        return carry, action
-
-    return play, initialize
+        return params, carry, action, {}
 
 
 @struct.dataclass(frozen=True)
@@ -46,8 +50,7 @@ class VersusState(WrapperState):
 
 @dataclass
 class Versus(Wrapper):
-    play: Callable
-    initialize: Callable[[Key, Timestep], tuple[PyTree, PyTree]]
+    rival: object
     groups: int = 1
     seat: int = 0
     temperature: float = 1.0
@@ -68,7 +71,7 @@ class Versus(Wrapper):
         algorithm_state, learner_carry = self.algorithm.init(
             learner_key, timestep.seat(self.seat)
         )
-        rivals, rival_carry = self.initialize(
+        rivals, rival_carry = self.rival.init(
             rival_key, timestep.seat(self.rival_seat)
         )
         rivals = jax.tree.map(
@@ -104,15 +107,20 @@ class Versus(Wrapper):
             lambda leaf: leaf.reshape(-1, self.groups, *leaf.shape[1:]),
             (rival_carry, timestep.seat(self.rival_seat)),
         )
+        _, rival_carry, rival_action, _ = jax.vmap(
+            self.rival.step,
+            in_axes=(0, 1, 0, 1, None),
+            out_axes=(0, 1, 1, 1),
+        )(
+            state.rivals,
+            rival_carry,
+            jax.random.split(rival_key, self.groups),
+            view,
+            self.temperature,
+        )
         rival_carry, rival_action = jax.tree.map(
             lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
-            jax.vmap(self.play, in_axes=(1, 0, 1, 0, None), out_axes=1)(
-                rival_carry,
-                state.rivals,
-                view,
-                jax.random.split(rival_key, self.groups),
-                self.temperature,
-            ),
+            (rival_carry, rival_action),
         )
         return (
             state.replace(algorithm_state=algorithm_state),
@@ -146,5 +154,5 @@ class Versus(Wrapper):
             lambda old, new: jnp.asarray(new, old.dtype), state.rivals, rivals
         )
         learner_carry, _ = carry
-        _, rival_carry = self.initialize(key, timestep.seat(self.rival_seat))
+        _, rival_carry = self.rival.init(key, timestep.seat(self.rival_seat))
         return state.replace(rivals=rivals), (learner_carry, rival_carry)
