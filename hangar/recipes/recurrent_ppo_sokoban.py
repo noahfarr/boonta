@@ -19,6 +19,7 @@ FEATURES = 256
 class Board(nn.Module):
     features: int
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs):
@@ -26,10 +27,20 @@ class Board(nn.Module):
         planes = jax.nn.one_hot(grid.astype(jnp.int32), 7, dtype=self.dtype or jnp.float32)
         planes = planes.reshape(*grid.shape[:-3], *grid.shape[-3:-1], -1)
         planes = jnp.concatenate([planes, clock.astype(planes.dtype) / 120.0], axis=-1)
-        hidden = nn.relu(nn.Conv(32, (3, 3), use_bias=False, dtype=self.dtype)(planes))
-        hidden = nn.relu(nn.Conv(64, (3, 3), use_bias=False, dtype=self.dtype)(hidden))
+        hidden = nn.relu(
+            nn.Conv(
+                32, (3, 3), use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+            )(planes)
+        )
+        hidden = nn.relu(
+            nn.Conv(
+                64, (3, 3), use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+            )(hidden)
+        )
         hidden = hidden.reshape(*hidden.shape[:-3], -1)
-        return nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden)
+        return nn.Dense(
+            self.features, use_bias=False, dtype=self.dtype, param_dtype=self.param_dtype
+        )(hidden)
 
 
 def make(
@@ -40,6 +51,7 @@ def make(
     podracer,
     num_steps,
     dtype,
+    param_dtype,
     learning_rate: float = 0.005,
     max_grad_norm: float = 1.5,
 ):
@@ -50,15 +62,34 @@ def make(
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Board(features=FEATURES, dtype=dtype),
+            observation_extractor=Board(
+                features=FEATURES, dtype=dtype, param_dtype=param_dtype
+            ),
         ),
         torso=Tower(
-            Highway(SSM(MinGRUCell(features=FEATURES, dtype=dtype)), dtype=dtype),
+            Highway(
+                SSM(
+                    MinGRUCell(
+                        features=FEATURES, dtype=dtype, param_dtype=param_dtype
+                    )
+                ),
+                dtype=dtype,
+                param_dtype=param_dtype,
+            ),
             num_layers=2,
         ),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=jnp.float32)),
-            critic=nn.Dense(1, use_bias=False, dtype=jnp.float32),
+            actor=Categorical(
+                nn.Dense(
+                    num_actions,
+                    use_bias=False,
+                    dtype=jnp.float32,
+                    param_dtype=param_dtype,
+                )
+            ),
+            critic=nn.Dense(
+                1, use_bias=False, dtype=jnp.float32, param_dtype=param_dtype
+            ),
         ),
     )
 

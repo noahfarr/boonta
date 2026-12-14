@@ -17,7 +17,7 @@ def make(
     algorithm,
     curriculum,
     podracer,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -35,15 +35,15 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     lambda obs: obs.astype(dtype or jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(128, dtype=dtype),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=Categorical(nn.Dense(num_actions, dtype=jnp.float32)),
+        head=Categorical(nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(

@@ -16,7 +16,7 @@ def make(
     algorithm,
     curriculum,
     stack,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 5e-5,
     max_grad_norm: float = 1.0,
 ):
@@ -26,12 +26,12 @@ def make(
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=nn.Sequential([nn.Dense(256, dtype=dtype), nn.tanh]),
+            observation_extractor=nn.Sequential([nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh]),
         ),
         torso=instantiate(stack),
         head=ActorCritic(
-            actor=Categorical(nn.Sequential([nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(num_actions, dtype=jnp.float32)])),
-            critic=nn.Sequential([nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32)]),
+            actor=Categorical(nn.Sequential([nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)])),
+            critic=nn.Sequential([nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)]),
         ),
     )
 

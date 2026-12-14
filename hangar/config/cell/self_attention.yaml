@@ -5,6 +5,8 @@ cell:
   features: 128
   num_heads: 4
   context_length: ${podracer.rollout_length}
+  dtype: ${dtype}
+  param_dtype: ${param_dtype}
   attention_mask:
     _target_: boonta.networks.causal_attention_mask
     _partial_: true

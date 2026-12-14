@@ -2,6 +2,7 @@ num_episodes: ${environment.num_envs}
 seed: ${trial:}
 checkpoint: null
 dtype: bfloat16
+param_dtype: float32
 
 loggers: {}
 artifacts: {}

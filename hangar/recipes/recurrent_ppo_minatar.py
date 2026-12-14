@@ -18,7 +18,7 @@ def make(
     curriculum,
     cell,
     stack,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
     sticky_action_probability: float = 0.0,
@@ -37,18 +37,18 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     lambda obs: obs.astype(jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(hidden_dim, dtype=dtype),
+                    nn.Dense(hidden_dim, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
         torso=torso,
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32)),
-            critic=nn.Dense(1, dtype=jnp.float32),
+            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)),
+            critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
         ),
     )
 

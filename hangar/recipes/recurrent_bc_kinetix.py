@@ -200,6 +200,7 @@ def make(
     dataset,
     stack,
     dtype,
+    param_dtype,
     learning_rate: float = 0.0003,
     max_grad_norm: float = 0.5,
     prior: bool = False,
@@ -239,6 +240,7 @@ def make(
             values=cardinality(static),
             prior=prior,
             dtype=dtype,
+            param_dtype=param_dtype,
         ),
         torso=Threaded(instantiate(stack)),
         head=Categorical(
@@ -247,6 +249,7 @@ def make(
                 depth=actor_depth,
                 width=actor_width,
                 dtype=dtype,
+                param_dtype=param_dtype,
             )
         ),
     )

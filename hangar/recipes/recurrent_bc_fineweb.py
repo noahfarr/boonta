@@ -45,12 +45,13 @@ class TokenInitialization:
     def close(self, state):
         pass
 
-def make_network(vocab_size, features, torso, dtype):
+def make_network(vocab_size, features, torso, dtype, param_dtype):
     embed = nn.Embed(
         vocab_size,
         features,
         embedding_init=nn.initializers.normal(EMBEDDING_STD),
         dtype=dtype,
+        param_dtype=param_dtype,
     )
     return Network(
         feature_extractor=TiedTokenEmbedding(embed=embed),
@@ -75,6 +76,7 @@ def make(
     stack,
     num_steps,
     dtype,
+    param_dtype,
     learning_rate: float = 6e-4,
     max_grad_norm: float = 1.0,
     weight_decay: float = 0.1,
@@ -93,7 +95,7 @@ def make(
         "optimizer/learning_rate",
     )
     network = make_network(
-        vocab_size, cell.features, instantiate(stack), dtype
+        vocab_size, cell.features, instantiate(stack), dtype, param_dtype
     )
     agent = instantiate(algorithm)(
         network=network,

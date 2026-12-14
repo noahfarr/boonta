@@ -18,7 +18,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype,
+    dtype, param_dtype,
     actor_learning_rate: float = 0.0003,
     critic_learning_rate: float = 0.0003,
     alpha_learning_rate: float = 0.0003,
@@ -32,19 +32,19 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(512, dtype=dtype),
-                    nn.RMSNorm(dtype=dtype),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.swish,
-                    nn.Dense(512, dtype=dtype),
-                    nn.RMSNorm(dtype=dtype),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.swish,
-                    nn.Dense(512, dtype=dtype),
-                    nn.RMSNorm(dtype=dtype),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.swish,
                 ]
             ),
         ),
-        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32)),
+        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     critic = Network(
@@ -54,19 +54,19 @@ def make(
         ),
         head=nn.Sequential(
             [
-                nn.Dense(512, dtype=dtype),
-                nn.RMSNorm(dtype=dtype),
+                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                 nn.swish,
-                nn.Dense(512, dtype=dtype),
-                nn.RMSNorm(dtype=dtype),
+                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                 nn.swish,
-                nn.Dense(512, dtype=dtype),
-                nn.RMSNorm(dtype=dtype),
+                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                 nn.swish,
-                nn.Dense(512, dtype=dtype),
-                nn.RMSNorm(dtype=dtype),
+                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                 nn.swish,
-                nn.Dense(algorithm.num_bins, dtype=jnp.float32),
+                nn.Dense(algorithm.num_bins, dtype=jnp.float32, param_dtype=param_dtype),
             ]
         ),
     )

@@ -16,7 +16,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -24,23 +24,23 @@ def make(
 
     space = env.action_space()
     if jnp.issubdtype(space.dtype, jnp.integer):
-        actor = Categorical(nn.Dense(space.num_actions, dtype=jnp.float32))
+        actor = Categorical(nn.Dense(space.num_actions, dtype=jnp.float32, param_dtype=param_dtype))
     else:
         action_dim, *_ = space.shape
-        actor = Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32))
+        actor = Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype))
 
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(64, dtype=dtype),
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
                     nn.tanh,
-                    nn.Dense(64, dtype=dtype),
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
                     nn.tanh,
                 ]
             ),
         ),
-        head=ActorCritic(actor=actor, critic=nn.Dense(1, dtype=jnp.float32)),
+        head=ActorCritic(actor=actor, critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(

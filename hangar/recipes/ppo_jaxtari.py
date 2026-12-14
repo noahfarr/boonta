@@ -18,7 +18,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -41,12 +41,12 @@ def make(
                     conv(64, (3, 3), strides=(1, 1)),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(512, dtype=dtype),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
+        head=ActorCritic(actor=Categorical(nn.Dense(num_actions, param_dtype=param_dtype)), critic=nn.Dense(1, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(

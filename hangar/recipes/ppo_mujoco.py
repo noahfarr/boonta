@@ -18,7 +18,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -31,10 +31,10 @@ def make(
         head=ActorCritic(
             actor=Gaussian(
                 nn.Sequential(
-                    [nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(2 * action_dim, dtype=jnp.float32)]
+                    [nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)]
                 )
             ),
-            critic=nn.Sequential([nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(256, dtype=dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32)]),
+            critic=nn.Sequential([nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(256, dtype=dtype, param_dtype=param_dtype), nn.tanh, nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype)]),
         ),
     )
 

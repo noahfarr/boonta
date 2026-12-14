@@ -12,7 +12,7 @@ from . import recipe
 
 
 def make(
-    *, environment, algorithm, curriculum, dataset, dtype, learning_rate: float = 0.0003
+    *, environment, algorithm, curriculum, dataset, dtype, param_dtype, learning_rate: float = 0.0003
 ):
     env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
@@ -23,14 +23,14 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32)),
+        head=Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(

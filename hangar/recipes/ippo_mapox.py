@@ -22,6 +22,7 @@ class View(nn.Module):
     sizes: tuple[int, ...]
     features: int = 128
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs, action=None, **kwargs):
@@ -36,9 +37,13 @@ class View(nn.Module):
         state = nn.Sequential(
             [
                 Flatten(start_dim=-3),
-                nn.Dense(self.features, dtype=self.dtype),
+                nn.Dense(
+                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
+                ),
                 nn.relu,
-                nn.Dense(self.features, dtype=self.dtype),
+                nn.Dense(
+                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
+                ),
                 nn.relu,
             ]
         )(planes)
@@ -47,10 +52,13 @@ class View(nn.Module):
 
 class Masked(nn.Module):
     num_actions: int
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, x):
-        logits = nn.Dense(self.num_actions, dtype=jnp.float32)(x["state"])
+        logits = nn.Dense(
+            self.num_actions, dtype=jnp.float32, param_dtype=self.param_dtype
+        )(x["state"])
         return jnp.where(x["mask"], logits, MASKED_LOGIT)
 
 
@@ -60,6 +68,7 @@ def make(
     algorithm,
     curriculum,
     dtype,
+    param_dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -73,11 +82,14 @@ def make(
     env = Group(env, num_steps=time_limit)
 
     network = Network(
-        feature_extractor=View(sizes=sizes, dtype=dtype),
+        feature_extractor=View(sizes=sizes, dtype=dtype, param_dtype=param_dtype),
         head=ActorCritic(
-            actor=Categorical(Masked(num_actions)),
+            actor=Categorical(Masked(num_actions, param_dtype=param_dtype)),
             critic=nn.Sequential(
-                [operator.itemgetter("state"), nn.Dense(1, dtype=jnp.float32)]
+                [
+                    operator.itemgetter("state"),
+                    nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
+                ]
             ),
         ),
     )

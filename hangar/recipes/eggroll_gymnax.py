@@ -20,11 +20,13 @@ from boonta.podracers import anakin
 from . import recipe
 
 
-def mlp(widths: tuple[int, ...], dtype=None) -> nn.Module:
+def mlp(widths: tuple[int, ...], dtype=None, param_dtype=jnp.float32) -> nn.Module:
     layers = [Flatten()]
     for width in widths[:-1]:
-        layers += [nn.Dense(width, dtype=dtype), nn.tanh]
-    return nn.Sequential([*layers, nn.Dense(widths[-1], dtype=jnp.float32)])
+        layers += [nn.Dense(width, dtype=dtype, param_dtype=param_dtype), nn.tanh]
+    return nn.Sequential(
+        [*layers, nn.Dense(widths[-1], dtype=jnp.float32, param_dtype=param_dtype)]
+    )
 
 
 def make(
@@ -33,6 +35,7 @@ def make(
     algorithm,
     podracer,
     dtype,
+    param_dtype,
     learning_rate: float = 0.01,
     hidden_sizes: tuple[int, ...] = (64, 64),
 ):
@@ -43,11 +46,21 @@ def make(
     action_space = env.action_space()
     widths = tuple(hidden_sizes)
     if jnp.issubdtype(action_space.dtype, jnp.integer):
-        network = Categorical(mlp(widths + (action_space.num_actions,), dtype=dtype))
+        network = Categorical(
+            mlp(
+                widths + (action_space.num_actions,),
+                dtype=dtype,
+                param_dtype=param_dtype,
+            )
+        )
     else:
         low, high = action_space.low, action_space.high
         network = SquashedGaussian(
-            mlp(widths + (2 * math.prod(action_space.shape),), dtype=dtype)
+            mlp(
+                widths + (2 * math.prod(action_space.shape),),
+                dtype=dtype,
+                param_dtype=param_dtype,
+            )
         )
         env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 

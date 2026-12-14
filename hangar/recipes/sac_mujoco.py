@@ -17,7 +17,7 @@ def make(
     algorithm,
     curriculum,
     buffer,
-    dtype,
+    dtype, param_dtype,
     actor_learning_rate: float = 0.0006,
     critic_learning_rate: float = 0.0006,
     alpha_learning_rate: float = 0.0006,
@@ -30,14 +30,14 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    nn.Dense(256, dtype=dtype),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32)),
+        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     critic = Network(
@@ -54,11 +54,11 @@ def make(
             axis_size=2,
         )(
             [
-                nn.Dense(256, dtype=dtype),
+                nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                 nn.relu,
-                nn.Dense(256, dtype=dtype),
+                nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                 nn.relu,
-                nn.Dense(1, dtype=jnp.float32),
+                nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
             ]
         ),
     )

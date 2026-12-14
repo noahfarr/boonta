@@ -15,17 +15,21 @@ from . import recipe
 
 class MazeEncoder(nn.Module):
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs):
-        image = nn.Conv(16, (3, 3), padding="VALID", dtype=self.dtype)(
-            obs["image"].astype(self.dtype or jnp.float32)
-        )
+        image = nn.Conv(
+            16, (3, 3), padding="VALID", dtype=self.dtype, param_dtype=self.param_dtype
+        )(obs["image"].astype(self.dtype or jnp.float32))
         image = nn.relu(image.reshape(*image.shape[:-3], -1))
         direction = jax.nn.one_hot(obs["agent_dir"], 4, dtype=self.dtype or jnp.float32)
-        direction = nn.Dense(5, kernel_init=orthogonal(np.sqrt(2)), dtype=self.dtype)(
-            direction
-        )
+        direction = nn.Dense(
+            5,
+            kernel_init=orthogonal(np.sqrt(2)),
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+        )(direction)
         return jnp.concatenate([image, direction], axis=-1)
 
 
@@ -36,6 +40,7 @@ def make(
     curriculum,
     stack,
     dtype,
+    param_dtype,
     learning_rate: float = 1e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -45,28 +50,44 @@ def make(
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=MazeEncoder(dtype=dtype)
+            observation_extractor=MazeEncoder(dtype=dtype, param_dtype=param_dtype)
         ),
         torso=instantiate(stack),
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
                     [
-                        nn.Dense(32, kernel_init=orthogonal(2.0), dtype=dtype),
+                        nn.Dense(
+                            32,
+                            kernel_init=orthogonal(2.0),
+                            dtype=dtype,
+                            param_dtype=param_dtype,
+                        ),
                         nn.relu,
                         nn.Dense(
                             num_actions,
                             kernel_init=orthogonal(0.01),
                             dtype=jnp.float32,
+                            param_dtype=param_dtype,
                         ),
                     ]
                 )
             ),
             critic=nn.Sequential(
                 [
-                    nn.Dense(32, kernel_init=orthogonal(2.0), dtype=dtype),
+                    nn.Dense(
+                        32,
+                        kernel_init=orthogonal(2.0),
+                        dtype=dtype,
+                        param_dtype=param_dtype,
+                    ),
                     nn.relu,
-                    nn.Dense(1, kernel_init=orthogonal(1.0), dtype=jnp.float32),
+                    nn.Dense(
+                        1,
+                        kernel_init=orthogonal(1.0),
+                        dtype=jnp.float32,
+                        param_dtype=param_dtype,
+                    ),
                 ]
             ),
         ),

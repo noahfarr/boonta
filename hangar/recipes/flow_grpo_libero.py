@@ -91,8 +91,8 @@ def make(
     algorithm,
     curriculum,
     podracer,
-    dtype: str = "bfloat16",
-    param_dtype: str = "bfloat16",
+    dtype,
+    param_dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 1.0,
     rank: int = 32,
@@ -208,6 +208,7 @@ recipe(
     hyperparameters={
         "": {
             "num_steps": 2_000_000,
+            "param_dtype": "bfloat16",
             "environment": {
                 "num_envs": 32,
                 "kwargs": {

@@ -18,29 +18,72 @@ from . import recipe
 class NatureCNN(nn.Module):
     features: int
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs):
         dtype = self.dtype or jnp.float32
-        hidden = jnp.moveaxis(obs, -3, -1).astype(dtype) * jnp.asarray(1.0 / 255.0, dtype)
-        hidden = nn.relu(nn.Conv(32, (8, 8), strides=(4, 4), padding="VALID", dtype=self.dtype)(hidden))
-        hidden = nn.relu(nn.Conv(64, (4, 4), strides=(2, 2), padding="VALID", dtype=self.dtype)(hidden))
-        hidden = nn.relu(nn.Conv(64, (3, 3), strides=(1, 1), padding="VALID", dtype=self.dtype)(hidden))
+        hidden = jnp.moveaxis(obs, -3, -1).astype(dtype) * jnp.asarray(
+            1.0 / 255.0, dtype
+        )
+        hidden = nn.relu(
+            nn.Conv(
+                32,
+                (8, 8),
+                strides=(4, 4),
+                padding="VALID",
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+            )(hidden)
+        )
+        hidden = nn.relu(
+            nn.Conv(
+                64,
+                (4, 4),
+                strides=(2, 2),
+                padding="VALID",
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+            )(hidden)
+        )
+        hidden = nn.relu(
+            nn.Conv(
+                64,
+                (3, 3),
+                strides=(1, 1),
+                padding="VALID",
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+            )(hidden)
+        )
         hidden = hidden.reshape(hidden.shape[:-3] + (-1,))
-        return nn.relu(nn.Dense(self.features, dtype=self.dtype)(hidden))
+        return nn.relu(
+            nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
+                hidden
+            )
+        )
 
 
 class Memory(nn.Module):
     features: int
     hidden_features: int = 512
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs):
         dtype = self.dtype or jnp.float32
         hidden = obs.astype(dtype) * jnp.asarray(1.0 / 255.0, dtype)
-        hidden = nn.gelu(nn.Dense(self.hidden_features, dtype=self.dtype)(hidden))
-        return nn.gelu(nn.Dense(self.features, dtype=self.dtype)(hidden))
+        hidden = nn.gelu(
+            nn.Dense(
+                self.hidden_features, dtype=self.dtype, param_dtype=self.param_dtype
+            )(hidden)
+        )
+        return nn.gelu(
+            nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
+                hidden
+            )
+        )
 
 
 def make(
@@ -53,6 +96,7 @@ def make(
     podracer,
     num_steps,
     dtype,
+    param_dtype,
     learning_rate: float = 1e-3,
     max_grad_norm: float = 0.5,
     weight_decay: float = 0.0,
@@ -65,12 +109,23 @@ def make(
     senses = NatureCNN if environment.kwargs.pixels else Memory
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=senses(features=cell.features, dtype=dtype)
+            observation_extractor=senses(
+                features=cell.features, dtype=dtype, param_dtype=param_dtype
+            )
         ),
         torso=instantiate(stack),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=dtype)),
-            critic=nn.Dense(1, use_bias=False, dtype=dtype),
+            actor=Categorical(
+                nn.Dense(
+                    num_actions,
+                    use_bias=False,
+                    dtype=dtype,
+                    param_dtype=param_dtype,
+                )
+            ),
+            critic=nn.Dense(
+                1, use_bias=False, dtype=dtype, param_dtype=param_dtype
+            ),
         ),
     )
 

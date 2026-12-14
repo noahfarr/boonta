@@ -63,9 +63,9 @@ def make(
     curriculum,
     podracer,
     dtype,
+    param_dtype,
     learning_rate: float = 1e-05,
     max_grad_norm: float = 0.5,
-    param_dtype: str = "bfloat16",
     repo_id: str = "Qwen/Qwen3-0.6B",
 ):
     env = environments.make(**environment)
@@ -219,6 +219,7 @@ recipe(
                 "num_devices": 1,
             },
             "dtype": "bfloat16",
+            "param_dtype": "bfloat16",
         },
     },
 )

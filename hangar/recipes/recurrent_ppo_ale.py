@@ -19,12 +19,27 @@ FEATURES = 256
 class Ram(nn.Module):
     features: int
     dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
     def __call__(self, obs):
         hidden = obs.astype(self.dtype or jnp.float32) / 255.0
-        hidden = nn.relu(nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden))
-        return nn.relu(nn.Dense(self.features, use_bias=False, dtype=self.dtype)(hidden))
+        hidden = nn.relu(
+            nn.Dense(
+                self.features,
+                use_bias=False,
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+            )(hidden)
+        )
+        return nn.relu(
+            nn.Dense(
+                self.features,
+                use_bias=False,
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+            )(hidden)
+        )
 
 
 def make(
@@ -35,6 +50,7 @@ def make(
     podracer,
     num_steps,
     dtype,
+    param_dtype,
     learning_rate: float = 0.005,
     max_grad_norm: float = 1.5,
 ):
@@ -47,15 +63,34 @@ def make(
 
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Ram(features=FEATURES, dtype=dtype),
+            observation_extractor=Ram(
+                features=FEATURES, dtype=dtype, param_dtype=param_dtype
+            ),
         ),
         torso=Tower(
-            Highway(SSM(MinGRUCell(features=FEATURES, dtype=dtype)), dtype=dtype),
+            Highway(
+                SSM(
+                    MinGRUCell(
+                        features=FEATURES, dtype=dtype, param_dtype=param_dtype
+                    )
+                ),
+                dtype=dtype,
+                param_dtype=param_dtype,
+            ),
             num_layers=2,
         ),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, use_bias=False, dtype=jnp.float32)),
-            critic=nn.Dense(1, use_bias=False, dtype=jnp.float32),
+            actor=Categorical(
+                nn.Dense(
+                    num_actions,
+                    use_bias=False,
+                    dtype=jnp.float32,
+                    param_dtype=param_dtype,
+                )
+            ),
+            critic=nn.Dense(
+                1, use_bias=False, dtype=jnp.float32, param_dtype=param_dtype
+            ),
         ),
     )
 
