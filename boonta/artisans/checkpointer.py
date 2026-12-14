@@ -3,6 +3,8 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
+from boonta.utils import filter_tree
+
 from .artifact import Checkpoint
 
 
@@ -19,11 +21,7 @@ class Checkpointer:
         self.fields = tuple(fields)
 
     def craft(self, key, podracer, state, logs) -> Checkpoint:
-        parts = {
-            field: value
-            for field in self.fields
-            if (value := getattr(state, field, None)) is not None
-        }
+        parts = filter_tree(state, self.fields)
         returns = self.score(logs) if logs else None
         if returns is None:
             return Checkpoint(self.name, parts)

@@ -12,7 +12,7 @@ from hydra.core.utils import JobStatus
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from boonta.utils import load_checkpoint, resolve_checkpoint
+from boonta.utils import load_checkpoint
 from hangar import recipes  # noqa: F401
 from hydra_plugins.hydra_pbt_sweeper._population import (choose, perturb,
                                                          sample, typed)
@@ -231,7 +231,7 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
     )
     for member in range(2):
         runs = [tmp_path / f"generation_{generation}/member_{member}/seed_0" for generation in range(2)]
-        first, second = (load_checkpoint(Path(resolve_checkpoint(run)) / "algorithm_state") for run in runs)
+        first, second = (load_checkpoint(run) for run in runs)
         assert int(first["step"]) == 64
         assert int(second["step"]) == 128
         for run, step in zip(runs, (64, 128)):

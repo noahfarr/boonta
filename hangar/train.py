@@ -18,7 +18,7 @@ def main(cfg):
         jax.distributed.initialize(num_processes=cfg.num_processes)
 
     from boonta.loggers import MultiLogger
-    from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
+    from boonta.utils import SystemMonitor, load_checkpoint
     from hangar.debrief import debrief
 
     start = time.monotonic()
@@ -54,7 +54,7 @@ def main(cfg):
     key = jax.random.key(cfg.seed)
     init_key, train_key, craft_key = jax.random.split(key, 3)
 
-    state = load_checkpoint(resolve_checkpoint(cfg.checkpoint), podracer.init(init_key))
+    state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
     params = getattr(state.algorithm_state, "params", None)
     if params is not None:
         logger.log_summary({"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))})
