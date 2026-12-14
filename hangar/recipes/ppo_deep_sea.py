@@ -1,4 +1,5 @@
 import flax.linen as nn
+import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
@@ -15,6 +16,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -29,16 +31,16 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(64),
+                    nn.Dense(64, dtype=dtype),
                     nn.tanh,
-                    nn.Dense(64),
+                    nn.Dense(64, dtype=dtype),
                     nn.tanh,
                 ]
             ),
         ),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions)),
-            critic=nn.Dense(1),
+            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32)),
+            critic=nn.Dense(1, dtype=jnp.float32),
         ),
     )
 

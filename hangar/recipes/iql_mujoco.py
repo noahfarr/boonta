@@ -20,6 +20,7 @@ def make(
     curriculum,
     dataset,
     num_steps,
+    dtype,
     actor_learning_rate: float = 0.0003,
     critic_learning_rate: float = 0.0003,
     value_learning_rate: float = 0.0003,
@@ -33,9 +34,9 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
                 ]
             ),
@@ -43,7 +44,7 @@ def make(
         head=Gaussian(
             nn.Sequential(
                 [
-                    nn.Dense(2 * action_dim),
+                    nn.Dense(2 * action_dim, dtype=jnp.float32),
                     lambda x: jnp.concatenate(
                         [jnp.tanh(x[..., :action_dim]), x[..., action_dim:]], axis=-1
                     ),
@@ -66,11 +67,11 @@ def make(
             axis_size=2,
         )(
             [
-                nn.Dense(256),
+                nn.Dense(256, dtype=dtype),
                 nn.relu,
-                nn.Dense(256),
+                nn.Dense(256, dtype=dtype),
                 nn.relu,
-                nn.Dense(1),
+                nn.Dense(1, dtype=jnp.float32),
             ]
         ),
     )
@@ -79,14 +80,14 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=nn.Dense(1),
+        head=nn.Dense(1, dtype=jnp.float32),
     )
 
     agent = instantiate(algorithm)(

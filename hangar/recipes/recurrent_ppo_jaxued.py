@@ -14,12 +14,18 @@ from . import recipe
 
 
 class MazeEncoder(nn.Module):
+    dtype: jnp.dtype | None = None
+
     @nn.compact
     def __call__(self, obs):
-        image = nn.Conv(16, (3, 3), padding="VALID")(obs["image"].astype(jnp.float32))
+        image = nn.Conv(16, (3, 3), padding="VALID", dtype=self.dtype)(
+            obs["image"].astype(self.dtype or jnp.float32)
+        )
         image = nn.relu(image.reshape(*image.shape[:-3], -1))
-        direction = jax.nn.one_hot(obs["agent_dir"], 4)
-        direction = nn.Dense(5, kernel_init=orthogonal(np.sqrt(2)))(direction)
+        direction = jax.nn.one_hot(obs["agent_dir"], 4, dtype=self.dtype or jnp.float32)
+        direction = nn.Dense(5, kernel_init=orthogonal(np.sqrt(2)), dtype=self.dtype)(
+            direction
+        )
         return jnp.concatenate([image, direction], axis=-1)
 
 
@@ -29,6 +35,7 @@ def make(
     algorithm,
     curriculum,
     stack,
+    dtype,
     learning_rate: float = 1e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -37,23 +44,29 @@ def make(
     env = instantiate(environment.auto_reset, env)
 
     network = Network(
-        feature_extractor=FeatureExtractor(observation_extractor=MazeEncoder()),
+        feature_extractor=FeatureExtractor(
+            observation_extractor=MazeEncoder(dtype=dtype)
+        ),
         torso=instantiate(stack),
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
                     [
-                        nn.Dense(32, kernel_init=orthogonal(2.0)),
+                        nn.Dense(32, kernel_init=orthogonal(2.0), dtype=dtype),
                         nn.relu,
-                        nn.Dense(num_actions, kernel_init=orthogonal(0.01)),
+                        nn.Dense(
+                            num_actions,
+                            kernel_init=orthogonal(0.01),
+                            dtype=jnp.float32,
+                        ),
                     ]
                 )
             ),
             critic=nn.Sequential(
                 [
-                    nn.Dense(32, kernel_init=orthogonal(2.0)),
+                    nn.Dense(32, kernel_init=orthogonal(2.0), dtype=dtype),
                     nn.relu,
-                    nn.Dense(1, kernel_init=orthogonal(1.0)),
+                    nn.Dense(1, kernel_init=orthogonal(1.0), dtype=jnp.float32),
                 ]
             ),
         ),

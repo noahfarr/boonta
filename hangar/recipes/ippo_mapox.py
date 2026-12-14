@@ -21,13 +21,14 @@ MASKED_LOGIT = -1e9
 class View(nn.Module):
     sizes: tuple[int, ...]
     features: int = 128
+    dtype: jnp.dtype | None = None
 
     @nn.compact
     def __call__(self, obs, action=None, **kwargs):
         view = obs["view"].astype(jnp.int32)
         planes = jnp.concatenate(
             [
-                jax.nn.one_hot(view[..., channel], size)
+                jax.nn.one_hot(view[..., channel], size, dtype=self.dtype or jnp.float32)
                 for channel, size in enumerate(self.sizes)
             ],
             axis=-1,
@@ -35,9 +36,9 @@ class View(nn.Module):
         state = nn.Sequential(
             [
                 Flatten(start_dim=-3),
-                nn.Dense(self.features),
+                nn.Dense(self.features, dtype=self.dtype),
                 nn.relu,
-                nn.Dense(self.features),
+                nn.Dense(self.features, dtype=self.dtype),
                 nn.relu,
             ]
         )(planes)
@@ -49,7 +50,7 @@ class Masked(nn.Module):
 
     @nn.compact
     def __call__(self, x):
-        logits = nn.Dense(self.num_actions)(x["state"])
+        logits = nn.Dense(self.num_actions, dtype=jnp.float32)(x["state"])
         return jnp.where(x["mask"], logits, MASKED_LOGIT)
 
 
@@ -58,6 +59,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -71,10 +73,12 @@ def make(
     env = Group(env, num_steps=time_limit)
 
     network = Network(
-        feature_extractor=View(sizes=sizes),
+        feature_extractor=View(sizes=sizes, dtype=dtype),
         head=ActorCritic(
             actor=Categorical(Masked(num_actions)),
-            critic=nn.Sequential([operator.itemgetter("state"), nn.Dense(1)]),
+            critic=nn.Sequential(
+                [operator.itemgetter("state"), nn.Dense(1, dtype=jnp.float32)]
+            ),
         ),
     )
 

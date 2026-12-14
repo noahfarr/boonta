@@ -19,12 +19,13 @@ MASKED_LOGIT = -1e9
 class Board(nn.Module):
     features: int = 256
     layers: int = 2
+    dtype: jnp.dtype | None = None
 
     @nn.compact
     def __call__(self, obs, action=None, **kwargs):
         state = Flatten(start_dim=-3)(obs["board"])
         for _ in range(self.layers):
-            state = nn.relu(nn.Dense(self.features)(state))
+            state = nn.relu(nn.Dense(self.features, dtype=self.dtype)(state))
         return {"state": state, "mask": obs["mask"]}
 
 
@@ -33,7 +34,7 @@ class Masked(nn.Module):
 
     @nn.compact
     def __call__(self, x):
-        logits = nn.Dense(self.num_actions)(x["state"])
+        logits = nn.Dense(self.num_actions, dtype=jnp.float32)(x["state"])
         return jnp.where(x["mask"], logits, MASKED_LOGIT)
 
 
@@ -42,6 +43,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
     features: int = 256,
@@ -55,12 +57,12 @@ def make(
     env = instantiate(environment.auto_reset, env)
 
     network = Network(
-        feature_extractor=Board(
-            features=features, layers=layers
-        ),
+        feature_extractor=Board(features=features, layers=layers, dtype=dtype),
         head=ActorCritic(
             actor=Categorical(Masked(num_actions)),
-            critic=nn.Sequential([operator.itemgetter("state"), nn.Dense(1)]),
+            critic=nn.Sequential(
+                [operator.itemgetter("state"), nn.Dense(1, dtype=jnp.float32)]
+            ),
         ),
     )
 

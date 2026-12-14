@@ -1,4 +1,5 @@
 import flax.linen as nn
+import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
@@ -17,6 +18,7 @@ def make(
     curriculum,
     buffer,
     stack,
+    dtype,
     actor_learning_rate: float = 0.0006,
     critic_learning_rate: float = 0.0006,
     alpha_learning_rate: float = 0.0006,
@@ -29,15 +31,15 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype),
                     nn.relu,
                 ]
             ),
         ),
         torso=instantiate(stack),
-        head=SquashedGaussian(nn.Dense(2 * action_dim)),
+        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32)),
     )
 
     critic = Network(
@@ -55,11 +57,11 @@ def make(
             axis_size=2,
         )(
             [
-                nn.Dense(256),
+                nn.Dense(256, dtype=dtype),
                 nn.relu,
-                nn.Dense(256),
+                nn.Dense(256, dtype=dtype),
                 nn.relu,
-                nn.Dense(1),
+                nn.Dense(1, dtype=jnp.float32),
             ]
         ),
     )

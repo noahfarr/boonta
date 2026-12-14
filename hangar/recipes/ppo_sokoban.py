@@ -19,6 +19,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -31,10 +32,19 @@ def make(
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
-                [flatten, nn.Dense(256), nn.relu, nn.Dense(256), nn.relu]
+                [
+                    flatten,
+                    nn.Dense(256, dtype=dtype),
+                    nn.relu,
+                    nn.Dense(256, dtype=dtype),
+                    nn.relu,
+                ]
             ),
         ),
-        head=ActorCritic(actor=Categorical(nn.Dense(num_actions)), critic=nn.Dense(1)),
+        head=ActorCritic(
+            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32)),
+            critic=nn.Dense(1, dtype=jnp.float32),
+        ),
     )
 
     agent = instantiate(algorithm)(

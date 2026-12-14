@@ -1,6 +1,7 @@
 num_episodes: ${environment.num_envs}
 seed: ${trial:}
 checkpoint: null
+dtype: bfloat16
 
 loggers: {}
 artifacts: {}
@@ -14,7 +15,6 @@ mesh:
   num_devices: ${device_count:}
 
 defaults:
-  - base
   - algorithm: ppo
   - environment: gymnax/minatar/breakout
   - logger: [dashboard, xdg]

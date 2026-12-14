@@ -16,6 +16,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -27,18 +28,18 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    lambda obs: obs.astype(jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID"),
+                    lambda obs: obs.astype(dtype or jnp.float32),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype),
                     nn.relu,
                 ]
             ),
         ),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions)),
-            critic=nn.Dense(1),
+            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32)),
+            critic=nn.Dense(1, dtype=jnp.float32),
         ),
     )
 

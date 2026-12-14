@@ -20,19 +20,21 @@ class SpreadScale(nn.Module):
 
     @nn.compact
     def __call__(self, x):
-        mean = nn.Dense(self.action_dim, kernel_init=orthogonal(0.01))(x)
+        mean = nn.Dense(
+            self.action_dim, kernel_init=orthogonal(0.01), dtype=jnp.float32
+        )(x)
         scale = self.param(
             "scale", constant(float(np.log(np.expm1(1.0 - 1e-3)))), (self.action_dim,)
         )
         return jnp.concatenate([mean, jnp.broadcast_to(scale, mean.shape)], axis=-1)
 
 
-def trunk(output: nn.Module, scale: float) -> nn.Sequential:
+def trunk(output: nn.Module, scale: float, dtype=None) -> nn.Sequential:
     return nn.Sequential(
         [
-            nn.Dense(WIDTH, kernel_init=orthogonal(scale)),
+            nn.Dense(WIDTH, kernel_init=orthogonal(scale), dtype=dtype),
             nn.relu,
-            nn.Dense(WIDTH, kernel_init=orthogonal(scale)),
+            nn.Dense(WIDTH, kernel_init=orthogonal(scale), dtype=dtype),
             nn.relu,
             output,
         ]
@@ -45,6 +47,7 @@ def make(
     algorithm,
     curriculum,
     stack,
+    dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -55,22 +58,35 @@ def make(
 
     if jnp.issubdtype(space.dtype, jnp.integer):
         actor = Categorical(
-            trunk(nn.Dense(space.num_actions, kernel_init=orthogonal(0.01)), 2.0)
+            trunk(
+                nn.Dense(
+                    space.num_actions, kernel_init=orthogonal(0.01), dtype=jnp.float32
+                ),
+                2.0,
+                dtype=dtype,
+            )
         )
     else:
         (action_dim,) = space.shape
-        actor = Gaussian(trunk(SpreadScale(action_dim), 2.0))
+        actor = Gaussian(trunk(SpreadScale(action_dim), 2.0, dtype=dtype))
 
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
-                [nn.Dense(WIDTH, kernel_init=orthogonal(np.sqrt(2))), nn.relu]
+                [
+                    nn.Dense(WIDTH, kernel_init=orthogonal(np.sqrt(2)), dtype=dtype),
+                    nn.relu,
+                ]
             )
         ),
         torso=instantiate(stack),
         head=ActorCritic(
             actor=actor,
-            critic=trunk(nn.Dense(1, kernel_init=orthogonal(1.0)), 2.0),
+            critic=trunk(
+                nn.Dense(1, kernel_init=orthogonal(1.0), dtype=jnp.float32),
+                2.0,
+                dtype=dtype,
+            ),
         ),
     )
 
