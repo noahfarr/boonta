@@ -54,9 +54,7 @@ def main(cfg):
         )
         logs = jax.tree.map(lambda *values: np.stack(values), *logs)
         data = {
-            name.replace("episode_statistics/", "evaluation/"): np.nanmean(
-                value
-            ).reshape(1, 1)
+            name.replace("episode_statistics/", "evaluation/"): np.nanmean(value)
             for name, value in logs.items()
         }
         monitor.stop()

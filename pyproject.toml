@@ -107,6 +107,9 @@ slurm = [
     "slurmpilot",
     "hydra-slurmpilot-launcher",
 ]
+trackio = [
+    "trackio>=0.47.0",
+]
 trueskill = [
     "trueskill>=0.4.5",
 ]
@@ -154,6 +157,10 @@ conflicts = [
     [
       { extra = "isaaclab" },
       { group = "sweep" },
+    ],
+    [
+      { extra = "trackio" },
+      { extra = "isaaclab" },
     ],
 ]
 constraint-dependencies = [

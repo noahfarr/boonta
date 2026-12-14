@@ -23,13 +23,15 @@ class FileLogger:
             self.steps.append(step)
         index = len(self.steps) - 1
         for key, value in data.items():
-            self.history[key].append((index, np.array([np.mean(row) for row in value])))
+            array = np.asarray(value)
+            mean = np.nanmean(array) if np.isfinite(array).any() else np.float64(np.nan)
+            self.history[key].append((index, mean))
         self.save()
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
-            self.log({k: np.reshape(v, (1, 1)) for k, v in artifact.data.items()}, steps=step)
-        if jax.process_index() == 0 and isinstance(artifact, Video):
+            self.log(artifact.data, steps=step)
+        elif jax.process_index() == 0 and isinstance(artifact, Video):
             self.directory.mkdir(parents=True, exist_ok=True)
             path = self.directory / f"{artifact.name}-{step}.mp4"
             artifact.encode(path)
@@ -54,5 +56,5 @@ class FileLogger:
         temporary.replace(path)
 
     def finish(self) -> None:
-        if jax.process_index() == 0:
+        if jax.process_index() == 0 and self.steps:
             self.save()

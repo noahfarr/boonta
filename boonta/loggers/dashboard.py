@@ -129,16 +129,21 @@ class DashboardLogger:
             )
             self.live.start()
         atexit.register(_uncover)
+        self.signals = {}
         if threading.current_thread() is threading.main_thread():
-            for received in (signal.SIGINT, signal.SIGTERM):
-                previous = signal.getsignal(received)
-                signal.signal(received, self.interrupted(previous))
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                handler = signal.getsignal(signum)
+                self.signals[signum] = handler
+                signal.signal(signum, self.interrupted(handler))
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
         if jax.process_index() != 0:
             return
         step = int(np.asarray(steps).max())
-        metrics = {key: float(np.mean([np.mean(row) for row in value])) for key, value in data.items()}
+        metrics = {
+            key: float(np.nanmean(arr)) if np.isfinite(arr := np.asarray(value)).any() else float("nan")
+            for key, value in data.items()
+        }
         self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
         self.step = step
         self.progress.update(self.task, completed=step)
@@ -149,7 +154,7 @@ class DashboardLogger:
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
-            self.log({k: np.reshape(v, (1, 1)) for k, v in artifact.data.items()}, steps=step)
+            self.log(artifact.data, steps=step)
         if jax.process_index() == 0 and isinstance(artifact, Text):
             self.generations[artifact.name] = artifact.data
             if self.live is not None:
@@ -161,17 +166,17 @@ class DashboardLogger:
         for key, value in data.items():
             self.summary[key] = abbreviate(float(value)) if np.isscalar(value) else value
 
-    def interrupted(self, previous):
-        def handle(received, frame):
+    def interrupted(self, handler):
+        def handle(signum, frame):
             _uncover()
-            if callable(previous):
-                previous(received, frame)
-            elif previous == signal.SIG_IGN:
+            if callable(handler):
+                handler(signum, frame)
+            elif handler == signal.SIG_IGN:
                 return
-            elif received == signal.SIGINT:
+            elif signum == signal.SIGINT:
                 raise KeyboardInterrupt
             else:
-                raise SystemExit(128 + received)
+                raise SystemExit(128 + signum)
 
         return handle
 
@@ -183,6 +188,10 @@ class DashboardLogger:
             self.console.show_cursor(True)
         _uncover()
         atexit.unregister(_uncover)
+        if threading.current_thread() is threading.main_thread():
+            for signum, handler in self.signals.items():
+                signal.signal(signum, handler)
+            self.signals.clear()
 
     def epoch(self) -> str:
         if not (self.total_timesteps and self.num_epochs):

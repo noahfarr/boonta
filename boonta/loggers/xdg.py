@@ -23,7 +23,9 @@ class XdgLogger:
         opener = "open" if sys.platform == "darwin" else "xdg-open"
         if not shutil.which(opener):
             return
-        if sys.platform != "darwin" and not os.environ.get("DISPLAY"):
+        if sys.platform != "darwin" and not (
+            os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        ):
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         path = artifact.encode(self.directory / f"{artifact.name}-{step}.mp4")

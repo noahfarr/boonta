@@ -69,15 +69,18 @@ def main(cfg):
     )
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)
+    craft_keys = jax.random.split(craft_key, cfg.num_epochs + 1)
 
     artisans = [instantiate(v) for v in (cfg.artisans or {}).values()]
     scoring = instantiate(cfg.scoring)
 
-    def craft(state, logs, step):
-        seed = step & 0xFFFFFFFF
-        keys = jax.random.split(jax.random.fold_in(craft_key, seed), max(len(artisans), 1))
-        for key, artisan in zip(keys, artisans):
-            logger.log_artifact(artisan.craft(key, podracer, state, logs), step)
+    def craft(key, state, logs, step):
+        if not artisans:
+            return
+        for artisan_key, artisan in zip(
+            jax.random.split(key, len(artisans)), artisans
+        ):
+            logger.log_artifact(artisan.craft(artisan_key, podracer, state, logs), step)
 
     summarize = jax.jit(lambda logs: jax.tree.map(jnp.nanmean, logs))
 
@@ -86,16 +89,14 @@ def main(cfg):
         if epoch == 0:
             data = monitor.metrics(num_steps=0)
             logger.log(data, steps=jnp.array([0, 0]))
-            craft(state, {}, 0)
+            craft(craft_keys[0], state, {}, 0)
 
         for epoch in range(epoch, cfg.num_epochs):
             monitor.start()
             state, logs = podracer.train(state, train_keys[epoch], num_updates)
             logs = summarize(logs)
             data = {
-                name.replace("episode_statistics/", "training/"): np.nanmean(
-                    value
-                ).reshape(1, 1)
+                name.replace("episode_statistics/", "training/"): np.nanmean(value)
                 for name, value in logs.items()
             }
             monitor.stop()
@@ -105,7 +106,7 @@ def main(cfg):
                 * num_updates
                 * podracer.batch_size
             )
-            craft(state, logs, int(steps.max()))
+            craft(craft_keys[epoch + 1], state, logs, int(steps.max()))
 
             data |= monitor.metrics(num_steps=num_updates * podracer.batch_size)
             logger.log(data, steps=steps)
@@ -113,7 +114,6 @@ def main(cfg):
             returns = data.get(cfg.metric)
             if returns is not None and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
-        step = int(jax.device_get(state.step))
     finally:
         podracer.close(state)
         logger.finish()
