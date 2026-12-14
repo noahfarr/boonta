@@ -1,4 +1,7 @@
 import csv
+import importlib.util
+import json
+import math
 import os
 import subprocess
 import sys
@@ -7,6 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 from hydra import compose, initialize_config_dir
 from hydra.core.utils import JobStatus
 from hydra.utils import instantiate
@@ -18,6 +22,21 @@ from hydra_plugins.hydra_pbt_sweeper._population import choose, perturb, sample,
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
+APP = Path(__file__).parent / "sweeper"
+
+
+def missing(module):
+    try:
+        return importlib.util.find_spec(module) is None
+    except ModuleNotFoundError:
+        return True
+
+
+CARBS = pytest.mark.skipif(missing("carbs"), reason="needs carbs")
+SUBMITIT = pytest.mark.skipif(
+    missing("hydra_plugins.hydra_submitit_launcher"),
+    reason="needs hydra-submitit-launcher",
+)
 
 SPACE = {
     "lr": {"distribution": "log_normal", "min": 1e-4, "max": 1e-2},
@@ -73,9 +92,10 @@ def population(tmp_path, score, **settings):
 
 def test_samples_stay_inside_the_space():
     rng = np.random.default_rng(0)
+    space = params()
     for _ in range(200):
-        drawn = {name: sample(entry, rng) for name, entry in params().items()}
-        for name, entry in params().items():
+        drawn = {name: sample(entry, rng) for name, entry in space.items()}
+        for name, entry in space.items():
             assert entry.min <= drawn[name] <= entry.max
         assert isinstance(drawn["epochs"], int)
         assert drawn["minibatches"] in (1, 2, 4, 8, 16, 32)
@@ -83,9 +103,10 @@ def test_samples_stay_inside_the_space():
 
 def test_perturbation_scales_by_a_factor_and_clips_to_the_bounds():
     rng = np.random.default_rng(0)
+    space = params()
     values = {"lr": 1e-3, "clip": 0.29, "epochs": 4, "minibatches": 8, "lambda": 0.95}
     for _ in range(50):
-        moved = perturb(values, params(), rng, [0.8, 1.25], 0.0)
+        moved = perturb(values, space, rng, [0.8, 1.25], 0.0)
         assert moved["lr"] in (pytest.approx(8e-4), pytest.approx(1.25e-3))
         assert moved["clip"] in (pytest.approx(0.232), 0.3)
         assert moved["epochs"] in (3, 5)
@@ -115,6 +136,7 @@ def test_categoricals_shift_to_a_neighbour_and_stop_at_the_ends():
 @pytest.mark.parametrize("probability", [0.0, 0.25, 1.0])
 def test_every_parameter_resamples_with_the_resample_probability(probability):
     rng = np.random.default_rng(0)
+    space = params()
     values = {"lr": 1e-3, "clip": 0.2, "epochs": 4, "minibatches": 8, "lambda": 0.9}
     neighbours = {
         "lr": [8e-4, 1.25e-3],
@@ -126,7 +148,7 @@ def test_every_parameter_resamples_with_the_resample_probability(probability):
     trials = 4000
     resampled = {name: 0 for name in values}
     for _ in range(trials):
-        moved = perturb(values, params(), rng, [0.8, 1.25], probability)
+        moved = perturb(values, space, rng, [0.8, 1.25], probability)
         for name, value in moved.items():
             resampled[name] += not np.isclose(value, neighbours[name]).any()
     for name in ("lr", "clip", "lambda"):
@@ -269,6 +291,7 @@ def test_a_copy_loads_the_winners_checkpoint_and_perturbs_its_parameters(tmp_pat
         )
 
 
+@pytest.mark.slow
 def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
     path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))
     subprocess.run(
@@ -313,3 +336,195 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
         "recipe.learning_rate",
         "algorithm.entropy_coefficient",
     }
+
+
+def carbs_entry(distribution, low, high, **kwargs):
+    from hydra_plugins.hydra_carbs_sweeper.config import ParamConfig
+
+    return ParamConfig(distribution=distribution, min=low, max=high, **kwargs)
+
+
+def carbs_search(config_name="sphere", overrides=()):
+    with initialize_config_dir(config_dir=str(APP / "conf"), version_base=None):
+        cfg = compose(config_name, overrides=list(overrides), return_hydra_config=True)
+        return instantiate(cfg.hydra.sweeper).search
+
+
+@CARBS
+def test_center_is_geometric_for_log_spaces():
+    from hydra_plugins.hydra_carbs_sweeper._spaces import center
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    assert center(carbs_entry(Distribution.log_normal, 1e-4, 1e-2)) == 1e-3
+    assert center(carbs_entry(Distribution.uniform, 0.0, 1.0)) == 0.5
+
+
+@CARBS
+def test_explicit_center_wins():
+    from hydra_plugins.hydra_carbs_sweeper._spaces import center
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    assert center(carbs_entry(Distribution.uniform, 0.0, 1.0, center=0.25)) == 0.25
+
+
+@CARBS
+@pytest.mark.parametrize(
+    "distribution_name, low, high, value",
+    [
+        ("uniform", -1.0, 1.0, 0.25),
+        ("log_normal", 1e-4, 1e-1, 1e-3),
+        ("logit_normal", 0.01, 0.99, 0.4),
+    ],
+)
+def test_round_trip_through_basic(distribution_name, low, high, value):
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    built = space(carbs_entry(Distribution[distribution_name], low, high))
+    assert math.isclose(
+        built.param_from_basic(built.basic_from_param(value)), value, rel_tol=1e-6
+    )
+
+
+@CARBS
+def test_pow2_snaps_to_powers_of_two():
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    built = space(carbs_entry(Distribution.uniform_pow2, 32, 1024))
+    assert built.param_from_basic(built.basic_from_param(256)) == 256
+
+
+@CARBS
+def test_plain_dict_entries_get_param_defaults():
+    from hydra_plugins.hydra_carbs_sweeper._search import typed as carbs_typed
+    from hydra_plugins.hydra_carbs_sweeper._spaces import center, space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    plain = carbs_typed({"distribution": "int_uniform", "min": 1, "max": 8})
+    assert plain.distribution == Distribution.int_uniform
+    assert (plain.center, plain.scale, plain.rounding_factor) == (None, None, 1)
+    assert center(plain) == 4.5
+    assert space(plain).is_integer
+
+
+@CARBS
+def test_a_top_level_search_space_is_the_default(tmp_path):
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    params = carbs_search().params
+    assert set(params) == {"x", "y"}
+    assert params["x"].distribution == Distribution.uniform
+    assert params["x"].rounding_factor == 1
+    assert params["y"].center == 0.5
+    carbs_search().build(tmp_path)
+
+
+@CARBS
+def test_without_a_search_space_there_is_nothing_to_sweep():
+    assert carbs_search("bare").params == {}
+
+
+@CARBS
+def test_explicit_params_win():
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    params = carbs_search("explicit").params
+    assert set(params) == {"x", "y"}
+    assert params["y"].distribution == Distribution.uniform
+    assert (params["y"].min, params["y"].max) == (0.0, 1.0)
+    replaced = carbs_search(
+        overrides=["++hydra.sweeper.params={y:{distribution:uniform,min:0,max:1}}"]
+    )
+    assert set(replaced.params) == {"y"}
+
+
+@CARBS
+@pytest.mark.slow
+def test_sweeps_the_search_space_end_to_end(tmp_path):
+    path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))
+    subprocess.run(
+        [
+            sys.executable,
+            str(APP / "app.py"),
+            "-m",
+            "hydra.sweeper.n_trials=2",
+            "hydra.sweeper.num_random_samples=2",
+            f"hydra.sweep.dir={tmp_path}",
+        ],
+        check=True,
+        cwd=tmp_path,
+        env=os.environ | {"PYTHONPATH": path},
+    )
+    results = OmegaConf.load(tmp_path / "optimization_results.yaml")
+    assert set(results.best_params) >= {"x", "y"}
+    assert len(list(tmp_path.glob("[0-9]*"))) == 2
+
+
+@SUBMITIT
+def test_the_watcher_describes_only_unfinished_experiments():
+    from hydra_plugins.hydra_determined_launcher.launcher import DeterminedInfoWatcher
+
+    watcher = DeterminedInfoWatcher()
+    for ident in ("12", "3", "40"):
+        watcher.register_job(ident)
+    watcher._finished.add("40")
+    assert watcher._make_command() == [
+        "det",
+        "experiment",
+        "describe",
+        "--json",
+        "3,12",
+    ]
+
+
+@SUBMITIT
+def test_the_watcher_reads_states_from_describe():
+    from hydra_plugins.hydra_determined_launcher.launcher import DeterminedInfoWatcher
+
+    output = json.dumps(
+        [
+            {"experiment": {"id": 3, "state": "STATE_ACTIVE"}},
+            {"experiment": {"id": 12, "state": "STATE_COMPLETED"}},
+            {"experiment": {"id": 40, "state": "STATE_ERROR"}},
+            {"experiment": {"id": 41, "state": "STATE_CANCELED"}},
+        ]
+    )
+    states = {
+        ident: info["State"]
+        for ident, info in DeterminedInfoWatcher().read_info(output).items()
+    }
+    assert states == {
+        "3": "RUNNING",
+        "12": "COMPLETED",
+        "40": "FAILED",
+        "41": "CANCELLED",
+    }
+
+
+@SUBMITIT
+def test_the_submission_never_restarts_by_default(tmp_path):
+    from hydra_plugins.hydra_determined_launcher.launcher import DeterminedExecutor
+
+    executor = DeterminedExecutor(folder=tmp_path)
+    executor.update_parameters(resource_pool="pool", workspace="space", timeout_min=10)
+    config = yaml.safe_load(executor._make_submission_file_text("python run.py", "uid"))
+    assert config["max_restarts"] == 0
+    assert config["workspace"] == "space"
+    assert config["resources"] == {"slots_per_trial": 1, "resource_pool": "pool"}
+    assert config["entrypoint"] == "timeout -k 60 600 python run.py"
+
+
+@SUBMITIT
+def test_hydra_discovers_the_launcher():
+    from hydra.core.plugins import Plugins
+    from hydra.plugins.launcher import Launcher
+
+    from hydra_plugins.hydra_determined_launcher.launcher import (
+        DeterminedSubmititLauncher,
+    )
+
+    names = [
+        launcher.__qualname__ for launcher in Plugins.instance().discover(Launcher)
+    ]
+    assert DeterminedSubmititLauncher.__qualname__ in names

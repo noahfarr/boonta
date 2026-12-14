@@ -258,3 +258,10 @@ sweep = [
     "submitit>=1.5",
     "torch",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+markers = [
+    "slow: end-to-end training, multi-process, and cross-algorithm compilation tests",
+]

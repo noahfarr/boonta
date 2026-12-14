@@ -14,6 +14,31 @@ from jax.sharding import PartitionSpec as P
 from zoo import shards_as
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--slow",
+        action="store_true",
+        default=False,
+        help="run slow end-to-end training, multi-process, and compilation tests",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    if (
+        config.getoption("--slow")
+        or config.option.markexpr
+        or config.option.keyword
+        or any("::" in arg for arg in config.invocation_params.args)
+    ):
+        return
+    kept, deselected = [], []
+    for item in items:
+        (deselected if "slow" in item.keywords else kept).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
+
+
 @pytest.fixture(autouse=True)
 def forget_mesh():
     yield

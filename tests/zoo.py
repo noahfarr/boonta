@@ -152,6 +152,8 @@ TORSOS = {
 def policy(environment):
     if discrete(environment):
         shape = environment.action_space().shape
+        if environment.num_agents > 1:
+            shape = shape[1:]
         return Categorical(
             nn.DenseGeneral((*shape, num_actions(environment))),
             reinterpreted_batch_ndims=len(shape),
@@ -291,7 +293,7 @@ def magnet(
                 feature_extractor=encoder(),
                 head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
             ),
-            optimizer=optimizer or adam(),
+            optimizer=optimizer or adam(1e-3),
             auxiliary_losses=auxiliary_losses,
         ),
         coefficient=0.01,

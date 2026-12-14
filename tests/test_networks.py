@@ -495,20 +495,31 @@ def stream_outputs(model, params):
     return outputs
 
 
-@pytest.mark.parametrize("budget", [None, 24])
-def test_chunked_masked_tokens_match_the_token_stream(budget):
-    model = ChunkedLanguageModel(budget=budget)
+@pytest.fixture(scope="module")
+def chunked_reference():
+    model = ChunkedLanguageModel(budget=None)
     carry = language_model().initialize_carry(None, (2, 1))
     params = model.init(jax.random.key(1), carry, TOKENS, VALID, DONE)
-    expected = stream_outputs(model, params)
+    return params, stream_outputs(model, params)
 
-    _, whole = model.apply(params, carry, TOKENS, VALID, DONE)
+
+@pytest.mark.parametrize("budget", [None, 24])
+def test_chunked_masked_tokens_match_the_token_stream(budget, chunked_reference):
+    params, expected = chunked_reference
+    model = ChunkedLanguageModel(budget=budget)
+    carry = language_model().initialize_carry(None, (2, 1))
+    apply = jax.jit(
+        lambda carry, tokens, valid, done: model.apply(
+            params, carry, tokens, valid, done
+        )
+    )
+
+    _, whole = apply(carry, TOKENS, VALID, DONE)
     np.testing.assert_allclose(whole, expected, atol=1e-4)
 
     steps = []
     for step in range(TOKENS.shape[1]):
-        carry, y = model.apply(
-            params,
+        carry, y = apply(
             carry,
             TOKENS[:, step : step + 1],
             VALID[:, step : step + 1],

@@ -3,6 +3,7 @@ import importlib
 import importlib.util
 import os
 import pkgutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +23,8 @@ from hydra.errors import (
 from hydra.utils import instantiate
 
 from boonta.algorithms.wrappers import RND
-from hangar import recipes
+from hangar import recipes, system_monitor
+from hangar.debrief import debrief
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
@@ -263,10 +265,14 @@ def shrink(cfg):
 
 
 def test_every_recipe_has_a_smoke_case():
-    covered = {
-        configure(algorithm, environment).recipe._target_
-        for algorithm, environment, *_ in CASES
-    }
+    with initialize_config_dir(config_dir=str(CONFIG), version_base=None):
+        covered = {
+            compose(
+                "train",
+                overrides=[f"algorithm={algorithm}", f"environment={environment}"],
+            ).recipe._target_
+            for algorithm, environment, *_ in CASES
+        }
     served = {
         f"{module.name}.make"
         for module in pkgutil.iter_modules(recipes.__path__, f"{recipes.__name__}.")
@@ -356,6 +362,7 @@ def test_carbs_reads_the_search_space():
     assert params["recipe.learning_rate"].center == 1.46e-3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "algorithm, environment, missing, extra",
     [
@@ -388,6 +395,7 @@ def test_every_recipe_builds_and_runs_one_update(
     podracer.close(state)
 
 
+@pytest.mark.slow
 def test_the_ppo_recipe_explores_with_rnd_when_asked():
     plain = shrink(configure("ppo", MINATAR, *SMALL))
     HydraConfig.instance().set_config(plain)
@@ -535,6 +543,7 @@ def test_kinetix_holdout_draws_distinct_levels():
     assert any(not np.array_equal(seen[0], other) for other in seen[1:])
 
 
+@pytest.mark.slow
 @KINETIX
 def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
     overrides = kinetix_dataset(tmp_path) + [
@@ -562,3 +571,219 @@ def test_importing_every_recipe_leaves_jax_uninitialised():
         "assert not xla_bridge.backends_are_initialized()"
     )
     subprocess.run([sys.executable, "-c", command], check=True, cwd=ROOT)
+
+
+TRAINED_WITH = [
+    "algorithm=ippo",
+    "environment=dune_sea/oasis",
+    "environment.kwargs.num_agents=8",
+    "logger=[dashboard,orbax]",
+    "artifact=checkpoint",
+    "seed=3",
+    "num_steps=1_000",
+    "hydra/launcher=submitit",
+    "curriculum=plr",
+    "curriculum.replay_probability=0.8",
+]
+
+
+def evaluation_command(capsys, run_dir, overrides):
+    (run_dir / "checkpoints").mkdir(parents=True)
+    debrief(run_dir, overrides)
+    *_, command = capsys.readouterr().out.strip().split("\n\n")
+    return " ".join(part.strip() for part in command.split("\\\n"))
+
+
+def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_trains(
+    capsys, tmp_path
+):
+    command = evaluation_command(capsys, tmp_path, TRAINED_WITH)
+
+    assert command == (
+        f"boonta evaluate checkpoint={tmp_path} algorithm=ippo "
+        "environment=dune_sea/oasis environment.kwargs.num_agents=8"
+    )
+
+
+def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_path):
+    command = evaluation_command(
+        capsys, tmp_path / "with space", ["network.sizes=[1,2]"]
+    )
+
+    assert (
+        command
+        == f"boonta evaluate 'checkpoint={tmp_path}/with space' 'network.sizes=[1,2]'"
+    )
+
+
+def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
+    (tmp_path / "checkpoints").mkdir()
+
+    debrief(tmp_path, TRAINED_WITH)
+
+    printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert printed[0] == "Evaluate this run with:"
+    assert [line.strip(" \\") for line in printed[1:4]] == [
+        "boonta evaluate",
+        f"checkpoint={tmp_path}",
+        "algorithm=ippo",
+    ]
+
+
+def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
+    debrief(tmp_path, TRAINED_WITH)
+
+    assert capsys.readouterr().out == ""
+
+
+def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):
+    clock = iter([0.0, 10.0, 20.0])
+    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
+    monitor = system_monitor.SystemMonitor()
+
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 50.0
+    assert monitor.metrics(num_steps=1000)["monitor/SPS"].item() == 100.0
+
+
+def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monkeypatch):
+    clock = iter([0.0, 10.0, 20.0])
+    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
+    monitor = system_monitor.SystemMonitor()
+    monitor.record_compilation("/jax/core/compile/backend_compile_duration", 5.0)
+
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 100.0
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 50.0
+
+
+RUN = [
+    "algorithm=ppo",
+    "environment=gymnax/minatar/breakout",
+    "environment.num_envs=64",
+    "num_steps=2048",
+    "num_epochs=2",
+    "dtype=float32",
+]
+LEARNING = ("actor/", "critic/", "training/")
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("localhost", 0))
+        _, port = sock.getsockname()
+        return port
+
+
+def launch(directory: Path, devices: int, overrides: list[str], output: Path, **slurm):
+    environment = {
+        k: v for k, v in os.environ.items() if not k.startswith("SLURM_")
+    } | {
+        "JAX_PLATFORMS": "cpu",
+        "JAX_CPU_COLLECTIVES_IMPLEMENTATION": "gloo",
+        "XLA_FLAGS": f"--xla_force_host_platform_device_count={devices}",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+        **slurm,
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, str(ROOT / "hangar/train.py"), *RUN, *overrides]
+    with output.open("w") as log:
+        return subprocess.Popen(
+            command, cwd=directory, env=environment, stdout=log, stderr=log
+        )
+
+
+def task(index: int, port: int) -> dict[str, str]:
+    return {
+        "SLURM_JOB_ID": "4242",
+        "SLURM_STEP_NODELIST": "localhost",
+        "SLURM_NTASKS": "2",
+        "SLURM_STEP_NUM_TASKS": "2",
+        "SLURM_PROCID": str(index),
+        "SLURM_LOCALID": str(index),
+        "JAX_COORDINATOR_ADDRESS": f"localhost:{port}",
+    }
+
+
+def evaluate(directory: Path, overrides: list[str]) -> np.ndarray:
+    environment = {
+        k: v for k, v in os.environ.items() if not k.startswith("SLURM_")
+    } | {
+        "JAX_PLATFORMS": "cpu",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+    }
+    command = [
+        sys.executable,
+        str(ROOT / "hangar/evaluate.py"),
+        *RUN[:2],
+        "dtype=float32",
+        "~artifact",
+        "logger=file",
+        f"hydra.run.dir={directory}",
+        *overrides,
+    ]
+    finished = subprocess.run(
+        command, env=environment, capture_output=True, text=True, timeout=600
+    )
+    assert finished.returncode == 0, finished.stderr[-4000:]
+    with np.load(directory / "metrics.npz") as metrics:
+        return metrics["evaluation/episode_return"]
+
+
+@pytest.mark.slow
+def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpoint(
+    tmp_path,
+):
+    output = tmp_path / "train.log"
+    run = launch(
+        tmp_path / "train", 1, ["logger=[file,orbax]", "hydra.run.dir=."], output
+    )
+    assert run.wait(timeout=600) == 0, output.read_text()[-4000:]
+    checkpoints = tmp_path / "train" / "checkpoints" / "latest"
+    assert "0" in {path.name for path in checkpoints.iterdir()}
+
+    untrained = evaluate(tmp_path / "untrained", [])
+    saved = evaluate(tmp_path / "saved", [f"checkpoint={checkpoints / '0'}"])
+    np.testing.assert_array_equal(untrained, saved)
+
+
+@pytest.mark.slow
+def test_a_run_across_two_processes_equals_the_same_run_in_one(tmp_path):
+    port = free_port()
+    outputs = [tmp_path / f"process{index}.log" for index in range(2)] + [
+        tmp_path / "single.log"
+    ]
+    runs = [
+        launch(
+            tmp_path / "cluster",
+            2,
+            ["num_processes=2", "logger=[file,orbax]", "+artifact=[checkpoint]"],
+            output,
+            **task(index, port),
+        )
+        for index, output in zip(range(2), outputs)
+    ] + [
+        launch(tmp_path / "single", 4, ["logger=file", "hydra.run.dir=."], outputs[-1])
+    ]
+
+    for run, output in zip(runs, outputs):
+        assert run.wait(timeout=900) == 0, output.read_text()[-4000:]
+
+    shared = tmp_path / "cluster/outputs/4242-0"
+    together = np.load(shared / "metrics.npz")
+    alone = np.load(tmp_path / "single/metrics.npz")
+    learning = [key for key in alone.files if key.startswith(LEARNING)]
+    assert learning
+    for key in learning:
+        np.testing.assert_allclose(
+            together[key], alone[key], rtol=1e-4, atol=1e-6, err_msg=key
+        )
+
+    latest = {path.name for path in (shared / "checkpoints/latest").iterdir()}
+    assert "2048" in latest
+    assert any((shared / "checkpoints/best").iterdir())
+
+    first, second, _ = (output.read_text() for output in outputs)
+    assert "Evaluate this run with" in first and "Evaluate this run with" not in second

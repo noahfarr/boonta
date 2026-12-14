@@ -114,6 +114,7 @@ EVERY = [
 ]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("build, environment, extra", EVERY)
 def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
     build, environment, extra

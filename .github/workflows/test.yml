@@ -7,11 +7,24 @@ on:
 
 jobs:
   test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fast
+            args: -m "not slow"
+          - name: slow-learns
+            args: tests/test_algorithms.py -m slow -k test_learns
+          - name: slow-algorithms
+            args: tests/test_algorithms.py -m slow -k "not test_learns"
+          - name: slow-integration
+            args: --ignore=tests/test_algorithms.py -m slow
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
       - run: uv sync --extra hangar
-      - run: uv run pytest tests/ -q
+      - run: uv run pytest ${{ matrix.args }} -q
