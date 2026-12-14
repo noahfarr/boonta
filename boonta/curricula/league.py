@@ -201,7 +201,7 @@ class LeagueState:
 @dataclass
 class League(Pit):
     population: Population
-    versus: Versus
+    algorithm: Versus
     learners: list[Role]
     references: tuple[PyTree, ...] = ()
     capacity: int = 64
@@ -298,7 +298,7 @@ class League(Pit):
         num_learners = len(self.learners)
         live = algorithm_state.params
         state = state.sync(live)
-        seat_second = transitions.second.seat(self.versus.seat, axis=2)
+        seat_second = transitions.second.seat(self.algorithm.seat, axis=2)
         state, lane_outcomes, lane_num_episodes = state.record(
             seat_second.reward, seat_second.done, self.window
         )
@@ -399,7 +399,7 @@ class League(Pit):
         opponents = jax.tree.map(
             lambda leaf: leaf[pit_state.opponents.reshape(-1)], pit_state.params
         )
-        algorithm_state, carry = self.versus.set_opponents(
+        algorithm_state, carry = self.algorithm.set_opponents(
             algorithm_state, state.carry, key, state.timestep, opponents
         )
         return state.replace(
@@ -434,7 +434,7 @@ def make(
     if opponent is None:
         opponent = Opponent(getattr(algorithm, "unwrapped", algorithm))
     population = Population(algorithm, count=len(learners))
-    versus = Versus(
+    algorithm = Versus(
         population,
         opponent,
         groups=len(learners) * lanes,
@@ -443,7 +443,7 @@ def make(
     )
     pit = League(
         population=population,
-        versus=versus,
+        algorithm=algorithm,
         learners=learners,
         references=tuple(load(spec) for spec in references),
         capacity=capacity,
@@ -451,4 +451,4 @@ def make(
         match_interval=match_interval,
         window=window,
     )
-    return versus, environment, pit, Lap()
+    return algorithm, environment, pit, Lap()

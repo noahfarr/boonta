@@ -132,7 +132,7 @@ class NeuPLState:
 @dataclass
 class NeuPL(Pit):
     population: NeuralPopulation
-    versus: Versus
+    algorithm: Versus
     environment: Environment
     solver: Callable[[Array], Array] = field(default_factory=PSRONash)
     sink: PyTree | None = None
@@ -196,7 +196,7 @@ class NeuPL(Pit):
         sink = params if self.sink is None else self.sink
         strategies = self.solver(jnp.zeros((self.size, self.size), jnp.float32))
         members, opponents = self.sample(sample_key, strategies)
-        _, carry = self.versus.init(carry_key, state.timestep)
+        _, carry = self.algorithm.init(carry_key, state.timestep)
         return NeuPLState(
             sink=jax.tree.map(lambda leaf, value: jnp.asarray(value, leaf.dtype), params, sink),
             outcomes=jnp.zeros((self.size, self.size), jnp.float32),
@@ -223,7 +223,7 @@ class NeuPL(Pit):
         population = algorithm_state.algorithm_state.replace(
             strategies=state.strategies, members=members, opponents=opponents
         )
-        eval_state, eval_carry = self.versus.set_opponents(
+        eval_state, eval_carry = self.algorithm.set_opponents(
             algorithm_state.replace(algorithm_state=population),
             state.carry,
             update_key,
@@ -234,11 +234,11 @@ class NeuPL(Pit):
         def play(carry, key):
             env_state, timestep, rnn = carry
             act_key, env_key = jax.random.split(key)
-            _, rnn, action, _ = self.versus.step(
+            _, rnn, action, _ = self.algorithm.step(
                 eval_state, rnn, act_key, timestep, self.temperature
             )
             env_state, timestep = self.environment.step(env_key, env_state, action)
-            view = timestep.seat(self.versus.seat)
+            view = timestep.seat(self.algorithm.seat)
             return (env_state, timestep, rnn), (view.reward, view.done)
 
         _, (rewards, dones) = jax.lax.scan(
@@ -310,7 +310,7 @@ class NeuPL(Pit):
             pit_state.members,
             pit_state.opponents,
         )
-        algorithm_state, carry = self.versus.set_opponents(
+        algorithm_state, carry = self.algorithm.set_opponents(
             algorithm_state, state.carry, key, state.timestep, opponent_states
         )
         return state.replace(
@@ -345,7 +345,7 @@ def make(
     population = NeuralPopulation(algorithm, size=size, groups=groups)
     if opponent is None:
         opponent = Conditioned(Opponent(getattr(algorithm, "unwrapped", algorithm)), size)
-    versus = Versus(
+    algorithm = Versus(
         population,
         opponent,
         groups=groups,
@@ -354,7 +354,7 @@ def make(
     )
     pit = NeuPL(
         population=population,
-        versus=versus,
+        algorithm=algorithm,
         environment=environment,
         solver=solver or PSRONash(),
         sink=None if sink is None else load(sink),
@@ -365,4 +365,4 @@ def make(
         tolerance=tolerance,
         temperature=temperature,
     )
-    return versus, environment, pit, Lap()
+    return algorithm, environment, pit, Lap()
