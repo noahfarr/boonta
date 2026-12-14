@@ -4,12 +4,12 @@ import numpy as np
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Timestep, Transition
+from boonta.utils import Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)
 class FineWebState:
-    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
+    windows: jax.Array = struct.field(metadata={"partition_spec": P("data")})
     cursor: jax.Array
 
 
@@ -29,23 +29,7 @@ class FineWeb:
         windows = np.stack(
             [self.tokens[start : start + self.length + 1] for start in starts]
         ).astype(np.int32)
-        shape = (self.pool_size, self.length)
-        terminated = np.zeros(shape, bool)
-        terminated[:, 0] = True
-        return FineWebState(
-            Transition(
-                first=Timestep(
-                    obs=windows[:, :-1],
-                    action=np.zeros(shape, np.int32),
-                    reward=np.zeros(shape, np.float32),
-                    terminated=terminated,
-                    truncated=np.zeros(shape, bool),
-                ),
-                second=Timestep(obs=None, action=windows[:, 1:]),
-                aux={},
-            ),
-            np.int32(0),
-        )
+        return FineWebState(windows, np.int32(0))
 
     def init(self):
         return self.pool(self.seed)
@@ -59,8 +43,15 @@ class FineWeb:
         if length != self.length:
             raise ValueError(f"FineWeb expects (batch, {self.length}), got {batch_shape}")
         indices = (state.cursor + jnp.arange(batch_size)) % self.pool_size
-        batch = jax.tree.map(lambda leaf: jnp.asarray(leaf)[indices], state.transitions)
-        return state.replace(cursor=(state.cursor + batch_size) % self.pool_size), batch
+        tokens = jnp.swapaxes(jnp.asarray(state.windows)[indices], 0, 1)
+        terminated = jnp.zeros_like(tokens, bool).at[0].set(True)
+        truncated = jnp.zeros_like(tokens, bool)
+        trajectory = Trajectory(
+            timesteps=Timestep(obs=tokens, terminated=terminated, truncated=truncated),
+            actions=tokens[1:],
+            aux={},
+        )
+        return state.replace(cursor=(state.cursor + batch_size) % self.pool_size), trajectory
 
     def close(self):
         pass

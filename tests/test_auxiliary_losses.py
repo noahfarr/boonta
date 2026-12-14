@@ -7,7 +7,6 @@ import pytest
 
 import zoo
 from boonta.algorithms import DR3
-from boonta.utils import Timestep, Transition
 from dummies import corridor, reach, recall, recall_continuous
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
@@ -59,7 +58,7 @@ def test_auxiliary_losses_receive_the_sown_features_and_the_update_state(build):
     train(learner(build, record))
 
     assert set(shapes) == {SOWN[build]}
-    expected = {"params", "apply", "transitions", "dist", "value"}
+    expected = {"params", "apply", "observations", "actions", "aux", "dist", "value"}
     assert all(expected <= received for received in keywords)
 
 
@@ -83,7 +82,7 @@ def test_a_loss_on_the_sown_features_trains_the_network(build):
     assert shrunk.mean() < plain.mean()
 
 
-SHARED = {"params", "apply", "transitions", "dist", "variables"}
+SHARED = {"params", "apply", "observations", "actions", "aux", "dist", "variables"}
 
 EVERY = [
     pytest.param(zoo.ppo, corridor, {"value"}, id="ppo"),
@@ -93,14 +92,14 @@ EVERY = [
     pytest.param(zoo.dqn, corridor, {"q_values"}, id="dqn"),
     pytest.param(zoo.sac, reach, set(), id="sac"),
     pytest.param(zoo.reppo, reach, set(), id="reppo"),
-    pytest.param(zoo.recurrent_ppo, recall, {"value", "carry"}, id="recurrent_ppo"),
-    pytest.param(zoo.recurrent_grpo, recall, {"carry"}, id="recurrent_grpo"),
-    pytest.param(zoo.recurrent_pqn, recall, {"q_values", "carry"}, id="recurrent_pqn"),
-    pytest.param(zoo.recurrent_dqn, recall, {"q_values", "carry"}, id="recurrent_dqn"),
-    pytest.param(zoo.recurrent_sac, recall_continuous, {"carry"}, id="recurrent_sac"),
+    pytest.param(zoo.recurrent_ppo, recall, {"value", "dones", "carry"}, id="recurrent_ppo"),
+    pytest.param(zoo.recurrent_grpo, recall, {"dones", "carry"}, id="recurrent_grpo"),
+    pytest.param(zoo.recurrent_pqn, recall, {"q_values", "dones", "carry"}, id="recurrent_pqn"),
+    pytest.param(zoo.recurrent_dqn, recall, {"q_values", "dones", "carry"}, id="recurrent_dqn"),
+    pytest.param(zoo.recurrent_sac, recall_continuous, {"dones", "carry"}, id="recurrent_sac"),
     pytest.param(zoo.bc, corridor, set(), id="bc"),
     pytest.param(zoo.iql, reach, set(), id="iql"),
-    pytest.param(zoo.recurrent_bc, recall, {"carry"}, id="recurrent_bc"),
+    pytest.param(zoo.recurrent_bc, recall, {"dones", "carry"}, id="recurrent_bc"),
 ]
 
 
@@ -110,9 +109,11 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
 ):
     received, replayed = [], []
 
-    def record(params, apply, transitions, dist, variables, **kwargs):
-        received.append({"params", "apply", "transitions", "dist", "variables", *kwargs})
-        replayed.append(apply(params).log_prob(transitions.second.action).shape)
+    def record(params, apply, observations, actions, aux, dist, variables, **kwargs):
+        received.append(
+            {"params", "apply", "observations", "actions", "aux", "dist", "variables", *kwargs}
+        )
+        replayed.append(apply(params).log_prob(actions).shape)
         assert set(variables["intermediates"]) == {"features"}
         return 0.0
 
@@ -123,20 +124,6 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
     assert received
     assert all(keywords == SHARED | extra for keywords in received)
     assert all(shape == replayed[0] for shape in replayed)
-
-
-def trajectory(flags, ending="terminated"):
-    flags = jnp.asarray(flags, bool)
-    never = jnp.zeros(flags.shape, bool)
-    zeros = jnp.zeros(flags.shape)
-    timestep = Timestep(
-        obs=zeros,
-        action=zeros,
-        reward=zeros,
-        terminated=flags if ending == "terminated" else never,
-        truncated=flags if ending == "truncated" else never,
-    )
-    return Transition(first=timestep, second=timestep)
 
 
 def sown(features):
@@ -155,18 +142,17 @@ def test_dr3_is_the_coefficient_times_the_mean_dot_product_of_consecutive_featur
 ):
     loss = DR3(coefficient=coefficient)(
         variables=sown(FEATURES),
-        transitions=trajectory([[False] * 3] * 2),
+        dones=jnp.asarray([[False] * 3] * 2),
     )
 
     np.testing.assert_allclose(float(loss), coefficient * (2.0 + 3.0 + 2.0 + 2.0) / 4)
 
 
-@pytest.mark.parametrize("ending", ["terminated", "truncated"])
-def test_dr3_skips_pairs_that_cross_an_episode_end(ending):
+def test_dr3_skips_pairs_that_cross_an_episode_end():
     first, *_ = FEATURES
     loss = DR3(coefficient=1.0)(
         variables=sown([first]),
-        transitions=trajectory([[False, True, False]], ending),
+        dones=jnp.asarray([[False, False, True]]),
     )
 
     np.testing.assert_allclose(float(loss), 2.0)
@@ -176,7 +162,7 @@ def test_dr3_is_zero_when_every_pair_crosses_an_episode_end():
     first, *_ = FEATURES
     loss = DR3(coefficient=1.0)(
         variables=sown([first]),
-        transitions=trajectory([[True, True, True]]),
+        dones=jnp.asarray([[True, True, True]]),
     )
 
     assert float(loss) == 0.0
@@ -184,12 +170,10 @@ def test_dr3_is_zero_when_every_pair_crosses_an_episode_end():
 
 def test_dr3_gradient_pushes_consecutive_features_apart():
     features = jnp.asarray([[[1.0, 2.0], [3.0, 4.0]]])
-    transitions = trajectory([[False, False]])
+    dones = jnp.asarray([[False, False]])
 
     def loss(features):
-        return DR3(coefficient=2.0)(
-            variables=sown(features), transitions=transitions
-        )
+        return DR3(coefficient=2.0)(variables=sown(features), dones=dones)
 
     gradient = jax.grad(loss)(features)
     stepped = features - 0.1 * gradient
@@ -202,7 +186,7 @@ def test_dr3_rejects_shuffled_single_transitions():
     with pytest.raises(AssertionError, match="trajectories"):
         DR3(coefficient=1.0)(
             variables=sown([[1.0, 0.0], [0.0, 1.0]]),
-            transitions=trajectory([False, False]),
+            dones=jnp.asarray([False, False]),
         )
 
 

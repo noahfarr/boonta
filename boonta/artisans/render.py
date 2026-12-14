@@ -34,10 +34,10 @@ class Render:
         num_steps = podracer.environment.time_limit() + 1
 
         def step(state, key):
-            state, transition = podracer.rollout(state, key, temperature=0.0)
+            state, _ = podracer.rollout(state, key, temperature=0.0)
             return state, (
                 jax.tree.map(lambda leaf: jnp.take(leaf, 0, axis=0), state.environment_state),
-                jnp.all(jnp.take(transition.second.done, 0, axis=0)),
+                jnp.all(jnp.take(state.timestep.done, 0, axis=0)),
             )
 
         state, (trajectory, done) = jax.lax.scan(

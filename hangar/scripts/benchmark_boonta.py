@@ -18,7 +18,7 @@ from hydra.utils import instantiate
 from boonta.algorithms.wrappers import Wrapper as AlgorithmWrapper
 from boonta.environments.wrappers import Wrapper as EnvironmentWrapper
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Transition
+from boonta.utils import Trajectory
 from hangar import recipes
 
 def compose(overrides):
@@ -30,12 +30,12 @@ def compose(overrides):
     return cfg
 
 
-def sample(key, action, space):
-    if jnp.issubdtype(action.dtype, jnp.integer):
+def sample(key, shape, space):
+    if jnp.issubdtype(space.dtype, jnp.integer):
         return jax.random.randint(
-            key, action.shape, space.low, jnp.asarray(space.high) + 1, action.dtype
+            key, shape, space.low, jnp.asarray(space.high) + 1, space.dtype
         )
-    return jax.random.uniform(key, action.shape, action.dtype, space.low, space.high)
+    return jax.random.uniform(key, shape, space.dtype, space.low, space.high)
 
 
 @dataclass
@@ -45,9 +45,9 @@ class TrackedAlgorithm(AlgorithmWrapper):
             state, carry, key, timestep, temperature
         )
 
-    def update(self, state, key, transitions):
+    def update(self, state, key, trajectory):
         return px.track(name="algorithm/update")(self.algorithm.update)(
-            state, key, transitions
+            state, key, trajectory
         )
 
 
@@ -78,9 +78,9 @@ class TrackedPit(Pit):
     def init(self, key, state):
         return self.pit.init(key, state)
 
-    def update(self, state, key, transitions, algorithm_state):
+    def update(self, state, key, trajectory, algorithm_state):
         return px.track(name="pit/update")(self.pit.update)(
-            state, key, transitions, algorithm_state
+            state, key, trajectory, algorithm_state
         )
 
     def __call__(self, key, state):
@@ -119,12 +119,18 @@ def benchmark(overrides, num_updates, seed):
         jax.random.key(seed), 5
     )
 
+    action_shape = (
+        (num_envs, num_agents, *space.shape)
+        if num_agents > 1
+        else (num_envs, *space.shape)
+    )
+
     @jax.jit
     def rollout(environment_state, timestep, key):
         def step(carry, key):
             environment_state, timestep = carry
             action_key, step_key = jax.random.split(key)
-            action = sample(action_key, timestep.action, space)
+            action = sample(action_key, action_shape, space)
             return environment.step(step_key, environment_state, action), None
 
         keys = jax.random.split(key, num_steps)
@@ -133,6 +139,8 @@ def benchmark(overrides, num_updates, seed):
 
     @jax.jit
     def collect(algorithm_state, carry, environment_state, timestep, key):
+        initial_carry = carry
+
         def step(loop, key):
             algorithm_state, carry, environment_state, timestep = loop
             algorithm_key, environment_key = jax.random.split(key)
@@ -142,11 +150,30 @@ def benchmark(overrides, num_updates, seed):
             environment_state, next_timestep = environment.step(
                 environment_key, environment_state, action
             )
-            transition = Transition(first=timestep, second=next_timestep, aux=aux, carry=carry)
-            return (next_state, next_carry, environment_state, next_timestep), transition
+            return (
+                next_state,
+                next_carry,
+                environment_state,
+                next_timestep,
+            ), (timestep, action, aux)
 
         keys = jax.random.split(key, num_steps)
-        return jax.lax.scan(step, (algorithm_state, carry, environment_state, timestep), keys)
+        loop, (timesteps, actions, aux) = jax.lax.scan(
+            step, (algorithm_state, carry, environment_state, timestep), keys
+        )
+        _, final_carry, _, final_timestep = loop
+        trajectory = Trajectory(
+            timesteps=jax.tree.map(
+                lambda steps, last: jnp.concatenate([steps, last[None]]),
+                timesteps,
+                final_timestep,
+            ),
+            actions=actions,
+            aux=aux,
+            initial_carry=initial_carry,
+            carry=final_carry,
+        )
+        return loop, trajectory
 
     update = jax.jit(algorithm.update)
 
@@ -159,18 +186,18 @@ def benchmark(overrides, num_updates, seed):
 
     algorithm_state, carry = algorithm.init(init_key, timestep)
     loop, _ = collect(algorithm_state, carry, environment_state, timestep, collect_key)
-    loop, transitions = jax.block_until_ready(collect(*loop, collect_key))
+    loop, trajectory = jax.block_until_ready(collect(*loop, collect_key))
 
     start = time.monotonic()
-    loop, transitions = jax.block_until_ready(collect(*loop, collect_key))
+    loop, trajectory = jax.block_until_ready(collect(*loop, collect_key))
     rollout_time = time.monotonic() - start
 
     algorithm_state, *_ = loop
-    algorithm_state = update(algorithm_state, update_key, transitions)
-    jax.block_until_ready(update(algorithm_state, update_key, transitions))
+    algorithm_state = update(algorithm_state, update_key, trajectory)
+    jax.block_until_ready(update(algorithm_state, update_key, trajectory))
 
     start = time.monotonic()
-    jax.block_until_ready(update(algorithm_state, update_key, transitions))
+    jax.block_until_ready(update(algorithm_state, update_key, trajectory))
     update_time = time.monotonic() - start
     environment.close(environment_state)
 

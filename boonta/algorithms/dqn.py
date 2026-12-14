@@ -11,7 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (
     Timestep,
-    Transition,
+    Trajectory,
     add_feature_axis,
     canonicalize_dtype,
     conditional_update,
@@ -43,6 +43,9 @@ class DQN:
 
     def init(self, key: Key, timestep: Timestep) -> tuple[DQNState, PyTree]:
         params = self.network.init(key, timestep.obs, temperature=1.0)
+        action = self.network.apply(params, timestep.obs, temperature=1.0).sample(
+            seed=jax.random.fold_in(key, 1)
+        )
 
         state = DQNState(
             step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
@@ -50,10 +53,7 @@ class DQN:
             target_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
             buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis,
-                    Transition(first=timestep, second=timestep, aux={}),
-                )
+                jax.tree.map(remove_batch_axis, (timestep, action, {}))
             ),
         )
 
@@ -75,61 +75,81 @@ class DQN:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: DQNState, key: Key, transitions: Transition) -> DQNState:
+    def update(self, state: DQNState, key: Key, trajectory: Trajectory) -> DQNState:
         def loss_fn(
-            params: PyTree, state: DQNState, transitions: Transition
+            params: PyTree, state: DQNState, trajectory: Trajectory
         ) -> tuple[Array, tuple[PyTree, Array]]:
+            (
+                observations,
+                next_observations,
+                actions,
+                rewards,
+                terminations,
+                truncations,
+                aux,
+            ) = jax.tree.map(
+                lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+                (
+                    trajectory.observations,
+                    trajectory.next_observations,
+                    trajectory.actions,
+                    trajectory.rewards,
+                    trajectory.terminations,
+                    trajectory.truncations,
+                    trajectory.aux,
+                ),
+            )
             next_q_values = self.network.apply(
-                state.target_params, transitions.second.obs, temperature=1.0
+                state.target_params, next_observations, temperature=1.0
             ).preferences
-            target_q_value = transitions.second.reward + self.gamma * (
-                1.0 - transitions.second.terminated
+            target_q_value = rewards + self.gamma * (
+                1.0 - terminations
             ) * jnp.max(next_q_values, axis=-1)
 
             dist, variables = self.network.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
             q_values = dist.preferences
             q_value = remove_feature_axis(
                 jnp.take_along_axis(
-                    q_values, add_feature_axis(transitions.second.action), axis=-1
+                    q_values, add_feature_axis(actions), axis=-1
                 )
             )
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
 
             def apply(params: PyTree) -> PyTree:
                 return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, observations, temperature=1.0
                 )
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     q_values=q_values,
                     variables=variables,
                 )
             return loss, (variables, q_value)
 
-        transitions = jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), transitions)
         state = state.replace(
-            buffer_state=self.buffer.add(state.buffer_state, transitions),
-            step=state.step + transitions.second.reward.size,
+            buffer_state=self.buffer.add(state.buffer_state, trajectory),
+            step=state.step + trajectory.rewards.size,
         )
 
-        def minibatch_fn(state: DQNState, batch, key: Key) -> DQNState:
+        def minibatch_fn(state: DQNState, trajectory: Trajectory, key: Key) -> DQNState:
             del key
-            transitions = batch
 
             (loss, (variables, q_value)), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, state, transitions)
+            )(state.params, state, trajectory)
             updates, optimizer_state = self.optimizer.update(
                 grads["params"], state.optimizer_state, state.params["params"]
             )
@@ -166,11 +186,8 @@ class DQN:
 
         def draw(state: DQNState, keys: tuple[Key, Key]) -> tuple[DQNState, None]:
             sample_key, update_key = keys
-            batch = jax.tree.map(
-                lambda leaf: jnp.squeeze(leaf, axis=1),
-                self.buffer.sample(state.buffer_state, sample_key).experience,
-            )
-            return minibatch_fn(state, batch, update_key), None
+            trajectory = self.buffer.sample(state.buffer_state, sample_key)
+            return minibatch_fn(state, trajectory, update_key), None
 
         updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return conditional_update(

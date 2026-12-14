@@ -65,7 +65,7 @@ class Qwen3Chat:
         @jax.jit
         def decode(carry, token, key, temperature, top_p, done):
             carry, logits = self.network.apply(
-                dequantize(variables), token[:, None], None, None, done, carry
+                dequantize(variables), token[:, None], done=done, carry=carry
             )
             return carry, sample(key, logits[:, -1], temperature, top_p)
 

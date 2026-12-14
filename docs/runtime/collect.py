@@ -41,10 +41,20 @@ def record(racer, state, size, seed):
             partial(racer.rollout, temperature=1.0), state, jax.random.split(key, steps)
         )
 
-    (_, transitions), logs = play(state, jax.random.key(seed))
-    flat = jax.tree.map(
-        lambda leaf: np.asarray(leaf).reshape(-1, *leaf.shape[2:])[:size], transitions
+    (final_state, (timesteps, actions, _)), logs = play(state, jax.random.key(seed))
+    all_timesteps = jax.tree.map(
+        lambda steps, last: np.concatenate([np.asarray(steps), np.asarray(last)[None]]),
+        timesteps,
+        final_state.timestep,
     )
+    flat = {
+        "obs": np.asarray(all_timesteps.obs[:-1]).reshape(-1, *all_timesteps.obs.shape[2:])[:size],
+        "next_obs": np.asarray(all_timesteps.obs[1:]).reshape(-1, *all_timesteps.obs.shape[2:])[:size],
+        "action": np.asarray(actions).reshape(-1, *actions.shape[2:])[:size],
+        "reward": np.asarray(all_timesteps.reward[1:]).reshape(-1)[:size],
+        "terminated": np.asarray(all_timesteps.terminated[1:]).reshape(-1)[:size],
+        "truncated": np.asarray(all_timesteps.truncated[1:]).reshape(-1)[:size],
+    }
     returns = np.asarray(logs["episode_statistics/episode_return"])
     return flat, float(np.nanmean(returns)), int(np.sum(~np.isnan(returns)))
 
@@ -58,15 +68,15 @@ def binary(array):
 
 
 def write(track, flat, meta):
-    obs, next_obs = np.asarray(flat.first.obs), np.asarray(flat.second.obs)
+    obs, next_obs = flat["obs"], flat["next_obs"]
     packed = binary(obs) and binary(next_obs) and obs.ndim > 2
     fields = {
         "obs": obs.astype(np.uint8) if packed else obs.astype(np.float32),
         "next_obs": next_obs.astype(np.uint8) if packed else next_obs.astype(np.float32),
-        "action": np.asarray(flat.second.action).astype(np.int32),
-        "reward": np.asarray(flat.second.reward).astype(np.float32),
-        "terminated": np.asarray(flat.second.terminated).astype(np.bool_),
-        "truncated": np.asarray(flat.second.truncated).astype(np.bool_),
+        "action": flat["action"].astype(np.int32),
+        "reward": flat["reward"].astype(np.float32),
+        "terminated": flat["terminated"].astype(np.bool_),
+        "truncated": flat["truncated"].astype(np.bool_),
     }
     header = {"order": list(fields), "fields": {}, **meta}
     chunks, offset = [], 0

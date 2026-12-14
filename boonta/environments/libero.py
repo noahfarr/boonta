@@ -160,7 +160,6 @@ class Libero(Environment):
         flags = jnp.zeros((self.num_envs,), bool)
         return LiberoState(jnp.zeros((self.num_envs,), jnp.int32)), Timestep(
             obs={"image": image, "proprioception": proprioception},
-            action=jnp.zeros((self.num_envs, *self.action_space().shape), jnp.float32),
             reward=jnp.zeros((self.num_envs,), jnp.float32),
             terminated=~flags,
             truncated=flags,
@@ -186,7 +185,6 @@ class Libero(Environment):
         time = jnp.where(terminated | truncated, 0, state.time + self.chunk_size)
         return LiberoState(time), Timestep(
             obs={"image": image, "proprioception": proprioception},
-            action=action,
             reward=reward,
             terminated=terminated,
             truncated=truncated,

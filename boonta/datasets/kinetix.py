@@ -6,7 +6,7 @@ import numpy as np
 from flax import struct
 from jax.experimental import io_callback
 
-from boonta.utils import Key, Timestep, Transition
+from boonta.utils import Key, Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)
@@ -69,24 +69,29 @@ class Kinetix:
                 offset += size
         return jax.tree.unflatten(self.treedef, leaves)
 
-    def weave(self, batch: dict) -> Transition:
+    def weave(self, batch: dict) -> Trajectory:
         env_state = batch["env_state"]
         features = self.render(env_state) if self.render else env_state
 
-        done, action = batch["done"], batch["action"]
-        return Transition(
-            first=Timestep(
-                obs={"entities": features, "mask": batch["action_mask"]},
-                action=jnp.concatenate(
-                    [jnp.zeros_like(action[:, :1]), action[:, :-1]], axis=1
-                ),
-                terminated=jnp.concatenate(
-                    [jnp.ones_like(done[:, :1]), done[:, :-1]], axis=1
-                ),
-                truncated=jnp.zeros_like(done),
+        def pad(leaf):
+            leaf = jnp.swapaxes(leaf, 0, 1)
+            return jnp.concatenate([leaf, leaf[-1:]], axis=0)
+
+        done = jnp.swapaxes(batch["done"], 0, 1)
+        length, *rest = done.shape
+        action = jnp.swapaxes(batch["action"], 0, 1)
+        mask = jnp.swapaxes(batch["action_mask"], 0, 1)
+        return Trajectory(
+            timesteps=Timestep(
+                obs={
+                    "entities": jax.tree.map(pad, features),
+                    "mask": jnp.concatenate([mask, mask[-1:]], axis=0),
+                },
+                terminated=jnp.concatenate([jnp.ones_like(done[:1]), done], axis=0),
+                truncated=jnp.zeros((length + 1, *rest), bool),
             ),
-            second=Timestep(obs=None, action=action),
-            aux={"weight": batch["action_mask"]},
+            actions=action,
+            aux={"weight": mask},
         )
 
     def init(self) -> KinetixState:
@@ -100,7 +105,7 @@ class Kinetix:
 
     def sample(
         self, state: KinetixState, key: Key, batch_shape: tuple[int, ...]
-    ) -> tuple[KinetixState, Transition]:
+    ) -> tuple[KinetixState, Trajectory]:
         assert tuple(batch_shape) == (self.batch_size, self.length), (
             f"quadinaros asks for batch_shape {tuple(batch_shape)} but the "
             f"manager yields ({self.batch_size}, {self.length}) trajectories "

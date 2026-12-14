@@ -11,7 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta.utils import Timestep, Transition
+from boonta.utils import Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)
@@ -58,7 +58,6 @@ class Cue(Environment):
         state = CueState(cue=self.space.sample(key), clock=jnp.int32(0))
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.zeros(self.space.shape, self.space.dtype),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),
@@ -70,7 +69,6 @@ class Cue(Environment):
         state = state.replace(clock=state.clock + 1)
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=reward,
             terminated=asked,
             truncated=jnp.bool_(False),
@@ -106,7 +104,6 @@ class Corridor(Environment):
         state = CorridorState(position=jnp.int32(0), clock=jnp.int32(0))
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.int32(0),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),
@@ -122,7 +119,6 @@ class Corridor(Environment):
         state = CorridorState(position=position, clock=clock)
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=arrived.astype(jnp.float32),
             terminated=arrived,
             truncated=~arrived & (clock >= self.horizon),
@@ -190,10 +186,9 @@ class Dial(Environment):
     def observe(self, state: DialState) -> jax.Array:
         return jnp.stack([state.clock, state.setting, state.noise]).astype(jnp.float32)
 
-    def timestep(self, state: DialState, action: jax.Array) -> Timestep:
+    def timestep(self, state: DialState) -> Timestep:
         return Timestep(
             obs=self.observe(state),
-            action=action,
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(False),
             truncated=jnp.bool_(False),
@@ -207,11 +202,11 @@ class Dial(Environment):
             noise=jax.random.normal(key),
             params=jnp.float32(0.0),
         )
-        return state, self.timestep(state, jnp.int32(0))
+        return state, self.timestep(state)
 
     def step(self, key, state, action):
         state = state.replace(clock=state.clock + 1.0)
-        return state, self.timestep(state, action)
+        return state, self.timestep(state)
 
     def action_mask(self, state: DialState) -> jax.Array:
         return jnp.stack([state.setting > 0, state.setting <= 0], axis=-1)
@@ -273,58 +268,78 @@ class Probe:
             {"version": jnp.full((num_envs,), state.version)},
         )
 
-    def update(self, state, key, transitions) -> ProbeState:
+    def update(self, state, key, trajectory) -> ProbeState:
         logs = {
             "probe/version": state.version,
-            "probe/observed": jnp.mean(transitions.first.obs),
+            "probe/observed": jnp.mean(trajectory.observations),
         }
-        if transitions.aux:
-            _, width, *_ = transitions.second.obs.shape
+        if trajectory.aux:
+            _, width, *_ = trajectory.next_observations.shape
             logs |= {
-                "probe/acted": jnp.mean(transitions.aux["version"]),
-                "probe/setting": jnp.mean(transitions.second.obs[..., 1]),
+                "probe/acted": jnp.mean(trajectory.aux["version"]),
+                "probe/setting": jnp.mean(trajectory.next_observations[..., 1]),
                 "probe/width": jnp.float32(width),
             }
         lox.log(logs)
         return state.replace(version=state.version + 1.0)
 
 
-def demonstrations(environment, key: jax.Array, num_episodes: int) -> Transition:
+def demonstrations(environment, key: jax.Array, num_episodes: int) -> Trajectory:
     def episode(key):
         init_key, step_key = jax.random.split(key)
         state, timestep = environment.init(init_key)
 
         def act(carry, key):
             state, timestep = carry
-            state, next_timestep = environment.step(key, state, environment.expert(state))
-            return (state, next_timestep), Transition(first=timestep, second=next_timestep)
+            action = environment.expert(state)
+            state, next_timestep = environment.step(key, state, action)
+            return (state, next_timestep), (timestep, action)
 
         keys = jax.random.split(step_key, environment.shortest)
-        _, transitions = jax.lax.scan(act, (state, timestep), keys)
-        return transitions
+        (_, last_timestep), (timesteps, actions) = jax.lax.scan(
+            act, (state, timestep), keys
+        )
+        return Trajectory(
+            timesteps=jax.tree.map(
+                lambda steps, last: jnp.concatenate([steps, last[None]]),
+                timesteps,
+                last_timestep,
+            ),
+            actions=actions,
+            aux={},
+        )
 
     return jax.vmap(episode)(jax.random.split(key, num_episodes))
 
 
-def flatten(transitions: Transition) -> Transition:
-    return jax.tree.map(lambda leaf: leaf.reshape(-1, *leaf.shape[2:]), transitions)
-
-
-def recordings(transitions: Transition) -> list[SimpleNamespace]:
-    def record(episode):
-        return SimpleNamespace(
-            observations=np.concatenate(
-                [np.asarray(episode.first.obs), np.asarray(episode.second.obs)[-1:]]
-            ),
-            actions=np.asarray(episode.second.action),
-            rewards=np.asarray(episode.second.reward),
-            terminations=np.asarray(episode.second.terminated),
-            truncations=np.asarray(episode.second.truncated),
+def flatten(trajectories: Trajectory) -> Trajectory:
+    def pair(leaf):
+        return jnp.stack([leaf[:, :-1], leaf[:, 1:]], axis=2).reshape(
+            -1, 2, *leaf.shape[2:]
         )
 
-    count, *_ = transitions.second.reward.shape
+    return Trajectory(
+        timesteps=jax.tree.map(pair, trajectories.timesteps),
+        actions=jax.tree.map(
+            lambda leaf: leaf.reshape(-1, 1, *leaf.shape[2:]), trajectories.actions
+        ),
+        aux={},
+    )
+
+
+def recordings(trajectories: Trajectory) -> list[SimpleNamespace]:
+    def record(episode):
+        return SimpleNamespace(
+            observations=np.asarray(episode.timesteps.obs),
+            actions=np.asarray(episode.actions),
+            rewards=np.asarray(episode.rewards),
+            terminations=np.asarray(episode.terminations),
+            truncations=np.asarray(episode.truncations),
+        )
+
+    count, *_ = trajectories.actions.shape
     return [
-        record(jax.tree.map(lambda leaf: leaf[index], transitions))
+        record(jax.tree.map(lambda leaf: leaf[index], trajectories))
         for index in range(count)
     ]
 
@@ -370,24 +385,26 @@ def publish(episodes: list, dataset_id: str = "dummy/dial/expert-v0") -> str:
 
 @struct.dataclass(frozen=True)
 class EpisodesState:
-    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
+    trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Episodes:
-    def __init__(self, transitions: Transition):
-        self.transitions = transitions
+    def __init__(self, trajectories: Trajectory):
+        self.trajectories = trajectories
 
     def init(self) -> EpisodesState:
-        return EpisodesState(self.transitions)
+        return EpisodesState(self.trajectories)
 
     def update(self, state, key, sharding) -> EpisodesState:
         return state
 
     def sample(self, state, key, batch_shape):
         batch_size, *_ = batch_shape
-        count, *_ = state.transitions.second.reward.shape
+        count, *_ = state.trajectories.actions.shape
         index = jax.random.randint(key, (batch_size,), 0, count)
-        return state, jax.tree.map(lambda leaf: leaf[index], state.transitions)
+        return state, jax.tree.map(
+            lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
+        )
 
     def close(self) -> None:
         pass

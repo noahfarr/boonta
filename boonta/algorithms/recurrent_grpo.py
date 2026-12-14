@@ -8,10 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import (Timestep, Transition, canonicalize_dtype,
-                          remove_time_axis)
-
-
+from boonta.utils import Timestep, Trajectory, remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 from .advantage_estimators import group_relative_advantage_estimator
@@ -45,9 +42,7 @@ class RecurrentGRPO:
         params = self.network.init(
             network_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
@@ -72,9 +67,7 @@ class RecurrentGRPO:
         carry, dist = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=temperature,
         )
@@ -84,35 +77,37 @@ class RecurrentGRPO:
         return state, carry, remove_time_axis(action), aux
 
     def update(
-        self, state: RecurrentGRPOState, key: Key, transitions: Transition
+        self, state: RecurrentGRPOState, key: Key, trajectory: Trajectory
     ) -> RecurrentGRPOState:
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs = trajectory.rewards.shape
 
         def loss_fn(
-            params: PyTree, trajectory: Transition, carry: PyTree
+            params: PyTree,
+            observations: PyTree,
+            dones: Array,
+            actions: Array,
+            aux: PyTree,
+            carry: PyTree,
         ) -> tuple[Array, tuple]:
-            advantages = trajectory.aux["advantages"]
-            episode_mask = trajectory.aux["episode_mask"]
+            advantages = aux["advantages"]
+            episode_mask = aux["episode_mask"]
 
-            timesteps = trajectory.first
             (_, dist), variables = self.network.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
             )
 
-            log_probs = dist.log_prob(trajectory.second.action)
+            log_probs = dist.log_prob(actions)
             entropy = (dist.entropy() * episode_mask).sum() / jnp.maximum(
                 episode_mask.sum(), 1.0
             )
-            ratio = jnp.exp(log_probs - trajectory.aux["log_prob"])
+            ratio = jnp.exp(log_probs - aux["log_prob"])
             approximate_kl = (
-                (trajectory.aux["log_prob"] - log_probs) * episode_mask
+                (aux["log_prob"] - log_probs) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
             clip_fraction = (
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
@@ -134,7 +129,7 @@ class RecurrentGRPO:
                 / jnp.maximum(episode_mask.sum(), 1.0)
             )
 
-            log_ratio = trajectory.aux["reference_log_prob"] - log_probs
+            log_ratio = aux["reference_log_prob"] - log_probs
             reference_kl = (
                 (jnp.exp(log_ratio) - log_ratio - 1.0) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
@@ -144,10 +139,8 @@ class RecurrentGRPO:
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.network.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -157,7 +150,10 @@ class RecurrentGRPO:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=trajectory,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     carry=carry,
                     variables=variables,
@@ -171,72 +167,68 @@ class RecurrentGRPO:
                 clip_fraction,
             )
 
-        initial_carry = transitions.start
-        transitions = transitions.replace(carry=None)
         advantages, episode_mask = self.advantage_estimator(
-            transitions, self.gamma, self.group_size
-        )
-        trajectory = transitions.replace(
-            aux={
-                **transitions.aux,
-                "advantages": advantages,
-                "episode_mask": episode_mask,
-            }
+            trajectory, self.gamma, self.group_size
         )
 
-        sequences = jax.tree.map(lambda x: jnp.swapaxes(x, 0, 1), trajectory.first)
+        observations, dones = jax.tree.map(
+            lambda x: jnp.swapaxes(x, 0, 1),
+            (trajectory.observations, trajectory.dones),
+        )
         _, reference = self.network.apply(
             state.reference_params,
-            sequences.obs,
-            sequences.action,
-            sequences.reward,
-            sequences.done,
-            carry=initial_carry,
+            observations,
+            done=dones,
+            carry=trajectory.initial_carry,
             temperature=1.0,
         )
         reference_log_prob = reference.log_prob(
-            jnp.swapaxes(trajectory.second.action, 0, 1)
-        )
-        trajectory = trajectory.replace(
-            aux={
-                **trajectory.aux,
-                "reference_log_prob": jnp.swapaxes(reference_log_prob, 0, 1),
-            }
+            jnp.swapaxes(trajectory.actions, 0, 1)
         )
 
-        trajectory = jax.tree.map(
+        batch = jax.tree.map(
             lambda leaf: leaf.reshape(
                 leaf.shape[0], -1, self.num_minibatches, *leaf.shape[2:]
             ),
-            trajectory,
+            (
+                trajectory.observations,
+                trajectory.dones,
+                trajectory.actions,
+                {
+                    **trajectory.aux,
+                    "advantages": advantages,
+                    "episode_mask": episode_mask,
+                    "reference_log_prob": jnp.swapaxes(reference_log_prob, 0, 1),
+                },
+            ),
         )
         initial_carry = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.num_minibatches, *leaf.shape[1:]),
-            initial_carry,
+            trajectory.initial_carry,
         )
 
         def minibatch_fn(
             state: RecurrentGRPOState, indices: Array
         ) -> tuple[RecurrentGRPOState, tuple]:
-            minibatch = jax.tree.map(
+            observations, dones, actions, aux = jax.tree.map(
                 lambda leaf: jax.vmap(
                     lambda block, index: block[:, index], in_axes=(1, 0)
                 )(leaf, indices),
-                trajectory,
+                batch,
             )
             carry = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
                 initial_carry,
             )
-            advantages = minibatch.aux["advantages"]
-            episode_mask = minibatch.aux["episode_mask"]
+            advantages = aux["advantages"]
+            episode_mask = aux["episode_mask"]
             advantage = (advantages * episode_mask).sum() / jnp.maximum(
                 episode_mask.sum(), 1.0
             )
 
-            (_, aux), grads = jax.value_and_grad(
+            (_, outputs), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, minibatch, carry)
+            )(state.params, observations, dones, actions, aux, carry)
             (
                 variables,
                 actor_loss,
@@ -244,7 +236,7 @@ class RecurrentGRPO:
                 entropy,
                 approximate_kl,
                 clip_fraction,
-            ) = aux
+            ) = outputs
             lox.log(
                 {
                     "actor/loss": actor_loss,

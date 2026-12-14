@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype
+from boonta.utils import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
 
@@ -46,30 +46,34 @@ class BC:
         dist = self.network.apply(state.params, timestep.obs, temperature=temperature)
         return state, carry, dist.sample(seed=key), {}
 
-    def update(self, state: BCState, key: Key, transitions: Transition) -> BCState:
+    def update(self, state: BCState, key: Key, trajectory: Trajectory) -> BCState:
         del key
+        observations, actions, aux = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            (trajectory.observations, trajectory.actions, trajectory.aux),
+        )
 
         def loss_fn(params: PyTree) -> tuple[Array, tuple[PyTree, Array, Array]]:
             dist, variables = self.network.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
-            nll = -jnp.mean(dist.log_prob(transitions.second.action))
+            nll = -jnp.mean(dist.log_prob(actions))
             entropy = jnp.mean(dist.entropy())
             loss = nll - self.entropy_coefficient * entropy
 
             def apply(params: PyTree) -> PyTree:
-                return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                return self.network.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     variables=variables,
                 )

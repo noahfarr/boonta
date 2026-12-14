@@ -9,7 +9,7 @@ from boonta import environments
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import Group, RecordEpisodeStatistics
 from boonta.environments.wrappers.wrapper import Wrapper
-from boonta.networks import PI0, ViT
+from boonta.networks import Network, PI0, ViT
 from boonta.networks.architectures.pi0 import Expert
 from boonta.networks.layers import LoRA
 from boonta.networks.pretrained import init_fn
@@ -38,17 +38,10 @@ class PI0Action(Wrapper):
             high=jnp.inf,
         )
 
-    def init(self, key):
-        state, timestep = self._env.init(key)
-        num_envs, *_ = timestep.action.shape
-        action = jnp.zeros((num_envs, *self.action_space().shape), jnp.float32)
-        return state, timestep.replace(action=action)
-
     def step(self, key, state, action):
         chunk_size, action_dim = self._env.action_space().shape
         executed = action[:, :chunk_size, :action_dim] * self.std + self.mean
-        state, timestep = self._env.step(key, state, jnp.clip(executed, -1.0, 1.0))
-        return state, timestep.replace(action=action)
+        return self._env.step(key, state, jnp.clip(executed, -1.0, 1.0))
 
     def update(self, state, key, **kwargs):
         return self._env.update(state, key, **kwargs)
@@ -168,19 +161,22 @@ def make(
         group_size=algorithm.group_size,
     )
 
-    network = PI0Velocity(
-        pi0=pi0,
-        weights=jax.tree.map(np.asarray, pretrained),
-        language=language,
-        language_mask=language_mask,
-        state_mean=state_mean,
-        state_std=state_std,
-        rank=rank,
-        alpha=alpha,
+    network = Network(
+        feature_extractor=PI0Velocity(
+            pi0=pi0,
+            weights=jax.tree.map(np.asarray, pretrained),
+            language=language,
+            language_mask=language_mask,
+            state_mean=state_mean,
+            state_std=state_std,
+            rank=rank,
+            alpha=alpha,
+        )
     )
 
     agent = instantiate(algorithm)(
         network=network,
+        action_shape=env.action_space().shape,
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),

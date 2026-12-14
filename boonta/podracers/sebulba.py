@@ -14,7 +14,7 @@ from flax import struct
 from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
-from boonta.utils import (Array, Key, PyTree, Timestep, Transition,
+from boonta.utils import (Array, Key, PyTree, Timestep, Trajectory,
                           canonicalize_dtype, concatenate, get_partition_spec,
                           take)
 from boonta.utils.typing import Environment, EnvState
@@ -112,11 +112,7 @@ class Sebulba:
             environment_key, state.environment_state, action
         )
 
-        transition = Transition(
-            first=state.timestep,
-            second=timestep,
-            aux=aux,
-        )
+        step = (state.timestep, action, aux)
 
         state = self.lap(
             lap_key,
@@ -129,7 +125,7 @@ class Sebulba:
                 + self.environment.num_envs * self.environment.num_agents,
             ),
         )
-        return state, transition
+        return state, step
 
     @partial(jax.jit, static_argnums=0)
     @lox.spool
@@ -139,12 +135,21 @@ class Sebulba:
         state = self.pit(call_key, state)
         keys = jax.random.split(rollout_key, self.rollout_length)
         initial_carry = state.carry
-        state, transitions = jax.lax.scan(
+        state, (timesteps, actions, aux) = jax.lax.scan(
             partial(self.rollout, temperature=1.0), state, keys
         )
-        return state, transitions.replace(
-            carry=jax.tree.map(lambda *carry: jnp.stack(carry), initial_carry, state.carry)
+        trajectory = Trajectory(
+            timesteps=jax.tree.map(
+                lambda steps, last: jnp.concatenate([steps, last[None]]),
+                timesteps,
+                state.timestep,
+            ),
+            actions=actions,
+            aux=aux,
+            initial_carry=initial_carry,
+            carry=state.carry,
         )
+        return state, trajectory
 
     @partial(jax.jit, static_argnums=0)
     @lox.spool
@@ -153,19 +158,19 @@ class Sebulba:
         algorithm_state: PyTree,
         pit_state: PyTree,
         key: Key,
-        transitions: Transition,
+        trajectory: Trajectory,
     ):
-        def update_fn(algorithm_state, pit_state, key, transitions):
+        def update_fn(algorithm_state, pit_state, key, trajectory):
             algorithm_key, pit_key = jax.random.split(key)
-            algorithm_state = self.algorithm.update(algorithm_state, algorithm_key, transitions)
-            pit_state = self.pit.update(pit_state, pit_key, transitions, algorithm_state)
+            algorithm_state = self.algorithm.update(algorithm_state, algorithm_key, trajectory)
+            pit_state = self.pit.update(pit_state, pit_key, trajectory, algorithm_state)
             return algorithm_state, pit_state
 
         partition_spec = jax.tree.map(
             lambda leaf: jax.typeof(leaf).sharding.spec, (algorithm_state, pit_state)
         )
         return auto_axes(update_fn, out_sharding=partition_spec)(
-            algorithm_state, pit_state, key, transitions
+            algorithm_state, pit_state, key, trajectory
         )
 
     def init(self, key: Key) -> SebulbaState:
@@ -254,6 +259,7 @@ class Sebulba:
     def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
+        carry_sharded = NamedSharding(jax.sharding.get_mesh(), P("data"))
         devices = list(self.actor_mesh.devices.flat)
         num_devices = len(devices)
         actor_key, learner_key = jax.random.split(key)
@@ -280,13 +286,13 @@ class Sebulba:
                     )
                     before = rollout_state.step
                     unroll_key = jax.random.fold_in(key, rollout)
-                    (rollout_state, transitions), log = jax.block_until_ready(
+                    (rollout_state, trajectory), log = jax.block_until_ready(
                         self.unroll(rollout_state, unroll_key)
                     )
                     log = jax.device_put(log, replicated)
                     num_laps = rollout_state.step - before
                     actor_state = ActorState.alight(rollout_state)
-                    rollout_queue.put((actor_state, transitions, log, num_laps))
+                    rollout_queue.put((actor_state, trajectory, log, num_laps))
             except BaseException as error:
                 rollout_queue.put(error)
                 raise
@@ -315,9 +321,28 @@ class Sebulba:
                     if isinstance(delivery, BaseException):
                         raise delivery
                 actors = [delivery[0] for delivery in deliveries]
-                transitions = concatenate(
-                    [jax.device_put(delivery[1], sharded) for delivery in deliveries],
-                    1,
+                trajectories = [delivery[1] for delivery in deliveries]
+                trajectory = Trajectory(
+                    timesteps=concatenate(
+                        [jax.device_put(t.timesteps, sharded) for t in trajectories], 1
+                    ),
+                    actions=concatenate(
+                        [jax.device_put(t.actions, sharded) for t in trajectories], 1
+                    ),
+                    aux=concatenate(
+                        [jax.device_put(t.aux, sharded) for t in trajectories], 1
+                    ),
+                    initial_carry=concatenate(
+                        [
+                            jax.device_put(t.initial_carry, carry_sharded)
+                            for t in trajectories
+                        ],
+                        0,
+                    ),
+                    carry=concatenate(
+                        [jax.device_put(t.carry, carry_sharded) for t in trajectories],
+                        0,
+                    ),
                 )
                 num_laps = sum(jax.device_get(delivery[3]) for delivery in deliveries)
                 step = step + num_laps
@@ -325,7 +350,7 @@ class Sebulba:
                     jax.random.fold_in(learner_key, update), replicated
                 )
                 (algorithm_state, pit_state), update_log = self.update(
-                    algorithm_state, pit_state, update_key, transitions
+                    algorithm_state, pit_state, update_key, trajectory
                 )
                 for parameter_queue in parameter_queues:
                     parameter_queue.put((algorithm_state, pit_state, step))

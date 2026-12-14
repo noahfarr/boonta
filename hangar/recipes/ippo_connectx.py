@@ -21,7 +21,7 @@ class Board(nn.Module):
     layers: int = 2
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None, **kwargs):
+    def __call__(self, obs, action=None, **kwargs):
         state = Flatten(start_dim=-3)(obs["board"])
         for _ in range(self.layers):
             state = nn.relu(nn.Dense(self.features)(state))

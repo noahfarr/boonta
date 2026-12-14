@@ -87,6 +87,7 @@ class Quadinaros:
             environment_key, state.environment_state, action
         )
 
+        step = (state.timestep, action, aux)
         state = self.lap(
             lap_key,
             state.replace(
@@ -98,7 +99,7 @@ class Quadinaros:
                 + self.environment.num_envs * self.environment.num_agents,
             ),
         )
-        return state, None
+        return state, step
 
     @property
     def batch_size(self) -> int:
@@ -110,14 +111,16 @@ class Quadinaros:
     def fit(self, state: QuadinarosState, key: Key, num_updates: int) -> PyTree:
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
-            dataset_state, batch = self.dataset.sample(
+            dataset_state, trajectory = self.dataset.sample(
                 state.dataset_state, sample_key, self.batch_shape
             )
-            batch = jax.lax.with_sharding_constraint(batch, P("data"))
+            trajectory = jax.lax.with_sharding_constraint(trajectory, P(None, "data"))
             algorithm_state = self.algorithm.update(
-                state.algorithm_state, update_key, batch
+                state.algorithm_state, update_key, trajectory
             )
-            pit_state = self.pit.update(state.pit_state, pit_key, batch, algorithm_state)
+            pit_state = self.pit.update(
+                state.pit_state, pit_key, trajectory, algorithm_state
+            )
             state = state.replace(
                 algorithm_state=algorithm_state,
                 dataset_state=dataset_state,

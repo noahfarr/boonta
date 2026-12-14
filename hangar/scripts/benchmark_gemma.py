@@ -16,7 +16,7 @@ class TokenEmbedding(nn.Module):
     param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None):
+    def __call__(self, obs, action=None):
         embeddings = nn.Embed(
             self.vocab_size,
             self.features,
@@ -81,7 +81,7 @@ def main(repo_id, prompt, max_new_tokens, context_length, seed):
     @jax.jit
     def prefill(variables, carry, tokens):
         done = jnp.zeros(tokens.shape, dtype=jnp.bool_)
-        carry, logits = network.apply(variables, tokens, None, None, done, carry)
+        carry, logits = network.apply(variables, tokens, done=done, carry=carry)
         return carry, jnp.argmax(logits[:, -1], axis=-1)
 
     @jax.jit
@@ -91,7 +91,7 @@ def main(repo_id, prompt, max_new_tokens, context_length, seed):
             batch_size, *_ = token.shape
             done = jnp.zeros((batch_size, 1), dtype=jnp.bool_)
             carry, logits = network.apply(
-                variables, token[:, None], None, None, done, carry
+                variables, token[:, None], done=done, carry=carry
             )
             token = jnp.argmax(logits[:, -1], axis=-1)
             return (carry, token), token

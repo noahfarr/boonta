@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype, remove_feature_axis
+from boonta.utils import Timestep, Trajectory, remove_feature_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 
@@ -49,7 +49,10 @@ class IQL:
         actor_key, critic_key, value_key = jax.random.split(key, 3)
 
         actor_params = self.actor.init(actor_key, timestep.obs, temperature=1.0)
-        critic_params = self.critic.init(critic_key, timestep.obs, timestep.action)
+        action = self.actor.apply(actor_params, timestep.obs, temperature=1.0).sample(
+            seed=jax.random.fold_in(actor_key, 1)
+        )
+        critic_params = self.critic.init(critic_key, timestep.obs, action)
         value_params = self.value.init(value_key, timestep.obs)
 
         state = IQLState(
@@ -76,23 +79,43 @@ class IQL:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: IQLState, key: Key, transitions: Transition) -> IQLState:
+    def update(self, state: IQLState, key: Key, trajectory: Trajectory) -> IQLState:
         del key
+        (
+            observations,
+            next_observations,
+            actions,
+            rewards,
+            terminations,
+            truncations,
+            aux,
+        ) = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            (
+                trajectory.observations,
+                trajectory.next_observations,
+                trajectory.actions,
+                trajectory.rewards,
+                trajectory.terminations,
+                trajectory.truncations,
+                trajectory.aux,
+            ),
+        )
 
         def value_loss_fn(
-            value_params: PyTree, state: IQLState, transitions: Transition
+            value_params: PyTree, state: IQLState
         ) -> tuple[Array, tuple[PyTree, Array]]:
             q_value = remove_feature_axis(
                 self.critic.apply(
                     state.target_critic_params,
-                    transitions.first.obs,
-                    transitions.second.action,
+                    observations,
+                    actions,
                 )
             )
             q_value = jnp.min(q_value, axis=0)
 
             value, variables = self.value.apply(
-                value_params, transitions.first.obs, mutable=True
+                value_params, observations, mutable=True
             )
             value = remove_feature_axis(value)
 
@@ -104,41 +127,41 @@ class IQL:
             return loss, (variables, value)
 
         def critic_loss_fn(
-            critic_params: PyTree, state: IQLState, transitions: Transition
+            critic_params: PyTree, state: IQLState
         ) -> tuple[Array, tuple[PyTree, Array]]:
             next_value = remove_feature_axis(
-                self.value.apply(state.value_params, transitions.second.obs)
+                self.value.apply(state.value_params, next_observations)
             )
             target_q_value = (
-                self.reward_scale * transitions.second.reward
-                + self.gamma * (1.0 - transitions.second.terminated) * next_value
+                self.reward_scale * rewards
+                + self.gamma * (1.0 - terminations) * next_value
             )
 
             q_value, variables = self.critic.apply(
                 critic_params,
-                transitions.first.obs,
-                transitions.second.action,
+                observations,
+                actions,
                 mutable=True,
             )
             q_value = remove_feature_axis(q_value)
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
             return loss, (variables, q_value)
 
         def actor_loss_fn(
-            params: PyTree, state: IQLState, transitions: Transition
+            params: PyTree, state: IQLState
         ) -> tuple[Array, tuple[PyTree, Array]]:
             q_value = remove_feature_axis(
                 self.critic.apply(
                     state.target_critic_params,
-                    transitions.first.obs,
-                    transitions.second.action,
+                    observations,
+                    actions,
                 )
             )
             q_value = jnp.min(q_value, axis=0)
 
             value = remove_feature_axis(
-                self.value.apply(state.value_params, transitions.first.obs)
+                self.value.apply(state.value_params, observations)
             )
 
             advantage = q_value - value
@@ -148,24 +171,24 @@ class IQL:
 
             dist, variables = self.actor.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
-            log_prob = dist.log_prob(transitions.second.action)
+            log_prob = dist.log_prob(actions)
 
             loss = -(weight * log_prob).mean()
 
             def apply(params: PyTree) -> PyTree:
-                return self.actor.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                return self.actor.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     variables=variables,
                 )
@@ -173,7 +196,7 @@ class IQL:
 
         (value_loss, (variables, value)), grads = jax.value_and_grad(
             value_loss_fn, has_aux=True, allow_int=True
-        )(state.value_params, state, transitions)
+        )(state.value_params, state)
         updates, value_optimizer_state = self.value_optimizer.update(
             grads["params"], state.value_optimizer_state, state.value_params["params"]
         )
@@ -191,7 +214,7 @@ class IQL:
 
         (critic_loss, (variables, q_value)), grads = jax.value_and_grad(
             critic_loss_fn, has_aux=True, allow_int=True
-        )(state.critic_params, state, transitions)
+        )(state.critic_params, state)
         updates, critic_optimizer_state = self.critic_optimizer.update(
             grads["params"], state.critic_optimizer_state, state.critic_params["params"]
         )
@@ -209,7 +232,7 @@ class IQL:
 
         (actor_loss, (variables, log_prob)), grads = jax.value_and_grad(
             actor_loss_fn, has_aux=True, allow_int=True
-        )(state.params, state, transitions)
+        )(state.params, state)
         updates, actor_optimizer_state = self.actor_optimizer.update(
             grads["params"], state.actor_optimizer_state, state.params["params"]
         )

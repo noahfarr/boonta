@@ -23,7 +23,6 @@ class Craftax(Environment):
         _, shapes = jax.eval_shape(self.step, key, state, action)
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -40,7 +39,6 @@ class Craftax(Environment):
         obs, state, reward, done, info = self._env.step_env(key, state, action, params)
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=reward,
             terminated=done,
             truncated=jnp.zeros_like(done),

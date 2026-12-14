@@ -86,10 +86,8 @@ class ALE(Environment):
             ),
             has_side_effect=True,
         )(jax.random.randint(key, (), 0, 2**30, jnp.int32), **self._attrs)
-        action = jnp.zeros((self.num_envs,), jnp.int32)
         return ALEState(handle=handle), Timestep(
             obs=obs,
-            action=action,
             reward=jnp.zeros(self.num_envs, jnp.float32),
             terminated=jnp.ones(self.num_envs, bool),
             truncated=jnp.zeros(self.num_envs, bool),
@@ -113,7 +111,6 @@ class ALE(Environment):
         done = done.astype(bool)
         return ALEState(handle=handle), Timestep(
             obs=obs,
-            action=action,
             reward=reward,
             terminated=done,
             truncated=jnp.zeros_like(done),

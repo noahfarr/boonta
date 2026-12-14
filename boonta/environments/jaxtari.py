@@ -20,7 +20,6 @@ class Jaxtari(Environment):
         action_space = self.action_space()
         timestep = Timestep(
             obs=obs,
-            action=jnp.zeros(action_space.shape, action_space.dtype),
             reward=jnp.zeros((), jnp.float32),
             terminated=jnp.ones((), bool),
             truncated=jnp.zeros((), bool),
@@ -33,7 +32,6 @@ class Jaxtari(Environment):
         obs, state, reward, terminated, truncated, _ = self._env.step(state, action)
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=jnp.asarray(reward, jnp.float32),
             terminated=terminated & ~truncated,
             truncated=truncated,

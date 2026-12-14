@@ -33,7 +33,6 @@ class JaxMARL(Environment):
             info = {**info, "action_mask": self.action_mask(state)}
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -55,7 +54,6 @@ class JaxMARL(Environment):
             info = {**info, "action_mask": self.action_mask(state)}
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=reward,
             terminated=done,
             truncated=jnp.zeros_like(done),

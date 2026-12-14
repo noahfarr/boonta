@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype, remove_feature_axis
+from boonta.utils import Timestep, Trajectory, remove_feature_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 from .advantage_estimators import generalized_advantage_estimator
@@ -66,22 +66,24 @@ class PPO:
             {"log_prob": log_prob, "value": remove_feature_axis(value)},
         )
 
-    def update(self, state: PPOState, key: Key, transitions: Transition) -> PPOState:
-        def loss_fn(params: PyTree, transitions: Transition) -> tuple[Array, tuple]:
-            advantages = transitions.aux["advantages"]
-            returns = transitions.aux["returns"]
+    def update(self, state: PPOState, key: Key, trajectory: Trajectory) -> PPOState:
+        def loss_fn(
+            params: PyTree, observations: PyTree, actions: Array, aux: PyTree
+        ) -> tuple[Array, tuple]:
+            advantages = aux["advantages"]
+            returns = aux["returns"]
 
             (dist, value), variables = self.network.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
 
-            log_probs = dist.log_prob(transitions.second.action)
+            log_probs = dist.log_prob(actions)
             entropy = dist.entropy().mean()
-            ratio = jnp.exp(log_probs - transitions.aux["log_prob"])
-            approximate_kl = jnp.mean(transitions.aux["log_prob"] - log_probs)
+            ratio = jnp.exp(log_probs - aux["log_prob"])
+            approximate_kl = jnp.mean(aux["log_prob"] - log_probs)
             clip_fraction = jnp.mean(
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
             )
@@ -98,8 +100,8 @@ class PPO:
             value = remove_feature_axis(value)
             critic_loss = 0.5 * ((value - returns) ** 2)
             if self.clip_value_loss:
-                clipped_value = transitions.aux["value"] + jnp.clip(
-                    value - transitions.aux["value"],
+                clipped_value = aux["value"] + jnp.clip(
+                    value - aux["value"],
                     -self.clip_coefficient,
                     self.clip_coefficient,
                 )
@@ -114,16 +116,16 @@ class PPO:
             )
 
             def apply(params: PyTree) -> PyTree:
-                dist, _ = self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                dist, _ = self.network.apply(params, observations, temperature=1.0)
                 return dist
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     value=value,
                     variables=variables,
@@ -139,16 +141,16 @@ class PPO:
             )
 
         def minibatch_fn(state: PPOState, indices: Array) -> tuple[PPOState, None]:
-            minibatch = jax.tree.map(
+            observations, actions, aux = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
-                transitions,
+                batch,
             )
-            returns = minibatch.aux["returns"]
-            advantages = minibatch.aux["advantages"]
+            returns = aux["returns"]
+            advantages = aux["advantages"]
 
-            (_, aux), grads = jax.value_and_grad(
+            (_, outputs), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, minibatch)
+            )(state.params, observations, actions, aux)
             (
                 variables,
                 actor_loss,
@@ -157,7 +159,7 @@ class PPO:
                 approximate_kl,
                 clip_fraction,
                 value,
-            ) = aux
+            ) = outputs
             explained_variance = 1 - jnp.var(returns - value) / (
                 jnp.var(returns) + 1e-8
             )
@@ -198,32 +200,32 @@ class PPO:
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
             return state, None
 
-        num_steps, num_envs, *_ = transitions.second.reward.shape
+        num_steps, num_envs, *_ = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
-        obs = jax.tree.map(
-            lambda leaf: jnp.take(leaf, -1, axis=0), transitions.second.obs
+        _, value = self.network.apply(
+            state.params, trajectory.timestep.obs, temperature=1.0
         )
-        _, value = self.network.apply(state.params, obs, temperature=1.0)
         value = remove_feature_axis(value)
         advantages, returns = self.advantage_estimator(
-            transitions,
-            transitions.aux["value"],
+            trajectory,
+            trajectory.aux["value"],
             value,
             self.gamma,
             self.gae_lambda,
         )
         if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
-        transitions = transitions.replace(
-            aux={**transitions.aux, "advantages": advantages, "returns": returns}
-        )
 
-        transitions = jax.tree.map(
+        batch = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
                 -1, self.num_minibatches, *x.shape[2:]
             ),
-            transitions,
+            (
+                trajectory.observations,
+                trajectory.actions,
+                {**trajectory.aux, "advantages": advantages, "returns": returns},
+            ),
         )
 
         keys = jax.random.split(key, self.update_epochs)

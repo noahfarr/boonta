@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype
+from boonta.utils import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
 from .action_value_estimators import soft_td_lambda
@@ -75,7 +75,10 @@ class REPPO:
         actor_key, critic_key, alpha_key, lagrangian_key = jax.random.split(key, 4)
 
         actor_params = self.actor.init(actor_key, timestep.obs, temperature=1.0)
-        critic_params = self.critic.init(critic_key, timestep.obs, timestep.action)
+        action = self.actor.apply(actor_params, timestep.obs, temperature=1.0).sample(
+            seed=jax.random.fold_in(actor_key, 1)
+        )
+        critic_params = self.critic.init(critic_key, timestep.obs, action)
         alpha_params = self.alpha.init(alpha_key)
         lagrangian_params = self.lagrangian.init(lagrangian_key)
 
@@ -108,46 +111,53 @@ class REPPO:
         return state, carry, action, {}
 
     def update(
-        self, state: REPPOState, key: Key, transitions: Transition
+        self, state: REPPOState, key: Key, trajectory: Trajectory
     ) -> REPPOState:
         def bootstrap(
-            state: REPPOState, transitions: Transition, key: Key
+            state: REPPOState, trajectory: Trajectory, key: Key
         ) -> tuple[Array, Array]:
-            def bootstrap_fn(timestep: Timestep, key: Key) -> tuple[Array, Array]:
-                next_dist = self.actor.apply(
-                    state.params, timestep.obs, temperature=1.0
-                )
+            def bootstrap_fn(
+                obs: PyTree, reward: Array, terminated: Array, key: Key
+            ) -> tuple[Array, Array]:
+                next_dist = self.actor.apply(state.params, obs, temperature=1.0)
                 next_action, next_log_prob = next_dist.sample_and_log_prob(seed=key)
                 next_critic_logits = self.critic.apply(
-                    state.critic_params, timestep.obs, next_action
+                    state.critic_params, obs, next_action
                 )
                 next_value = jnp.sum(
                     jax.nn.softmax(next_critic_logits, axis=-1) * self.bin_centers,
                     axis=-1,
                 )
                 alpha = jnp.exp(self.alpha.apply(state.alpha_params))
-                soft_reward = timestep.reward - self.gamma * (
-                    1.0 - timestep.terminated
+                soft_reward = reward - self.gamma * (
+                    1.0 - terminated
                 ) * alpha * next_log_prob
                 return soft_reward, next_value
 
-            num_steps, *_ = transitions.second.reward.shape
+            num_steps, *_ = trajectory.rewards.shape
             keys = jax.random.split(key, num_steps)
-            return jax.vmap(bootstrap_fn)(transitions.second, keys)
+            return jax.vmap(bootstrap_fn)(
+                trajectory.next_observations,
+                trajectory.rewards,
+                trajectory.terminations,
+                keys,
+            )
 
         def critic_loss_fn(
-            critic_params: PyTree, transitions: Transition
+            critic_params: PyTree,
+            observations: PyTree,
+            actions: Array,
+            truncations: Array,
+            aux: PyTree,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             logits, variables = self.critic.apply(
                 critic_params,
-                transitions.first.obs,
-                transitions.second.action,
+                observations,
+                actions,
                 mutable=True,
             )
 
-            target = jnp.clip(
-                transitions.aux["target_values"], self.vmin, self.vmax
-            )
+            target = jnp.clip(aux["target_values"], self.vmin, self.vmax)
             cdf = jax.scipy.special.erf(
                 (self.support - target[..., None]) / (jnp.sqrt(2) * self.sigma)
             )
@@ -155,7 +165,7 @@ class REPPO:
             target_probs = probs / probs.sum(axis=-1, keepdims=True)
 
             loss = optax.softmax_cross_entropy(logits, target_probs)
-            loss = (loss * (1.0 - transitions.second.truncated)).mean()
+            loss = (loss * (1.0 - truncations)).mean()
 
             q_value = jnp.sum(
                 jax.nn.softmax(logits, axis=-1) * self.bin_centers, axis=-1
@@ -163,7 +173,12 @@ class REPPO:
             return loss, (variables, q_value)
 
         def actor_loss_fn(
-            params: PyTree, state: REPPOState, transitions: Transition, key: Key
+            params: PyTree,
+            state: REPPOState,
+            observations: PyTree,
+            actions: Array,
+            aux: PyTree,
+            key: Key,
         ) -> tuple[Array, tuple[PyTree, Array, Array]]:
             action_key, kl_key = jax.random.split(key)
             alpha = jax.lax.stop_gradient(jnp.exp(self.alpha.apply(state.alpha_params)))
@@ -173,21 +188,19 @@ class REPPO:
 
             dist, variables = self.actor.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
             action, log_prob = dist.sample_and_log_prob(seed=action_key)
 
-            logits = self.critic.apply(
-                state.critic_params, transitions.first.obs, action
-            )
+            logits = self.critic.apply(state.critic_params, observations, action)
             q_value = jnp.sum(
                 jax.nn.softmax(logits, axis=-1) * self.bin_centers, axis=-1
             )
 
             target_dist = self.actor.apply(
-                state.actor_target_params, transitions.first.obs, temperature=1.0
+                state.actor_target_params, observations, temperature=1.0
             )
             target_actions = target_dist.sample(
                 seed=kl_key, sample_shape=(self.num_kl_samples,)
@@ -204,15 +217,15 @@ class REPPO:
             loss = actor_loss.mean()
 
             def apply(params: PyTree) -> PyTree:
-                return self.actor.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                return self.actor.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     variables=variables,
                 )
@@ -238,42 +251,44 @@ class REPPO:
             loss = -(log_lagrangian * (kl - self.target_kl)).mean()
             return loss, variables
 
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
         state = state.replace(actor_target_params=state.params)
 
         bootstrap_key, key = jax.random.split(key)
-        soft_reward, value = bootstrap(state, transitions, bootstrap_key)
-        transitions = transitions.replace(
-            aux={**transitions.aux, "soft_reward": soft_reward, "value": value}
+        soft_reward, value = bootstrap(state, trajectory, bootstrap_key)
+        trajectory = trajectory.replace(
+            aux={**trajectory.aux, "soft_reward": soft_reward, "value": value}
         )
 
         target_values = self.action_value_estimator(
-            transitions, self.gamma, self.td_lambda
+            trajectory, self.gamma, self.td_lambda
         )
-        transitions = transitions.replace(
-            aux={**transitions.aux, "target_values": target_values}
-        )
-        transitions = jax.tree.map(
+        batch = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
                 -1, self.num_minibatches, *x.shape[2:]
             ),
-            transitions,
+            (
+                trajectory.observations,
+                trajectory.actions,
+                trajectory.truncations,
+                {**trajectory.aux, "target_values": target_values},
+            ),
         )
 
         def minibatch_fn(
             state: REPPOState, x: tuple[Array, Key]
         ) -> tuple[REPPOState, None]:
             indices, key = x
-            minibatch = jax.tree.map(
+            observations, actions, truncations, aux = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
-                transitions,
+                batch,
             )
 
             (critic_loss, (variables, q_value)), grads = jax.value_and_grad(
                 critic_loss_fn, has_aux=True, allow_int=True
-            )(state.critic_params, minibatch)
+            )(state.critic_params, observations, actions, truncations, aux)
             updates, critic_optimizer_state = self.critic_optimizer.update(
                 grads["params"],
                 state.critic_optimizer_state,
@@ -295,7 +310,7 @@ class REPPO:
 
             (actor_loss, (variables, log_prob, kl)), grads = jax.value_and_grad(
                 actor_loss_fn, has_aux=True, allow_int=True
-            )(state.params, state, minibatch, key)
+            )(state.params, state, observations, actions, aux, key)
             updates, actor_optimizer_state = self.actor_optimizer.update(
                 grads["params"], state.actor_optimizer_state, state.params["params"]
             )

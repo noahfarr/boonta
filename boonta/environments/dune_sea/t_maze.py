@@ -41,7 +41,6 @@ class TMaze(Environment):
         state = TMazeState(cue=jax.random.randint(key, (), 0, 2), position=jnp.int32(0))
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.int32(0),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),
@@ -53,7 +52,6 @@ class TMaze(Environment):
         state = state.replace(position=jnp.minimum(state.position + 1, self.length))
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=reward.astype(jnp.float32),
             terminated=turned,
             truncated=jnp.bool_(False),

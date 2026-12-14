@@ -11,8 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (
     Timestep,
-    Transition,
-    canonicalize_dtype,
+    Trajectory,
     conditional_update,
     remove_batch_axis,
     remove_feature_axis,
@@ -56,7 +55,10 @@ class SAC:
         actor_key, critic_key, alpha_key = jax.random.split(key, 3)
 
         actor_params = self.actor.init(actor_key, timestep.obs, temperature=1.0)
-        critic_params = self.critic.init(critic_key, timestep.obs, timestep.action)
+        action = self.actor.apply(actor_params, timestep.obs, temperature=1.0).sample(
+            seed=jax.random.fold_in(actor_key, 1)
+        )
+        critic_params = self.critic.init(critic_key, timestep.obs, action)
         alpha_params = self.alpha.init(alpha_key)
 
         state = SACState(
@@ -68,10 +70,7 @@ class SAC:
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
             alpha_optimizer_state=self.alpha_optimizer.init(alpha_params["params"]),
             buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis,
-                    Transition(first=timestep, second=timestep, aux={}),
-                )
+                jax.tree.map(remove_batch_axis, (timestep, action, {}))
             ),
         )
 
@@ -89,65 +88,80 @@ class SAC:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: SACState, key: Key, transitions: Transition) -> SACState:
+    def update(self, state: SACState, key: Key, trajectory: Trajectory) -> SACState:
         def critic_loss_fn(
-            critic_params: PyTree, state: SACState, transitions: Transition, key: Key
+            critic_params: PyTree,
+            state: SACState,
+            observations: PyTree,
+            next_observations: PyTree,
+            actions: Array,
+            rewards: Array,
+            terminations: Array,
+            truncations: Array,
+            key: Key,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
             dist = self.actor.apply(
-                state.params, transitions.second.obs, temperature=1.0
+                state.params, next_observations, temperature=1.0
             )
             next_action, next_log_prob = dist.sample_and_log_prob(seed=key)
 
             next_q_value = remove_feature_axis(
                 self.critic.apply(
-                    state.target_critic_params, transitions.second.obs, next_action
+                    state.target_critic_params, next_observations, next_action
                 )
             )
-            target_q_value = transitions.second.reward + self.gamma * (
-                1.0 - transitions.second.terminated
+            target_q_value = rewards + self.gamma * (
+                1.0 - terminations
             ) * (jnp.min(next_q_value, axis=0) - alpha * next_log_prob)
 
             q_value, variables = self.critic.apply(
                 critic_params,
-                transitions.first.obs,
-                transitions.second.action,
+                observations,
+                actions,
                 mutable=True,
             )
             q_value = remove_feature_axis(q_value)
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
             return loss, (variables, q_value)
 
         def actor_loss_fn(
-            params: PyTree, state: SACState, transitions: Transition, key: Key
+            params: PyTree,
+            state: SACState,
+            observations: PyTree,
+            actions: Array,
+            aux: PyTree,
+            key: Key,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
             dist, variables = self.actor.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
             action, log_prob = dist.sample_and_log_prob(seed=key)
 
             q_value = remove_feature_axis(
-                self.critic.apply(state.critic_params, transitions.first.obs, action)
+                self.critic.apply(state.critic_params, observations, action)
             )
             loss = (alpha * log_prob - jnp.min(q_value, axis=0)).mean()
 
             def apply(params: PyTree) -> PyTree:
                 return self.actor.apply(
-                    params, transitions.first.obs, temperature=1.0
+                    params, observations, temperature=1.0
                 )
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     variables=variables,
                 )
@@ -160,18 +174,46 @@ class SAC:
             loss = -(log_alpha * (log_prob + self.target_entropy)).mean()
             return loss, variables
 
-        transitions = jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), transitions)
         state = state.replace(
-            buffer_state=self.buffer.add(state.buffer_state, transitions)
+            buffer_state=self.buffer.add(state.buffer_state, trajectory)
         )
 
-        def minibatch_fn(state: SACState, batch, key: Key) -> SACState:
+        def minibatch_fn(state: SACState, trajectory: Trajectory, key: Key) -> SACState:
             critic_key, actor_key = jax.random.split(key)
-            transitions = batch
+            (
+                observations,
+                next_observations,
+                actions,
+                rewards,
+                terminations,
+                truncations,
+                aux,
+            ) = jax.tree.map(
+                lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+                (
+                    trajectory.observations,
+                    trajectory.next_observations,
+                    trajectory.actions,
+                    trajectory.rewards,
+                    trajectory.terminations,
+                    trajectory.truncations,
+                    trajectory.aux,
+                ),
+            )
 
             (critic_loss, (variables, q_value)), grads = jax.value_and_grad(
                 critic_loss_fn, has_aux=True, allow_int=True
-            )(state.critic_params, state, transitions, critic_key)
+            )(
+                state.critic_params,
+                state,
+                observations,
+                next_observations,
+                actions,
+                rewards,
+                terminations,
+                truncations,
+                critic_key,
+            )
             updates, critic_optimizer_state = self.critic_optimizer.update(
                 grads["params"],
                 state.critic_optimizer_state,
@@ -193,7 +235,7 @@ class SAC:
 
             (actor_loss, (variables, log_prob)), grads = jax.value_and_grad(
                 actor_loss_fn, has_aux=True, allow_int=True
-            )(state.params, state, transitions, actor_key)
+            )(state.params, state, observations, actions, aux, actor_key)
             updates, actor_optimizer_state = self.actor_optimizer.update(
                 grads["params"], state.actor_optimizer_state, state.params["params"]
             )
@@ -257,11 +299,8 @@ class SAC:
 
         def draw(state: SACState, keys: tuple[Key, Key]) -> tuple[SACState, None]:
             sample_key, update_key = keys
-            batch = jax.tree.map(
-                lambda leaf: jnp.squeeze(leaf, axis=1),
-                self.buffer.sample(state.buffer_state, sample_key).experience,
-            )
-            return minibatch_fn(state, batch, update_key), None
+            trajectory = self.buffer.sample(state.buffer_state, sample_key)
+            return minibatch_fn(state, trajectory, update_key), None
 
         updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return conditional_update(

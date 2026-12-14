@@ -369,19 +369,19 @@ def test_quadinaros_updates_the_dataset_once_per_train_call_and_closes_it():
 def test_quadinaros_pit_steers_the_data():
     class Steer(Pit):
         def __call__(self, key, state):
-            transitions = state.dataset_state.transitions
-            obs = transitions.first.obs.at[..., 1].set(state.algorithm_state.version)
-            first = transitions.first.replace(obs=obs)
+            trajectories = state.dataset_state.trajectories
+            obs = trajectories.timesteps.obs.at[..., 1].set(state.algorithm_state.version)
+            timesteps = trajectories.timesteps.replace(obs=obs)
             return state.replace(
                 dataset_state=state.dataset_state.replace(
-                    transitions=transitions.replace(first=first)
+                    trajectories=trajectories.replace(timesteps=timesteps)
                 )
             )
 
     class Reader(Probe):
-        def update(self, state, key, transitions):
-            lox.log({"reader/seen": jnp.mean(transitions.first.obs[..., 1])})
-            return super().update(state, key, transitions)
+        def update(self, state, key, trajectory):
+            lox.log({"reader/seen": jnp.mean(trajectory.observations[..., 1])})
+            return super().update(state, key, trajectory)
 
     podracer = on_quadinaros(algorithm=Reader(), pit=Steer())
     state = podracer.init(jax.random.key(0))
@@ -398,7 +398,7 @@ def test_quadinaros_streams_a_pool_of_episodes(tmp_path, monkeypatch, assert_sha
     for epoch in range(3):
         state, logs = podracer.train(state, jax.random.key(epoch), 2)
         assert len(np.asarray(logs["probe/version"])) == 2
-    assert_sharded(state.dataset_state.transitions.first.obs, mesh(2))
+    assert_sharded(state.dataset_state.trajectories.timesteps.obs, mesh(2))
     podracer.close(state)
     assert dataset.executor._shutdown
 
@@ -409,8 +409,8 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
     state = podracer.init(jax.random.key(0))
     text = type(podracer).fit.lower(podracer, state, jax.random.key(1), 4).compile().as_text()
 
-    assert f"f32[{rows},3]" not in text
-    assert f"f32[{rows // 2},3]" in text
+    assert f"f32[{rows},2,3]" not in text
+    assert f"f32[{rows // 2},2,3]" in text
     gathers = [line for line in text.splitlines() if "all-gather(" in line]
     assert all(f"[{rows}," not in line for line in gathers)
 

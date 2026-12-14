@@ -46,7 +46,7 @@ class MCP(Wrapper):
         self._observation_shape = observation_shape
         self._action_shape = action_shape
         self._tokens_per_call = tokens_per_call
-        self._prompt = jnp.asarray(np.asarray(prompt, np.int32))
+        self._prompt = np.asarray(prompt, np.int32)
 
     def init(self, key: Key) -> tuple[MCPState, Timestep]:
         env_state, initial = self._env.init(key)
@@ -58,11 +58,22 @@ class MCP(Wrapper):
         )
         action = jnp.int32(0)
         _, shapes = jax.eval_shape(self.step, key, state, action)
-        timestep = Timestep(
-            obs=jnp.concatenate(
-                [self._prompt, jnp.asarray(self._to_tokens(initial.obs), jnp.int32)]
+        reply = jnp.asarray(self._to_tokens(initial.obs), jnp.int32)
+        prompt = jnp.asarray(self._prompt, jnp.int32)
+        obs = {
+            "tokens": jnp.concatenate(
+                [jnp.asarray([self._pad], jnp.int32), prompt, reply]
             ),
-            action=action,
+            "valid": jnp.concatenate(
+                [
+                    jnp.asarray([False]),
+                    prompt != self._pad,
+                    reply != self._pad,
+                ]
+            ),
+        }
+        timestep = Timestep(
+            obs=obs,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -103,12 +114,19 @@ class MCP(Wrapper):
 
         env_state = jax.tree.map(select, stepped_state, state.env_state)
         tokens = jnp.asarray(self._to_tokens(stepped.obs), jnp.int32)
-        obs = jnp.concatenate(
-            [
-                jnp.full_like(self._prompt, self._pad),
-                select(tokens, jnp.full(self._observation_shape, self._pad, jnp.int32)),
-            ]
-        )
+        reply = select(tokens, jnp.full(self._observation_shape, self._pad, jnp.int32))
+        obs = {
+            "tokens": jnp.concatenate(
+                [token[None], jnp.full(self._prompt.shape, self._pad, jnp.int32), reply]
+            ),
+            "valid": jnp.concatenate(
+                [
+                    jnp.asarray([True]),
+                    jnp.zeros(self._prompt.shape, bool),
+                    reply != self._pad,
+                ]
+            ),
+        }
         reward = select(stepped.reward, jnp.zeros_like(stepped.reward))
         terminated = select(stepped.terminated, jnp.zeros_like(stepped.terminated))
         truncated = select(stepped.truncated, jnp.zeros_like(stepped.truncated))
@@ -125,7 +143,6 @@ class MCP(Wrapper):
         )
         timestep = Timestep(
             obs=obs,
-            action=token,
             reward=reward,
             terminated=terminated,
             truncated=truncated,
@@ -133,14 +150,18 @@ class MCP(Wrapper):
         )
         return state, timestep
 
-    def observation_space(self) -> Space:
+    def observation_space(self) -> dict[str, Space]:
         (length,) = self._observation_shape
-        return Space(
-            shape=(len(self._prompt) + length,),
-            dtype=jnp.int32,
-            low=0,
-            high=self._vocab_size - 1,
-        )
+        size = 1 + len(self._prompt) + length
+        return {
+            "tokens": Space(
+                shape=(size,),
+                dtype=jnp.int32,
+                low=0,
+                high=self._vocab_size - 1,
+            ),
+            "valid": Space(shape=(size,), dtype=jnp.bool_, low=0, high=1),
+        }
 
     def action_space(self) -> Space:
         return Space(

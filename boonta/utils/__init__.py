@@ -42,14 +42,14 @@ from .checkpoint import load_checkpoint, resolve_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
 from .timestep import Timestep
-from .transition import Transition
+from .trajectory import Trajectory
 from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
     "QuantizedArray",
     "Timestep",
-    "Transition",
+    "Trajectory",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",

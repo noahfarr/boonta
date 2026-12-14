@@ -83,7 +83,6 @@ class ConnectX(Environment):
         )
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.zeros((2,), jnp.int32),
             reward=jnp.zeros((2,), jnp.float32),
             terminated=jnp.ones((2,), bool),
             truncated=jnp.zeros((2,), bool),
@@ -110,7 +109,6 @@ class ConnectX(Environment):
         state = ConnectXState(board=board, mover=1 - state.mover)
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=reward.astype(jnp.float32),
             terminated=jnp.broadcast_to(done, (2,)),
             truncated=jnp.zeros((2,), bool),

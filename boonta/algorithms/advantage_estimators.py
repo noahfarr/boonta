@@ -1,12 +1,12 @@
 import jax
 import jax.numpy as jnp
 
-from boonta.utils import Transition
+from boonta.utils import Trajectory
 from boonta.utils.typing import Array
 
 
 def generalized_advantage_estimator(
-    transitions: Transition,
+    trajectory: Trajectory,
     values: Array,
     bootstrap: Array,
     gamma: float,
@@ -14,7 +14,7 @@ def generalized_advantage_estimator(
     rho: Array | float = 1.0,
     c: Array | float = 1.0,
 ) -> tuple[Array, Array]:
-    rewards = transitions.second.reward
+    rewards = trajectory.rewards
     dtype = jnp.result_type(values, bootstrap, rewards, jnp.float32)
     rewards, values, bootstrap = (
         rewards.astype(dtype),
@@ -45,8 +45,8 @@ def generalized_advantage_estimator(
         (jnp.zeros_like(bootstrap), bootstrap),
         (
             rewards,
-            transitions.second.terminated,
-            transitions.second.truncated,
+            trajectory.terminations,
+            trajectory.truncations,
             values,
             rho,
             c,
@@ -57,11 +57,11 @@ def generalized_advantage_estimator(
 
 
 def group_relative_advantage_estimator(
-    transitions: Transition, gamma: float, group_size: int
+    trajectory: Trajectory, gamma: float, group_size: int
 ) -> tuple[Array, Array]:
-    num_steps, num_envs = transitions.second.reward.shape
-    rewards = transitions.second.reward
-    dones = transitions.second.done
+    num_steps, num_envs = trajectory.rewards.shape
+    rewards = trajectory.rewards
+    dones = trajectory.next_dones
 
     episode_mask = (jnp.cumsum(dones, axis=0) - dones == 0).astype(rewards.dtype)
     discounts = gamma ** jnp.arange(num_steps, dtype=rewards.dtype)

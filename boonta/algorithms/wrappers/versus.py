@@ -5,7 +5,7 @@ import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 from .wrapper import Wrapper, WrapperState
 
@@ -134,14 +134,27 @@ class Versus(Wrapper):
         )
 
     def update(
-        self, state: VersusState, key: Key, transitions: Transition
+        self, state: VersusState, key: Key, trajectory: Trajectory
     ) -> VersusState:
-        seat_transitions = transitions.replace(
-            first=seat_timestep(transitions.first, self.seat, axis=2),
-            second=seat_timestep(transitions.second, self.seat, axis=2),
+        learner_initial_carry, _ = (
+            trajectory.initial_carry
+            if trajectory.initial_carry is not None
+            else (None, None)
+        )
+        learner_carry, _ = (
+            trajectory.carry if trajectory.carry is not None else (None, None)
+        )
+        seat_trajectory = Trajectory(
+            timesteps=seat_timestep(trajectory.timesteps, self.seat, axis=2),
+            actions=jax.tree.map(
+                lambda leaf: jnp.take(leaf, self.seat, axis=2), trajectory.actions
+            ),
+            aux=trajectory.aux,
+            initial_carry=learner_initial_carry,
+            carry=learner_carry,
         )
         algorithm_state = self.algorithm.update(
-            state.algorithm_state, key, seat_transitions
+            state.algorithm_state, key, seat_trajectory
         )
         return state.replace(algorithm_state=algorithm_state)
 

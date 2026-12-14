@@ -30,4 +30,4 @@ class StickyAction(Wrapper):
         repeat = jax.random.uniform(sticky_key, action.shape) < self._probability
         executed = jnp.where(repeat, state.action, action)
         env_state, timestep = self._env.step(env_key, state.env_state, executed)
-        return StickyActionState(env_state, executed), timestep.replace(action=action)
+        return StickyActionState(env_state, executed), timestep

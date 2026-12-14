@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import (Timestep, Transition, add_feature_axis,
+from boonta.utils import (Timestep, Trajectory, add_feature_axis,
                           canonicalize_dtype, remove_feature_axis,
                           remove_time_axis)
 from boonta.utils.typing import Array, Key, PyTree
@@ -45,9 +45,7 @@ class RecurrentPQN:
         params = self.network.init(
             network_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
@@ -73,9 +71,7 @@ class RecurrentPQN:
         carry, dist = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=self.exploration_schedule(state.step) * temperature,
         )
@@ -85,18 +81,21 @@ class RecurrentPQN:
         return state, carry, action, aux
 
     def update(
-        self, state: RecurrentPQNState, key: Key, transitions: Transition
+        self, state: RecurrentPQNState, key: Key, trajectory: Trajectory
     ) -> RecurrentPQNState:
         def loss_fn(
-            params: PyTree, trajectory: Transition, carry: PyTree
+            params: PyTree,
+            observations: PyTree,
+            dones: Array,
+            actions: Array,
+            truncations: Array,
+            aux: PyTree,
+            carry: PyTree,
         ) -> tuple[Array, tuple[PyTree, Array]]:
-            timesteps = trajectory.first
             (_, dist), variables = self.network.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
@@ -104,20 +103,18 @@ class RecurrentPQN:
             q_values = dist.preferences
             q_value = remove_feature_axis(
                 jnp.take_along_axis(
-                    q_values, add_feature_axis(trajectory.second.action), axis=-1
+                    q_values, add_feature_axis(actions), axis=-1
                 )
             )
-            target_q_value = trajectory.aux["target_q_value"]
-            td_error = (q_value - target_q_value) * (1.0 - trajectory.second.truncated)
+            target_q_value = aux["target_q_value"]
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
 
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.network.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -127,7 +124,10 @@ class RecurrentPQN:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=trajectory,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     q_values=q_values,
                     carry=carry,
@@ -135,57 +135,56 @@ class RecurrentPQN:
                 )
             return loss, (variables, q_value)
 
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs = trajectory.rewards.shape
 
-        sequence, final_carry = transitions.tail()
+        sequence = trajectory.timestep.to_sequence()
         _, dist = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
-            carry=final_carry,
+            done=sequence.done,
+            carry=trajectory.carry,
             temperature=1.0,
         )
-        q_values = dist.preferences[:, -1]
+        q_values = remove_time_axis(dist.preferences)
         target_q_value = self.action_value_estimator(
-            transitions, q_values, self.gamma, self.q_lambda
+            trajectory, q_values, self.gamma, self.q_lambda
         )
-        transitions = transitions.replace(
-            aux={**transitions.aux, "target_q_value": target_q_value}
-        )
-        initial_carry = transitions.start
-        transitions = transitions.replace(carry=None)
 
-        transitions = jax.tree.map(
+        batch = jax.tree.map(
             lambda leaf: leaf.reshape(
                 leaf.shape[0], -1, self.num_minibatches, *leaf.shape[2:]
             ),
-            transitions,
+            (
+                trajectory.observations,
+                trajectory.dones,
+                trajectory.actions,
+                trajectory.truncations,
+                {**trajectory.aux, "target_q_value": target_q_value},
+            ),
         )
         initial_carry = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.num_minibatches, *leaf.shape[1:]),
-            initial_carry,
+            trajectory.initial_carry,
         )
 
         def minibatch_fn(
             state: RecurrentPQNState, indices: Array
         ) -> tuple[RecurrentPQNState, tuple]:
-            trajectory = jax.tree.map(
+            observations, dones, actions, truncations, aux = jax.tree.map(
                 lambda leaf: jax.vmap(
                     lambda block, index: block[:, index], in_axes=(1, 0)
                 )(leaf, indices),
-                transitions,
+                batch,
             )
             carry = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
                 initial_carry,
             )
-            target_q_value = trajectory.aux["target_q_value"]
+            target_q_value = aux["target_q_value"]
 
             (loss, (variables, q_value)), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, trajectory, carry)
+            )(state.params, observations, dones, actions, truncations, aux, carry)
             explained_variance = 1 - jnp.var(target_q_value - q_value) / (
                 jnp.var(target_q_value) + 1e-8
             )
@@ -226,4 +225,4 @@ class RecurrentPQN:
         keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
-        return state.replace(step=state.step + transitions.second.reward.size)
+        return state.replace(step=state.step + trajectory.rewards.size)

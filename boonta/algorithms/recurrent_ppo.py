@@ -8,8 +8,8 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import (Timestep, Transition, canonicalize_dtype,
-                          remove_feature_axis, remove_time_axis)
+from boonta.utils import (Timestep, Trajectory, remove_feature_axis,
+                          remove_time_axis)
 from boonta.utils.typing import Array, Key, PyTree
 
 from .advantage_estimators import generalized_advantage_estimator
@@ -47,9 +47,7 @@ class RecurrentPPO:
         params = self.network.init(
             network_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
@@ -74,9 +72,7 @@ class RecurrentPPO:
         carry, (dist, values) = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=temperature,
         )
@@ -89,30 +85,32 @@ class RecurrentPPO:
         return state, carry, action, aux
 
     def update(
-        self, state: RecurrentPPOState, key: Key, transitions: Transition
+        self, state: RecurrentPPOState, key: Key, trajectory: Trajectory
     ) -> RecurrentPPOState:
         def loss_fn(
-            params: PyTree, trajectory: Transition, carry: PyTree
+            params: PyTree,
+            observations: PyTree,
+            dones: Array,
+            actions: Array,
+            aux: PyTree,
+            carry: PyTree,
         ) -> tuple[Array, tuple]:
-            advantages = trajectory.aux["advantages"]
-            returns = trajectory.aux["returns"]
+            advantages = aux["advantages"]
+            returns = aux["returns"]
 
-            timesteps = trajectory.first
             (_, (dist, values)), variables = self.network.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
             )
 
-            log_probs = dist.log_prob(trajectory.second.action)
+            log_probs = dist.log_prob(actions)
             entropy = dist.entropy().mean()
-            ratio = jnp.exp(log_probs - trajectory.aux["log_prob"])
-            approximate_kl = jnp.mean(trajectory.aux["log_prob"] - log_probs)
+            ratio = jnp.exp(log_probs - aux["log_prob"])
+            approximate_kl = jnp.mean(aux["log_prob"] - log_probs)
             clip_fraction = jnp.mean(
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
             )
@@ -129,8 +127,8 @@ class RecurrentPPO:
             values = remove_feature_axis(values)
             critic_loss = 0.5 * ((values - returns) ** 2)
             if self.clip_value_loss:
-                clipped_values = trajectory.aux["value"] + jnp.clip(
-                    values - trajectory.aux["value"],
+                clipped_values = aux["value"] + jnp.clip(
+                    values - aux["value"],
                     -self.clip_coefficient,
                     self.clip_coefficient,
                 )
@@ -147,10 +145,8 @@ class RecurrentPPO:
             def apply(params: PyTree) -> PyTree:
                 _, (dist, _) = self.network.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -160,7 +156,10 @@ class RecurrentPPO:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=trajectory,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     value=values,
                     carry=carry,
@@ -176,64 +175,62 @@ class RecurrentPPO:
                 values,
             )
 
-        num_steps, num_envs, *_ = transitions.second.reward.shape
+        num_steps, num_envs, *_ = trajectory.rewards.shape
 
-        sequence, final_carry = transitions.tail()
+        sequence = trajectory.timestep.to_sequence()
         _, (_, values) = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
-            carry=final_carry,
+            done=sequence.done,
+            carry=trajectory.carry,
             temperature=1.0,
         )
-        value = remove_feature_axis(values)[:, -1]
+        value = remove_time_axis(remove_feature_axis(values))
         advantages, returns = self.advantage_estimator(
-            transitions,
-            transitions.aux["value"],
+            trajectory,
+            trajectory.aux["value"],
             value,
             self.gamma,
             self.gae_lambda,
         )
         if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
-        transitions = transitions.replace(
-            aux={**transitions.aux, "advantages": advantages, "returns": returns}
-        )
-        initial_carry = transitions.start
-        transitions = transitions.replace(carry=None)
 
-        transitions = jax.tree.map(
+        batch = jax.tree.map(
             lambda leaf: leaf.reshape(
                 leaf.shape[0], -1, self.num_minibatches, *leaf.shape[2:]
             ),
-            transitions,
+            (
+                trajectory.observations,
+                trajectory.dones,
+                trajectory.actions,
+                {**trajectory.aux, "advantages": advantages, "returns": returns},
+            ),
         )
         initial_carry = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.num_minibatches, *leaf.shape[1:]),
-            initial_carry,
+            trajectory.initial_carry,
         )
 
         def minibatch_fn(
             state: RecurrentPPOState, indices: Array
         ) -> tuple[RecurrentPPOState, None]:
-            trajectory = jax.tree.map(
+            observations, dones, actions, aux = jax.tree.map(
                 lambda leaf: jax.vmap(
                     lambda block, index: block[:, index], in_axes=(1, 0)
                 )(leaf, indices),
-                transitions,
+                batch,
             )
             carry = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
                 initial_carry,
             )
-            returns = trajectory.aux["returns"]
-            advantages = trajectory.aux["advantages"]
+            returns = aux["returns"]
+            advantages = aux["advantages"]
 
-            (_, aux), grads = jax.value_and_grad(
+            (_, outputs), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, trajectory, carry)
+            )(state.params, observations, dones, actions, aux, carry)
             (
                 variables,
                 actor_loss,
@@ -242,7 +239,7 @@ class RecurrentPPO:
                 approximate_kl,
                 clip_fraction,
                 values,
-            ) = aux
+            ) = outputs
             explained_variance = 1 - jnp.var(returns - values) / (
                 jnp.var(returns) + 1e-8
             )

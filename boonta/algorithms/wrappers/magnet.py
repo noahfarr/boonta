@@ -4,7 +4,7 @@ import jax
 import lox
 from flax import struct
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 from .wrapper import Wrapper, WrapperState
 
@@ -40,18 +40,20 @@ class Magnet(Wrapper):
         )
         return state.replace(algorithm_state=algorithm_state), carry, action, aux
 
-    def update(self, state: MagnetState, key: Key, transitions: Transition) -> MagnetState:
+    def update(self, state: MagnetState, key: Key, trajectory: Trajectory) -> MagnetState:
         magnet, _ = self.algorithm.network.apply(
-            state.magnet_params, transitions.first.obs, temperature=1.0
+            state.magnet_params, trajectory.observations, temperature=1.0
         )
-        divergence = transitions.aux["log_prob"] - magnet.log_prob(transitions.second.action)
+        divergence = trajectory.aux["log_prob"] - magnet.log_prob(trajectory.actions)
         lox.log({"magnet/divergence": divergence.mean()})
-        transitions = transitions.replace(
-            second=transitions.second.replace(
-                reward=transitions.second.reward - self.coefficient * divergence
+        trajectory = trajectory.replace(
+            timesteps=trajectory.timesteps.replace(
+                reward=trajectory.timesteps.reward.at[1:].set(
+                    trajectory.rewards - self.coefficient * divergence
+                )
             )
         )
-        algorithm_state = self.algorithm.update(state.algorithm_state, key, transitions)
+        algorithm_state = self.algorithm.update(state.algorithm_state, key, trajectory)
         magnet_params = {
             **algorithm_state.params,
             "params": jax.tree.map(

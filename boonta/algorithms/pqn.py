@@ -10,7 +10,7 @@ from flax import struct
 
 from boonta.utils import (
     Timestep,
-    Transition,
+    Trajectory,
     add_feature_axis,
     canonicalize_dtype,
     remove_feature_axis,
@@ -67,74 +67,78 @@ class PQN:
         action = dist.sample(seed=key)
         return state, carry, action, {"q_values": dist.preferences}
 
-    def update(self, state: PQNState, key: Key, transitions: Transition) -> PQNState:
+    def update(self, state: PQNState, key: Key, trajectory: Trajectory) -> PQNState:
         def loss_fn(
-            params: PyTree, transitions: Transition
+            params: PyTree,
+            observations: PyTree,
+            actions: Array,
+            truncations: Array,
+            aux: PyTree,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             dist, variables = self.network.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
             q_values = dist.preferences
             q_value = remove_feature_axis(
                 jnp.take_along_axis(
-                    q_values, add_feature_axis(transitions.second.action), axis=-1
+                    q_values, add_feature_axis(actions), axis=-1
                 )
             )
-            target_q_value = transitions.aux["target_q_value"]
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            target_q_value = aux["target_q_value"]
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
+
             def apply(params: PyTree) -> PyTree:
-                return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                return self.network.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     q_values=q_values,
                     variables=variables,
                 )
             return loss, (variables, q_value)
 
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
-        obs = jax.tree.map(
-            lambda leaf: jnp.take(leaf, -1, axis=0), transitions.second.obs
-        )
         q_values = self.network.apply(
-            state.params, obs, temperature=1.0
+            state.params, trajectory.timestep.obs, temperature=1.0
         ).preferences
         target_q_value = self.action_value_estimator(
-            transitions, q_values, self.gamma, self.q_lambda
-        )
-        transitions = transitions.replace(
-            aux={**transitions.aux, "target_q_value": target_q_value}
+            trajectory, q_values, self.gamma, self.q_lambda
         )
 
-        transitions = jax.tree.map(
+        batch = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
                 -1, self.num_minibatches, *x.shape[2:]
             ),
-            transitions,
+            (
+                trajectory.observations,
+                trajectory.actions,
+                trajectory.truncations,
+                {**trajectory.aux, "target_q_value": target_q_value},
+            ),
         )
 
         def minibatch_fn(state: PQNState, indices: Array) -> tuple[PQNState, tuple]:
-            minibatch = jax.tree.map(
+            observations, actions, truncations, aux = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
-                transitions,
+                batch,
             )
-            target_q_value = minibatch.aux["target_q_value"]
+            target_q_value = aux["target_q_value"]
 
             (loss, (variables, q_value)), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, minibatch)
+            )(state.params, observations, actions, truncations, aux)
             explained_variance = 1 - jnp.var(target_q_value - q_value) / (
                 jnp.var(target_q_value) + 1e-8
             )
@@ -176,4 +180,4 @@ class PQN:
         keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
-        return state.replace(step=state.step + transitions.second.reward.size)
+        return state.replace(step=state.step + trajectory.rewards.size)

@@ -11,9 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.utils import (
     Timestep,
-    Transition,
-    add_time_axis,
-    canonicalize_dtype,
+    Trajectory,
     conditional_update,
     remove_batch_axis,
     remove_feature_axis,
@@ -62,18 +60,23 @@ class RecurrentSAC:
         actor_params = self.actor.init(
             actor_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
+        _, dist = self.actor.apply(
+            actor_params,
+            sequence.obs,
+            done=sequence.done,
+            carry=carry,
+            temperature=1.0,
+        )
+        action = dist.sample(seed=jax.random.fold_in(actor_key, 1))
         critic_params = self.critic.init(
             critic_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            action,
+            done=sequence.done,
             carry=self.critic.initialize_carry(
                 carry_key, (*timestep.reward.shape, 1)
             ),
@@ -89,10 +92,7 @@ class RecurrentSAC:
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
             alpha_optimizer_state=self.alpha_optimizer.init(alpha_params["params"]),
             buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis,
-                    Transition(first=timestep, second=timestep, aux={}),
-                )
+                jax.tree.map(remove_batch_axis, (timestep, remove_time_axis(action), {}))
             ),
         )
 
@@ -110,9 +110,7 @@ class RecurrentSAC:
         carry, dist = self.actor.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=temperature,
         )
@@ -121,81 +119,107 @@ class RecurrentSAC:
         return state, carry, action, {}
 
     def update(
-        self, state: RecurrentSACState, key: Key, transitions: Transition
+        self, state: RecurrentSACState, key: Key, trajectory: Trajectory
     ) -> RecurrentSACState:
         def critic_loss_fn(
             critic_params: PyTree,
             state: RecurrentSACState,
-            trajectory: Transition,
+            trajectory: Trajectory,
             key: Key,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             actor_key, target_key, critic_key, action_key = jax.random.split(key, 4)
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
-            transitions = jax.tree.map(lambda x: x[:, :-1], trajectory)
-            next_transitions = jax.tree.map(lambda x: x[:, 1:], trajectory)
+            (
+                observations,
+                next_observations,
+                dones,
+                next_dones,
+                actions,
+                rewards,
+                terminations,
+                truncations,
+            ) = jax.tree.map(
+                lambda leaf: jnp.swapaxes(leaf, 0, 1),
+                (
+                    trajectory.observations,
+                    trajectory.next_observations,
+                    trajectory.dones,
+                    trajectory.next_dones,
+                    trajectory.actions,
+                    trajectory.rewards,
+                    trajectory.terminations,
+                    trajectory.truncations,
+                ),
+            )
 
-            batch, _, *num_agents = transitions.second.reward.shape
-            carry = self.actor.initialize_carry(actor_key, (batch, *num_agents, 1))
-            timesteps = next_transitions.first
+            batch_size, _, *num_agents = rewards.shape
+            carry = self.actor.initialize_carry(actor_key, (batch_size, *num_agents, 1))
             _, dist = self.actor.apply(
                 state.params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                next_observations,
+                done=next_dones,
                 carry=carry,
                 temperature=1.0,
             )
             next_action, next_log_prob = dist.sample_and_log_prob(seed=action_key)
 
-            carry = self.critic.initialize_carry(target_key, (batch, *num_agents, 1))
+            carry = self.critic.initialize_carry(
+                target_key, (batch_size, *num_agents, 1)
+            )
             _, next_q_value = self.critic.apply(
                 state.target_critic_params,
-                next_transitions.first.obs,
+                next_observations,
                 next_action,
-                next_transitions.first.reward,
-                next_transitions.first.done,
+                done=next_dones,
                 carry=carry,
             )
             next_q_value = remove_feature_axis(next_q_value)
-            target_q_value = transitions.second.reward + self.gamma * (
-                1.0 - transitions.second.terminated
+            target_q_value = rewards + self.gamma * (
+                1.0 - terminations
             ) * (jnp.min(next_q_value, axis=0) - alpha * next_log_prob)
 
-            carry = self.critic.initialize_carry(critic_key, (batch, *num_agents, 1))
+            carry = self.critic.initialize_carry(
+                critic_key, (batch_size, *num_agents, 1)
+            )
             (_, q_value), variables = self.critic.apply(
                 critic_params,
-                transitions.first.obs,
-                transitions.second.action,
-                transitions.first.reward,
-                transitions.first.done,
+                observations,
+                actions,
+                done=dones,
                 carry=carry,
                 mutable=True,
             )
             q_value = remove_feature_axis(q_value)
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
             return loss, (variables, q_value)
 
         def actor_loss_fn(
             params: PyTree,
             state: RecurrentSACState,
-            trajectory: Transition,
+            trajectory: Trajectory,
             key: Key,
         ) -> tuple[Array, tuple[PyTree, Array]]:
             actor_key, critic_key, action_key = jax.random.split(key, 3)
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
-            timesteps = trajectory.first
-            batch, _, *num_agents = trajectory.second.reward.shape
-            carry = self.actor.initialize_carry(actor_key, (batch, *num_agents, 1))
+            observations, dones, actions, rewards, aux = jax.tree.map(
+                lambda leaf: jnp.swapaxes(leaf, 0, 1),
+                (
+                    trajectory.observations,
+                    trajectory.dones,
+                    trajectory.actions,
+                    trajectory.rewards,
+                    trajectory.aux,
+                ),
+            )
+            batch_size, _, *num_agents = rewards.shape
+            carry = self.actor.initialize_carry(actor_key, (batch_size, *num_agents, 1))
             (_, dist), variables = self.actor.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
@@ -203,14 +227,13 @@ class RecurrentSAC:
             action, log_prob = dist.sample_and_log_prob(seed=action_key)
 
             critic_carry = self.critic.initialize_carry(
-                critic_key, (batch, *num_agents, 1)
+                critic_key, (batch_size, *num_agents, 1)
             )
             _, q_value = self.critic.apply(
                 state.critic_params,
-                timesteps.obs,
+                observations,
                 action,
-                timesteps.reward,
-                timesteps.done,
+                done=dones,
                 carry=critic_carry,
             )
             q_value = remove_feature_axis(q_value)
@@ -219,10 +242,8 @@ class RecurrentSAC:
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.actor.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -232,7 +253,10 @@ class RecurrentSAC:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=trajectory,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     carry=carry,
                     variables=variables,
@@ -246,22 +270,14 @@ class RecurrentSAC:
             loss = -(log_alpha * (log_prob + self.target_entropy)).mean()
             return loss, variables
 
-        transitions = transitions.replace(carry=None)
-        buffer_state, _ = jax.lax.scan(
-            lambda buffer_state, transition: (
-                self.buffer.add(buffer_state, jax.tree.map(add_time_axis, transition)),
-                None,
-            ),
-            state.buffer_state,
-            transitions,
+        state = state.replace(
+            buffer_state=self.buffer.add(state.buffer_state, trajectory)
         )
-        state = state.replace(buffer_state=buffer_state)
 
         def minibatch_fn(
-            state: RecurrentSACState, batch, key: Key
+            state: RecurrentSACState, trajectory: Trajectory, key: Key
         ) -> RecurrentSACState:
             critic_key, actor_key = jax.random.split(key)
-            trajectory = batch
 
             (critic_loss, (variables, q_value)), grads = jax.value_and_grad(
                 critic_loss_fn, has_aux=True, allow_int=True
@@ -353,8 +369,8 @@ class RecurrentSAC:
             state: RecurrentSACState, keys: tuple[Key, Key]
         ) -> tuple[RecurrentSACState, None]:
             sample_key, update_key = keys
-            batch = self.buffer.sample(state.buffer_state, sample_key).experience
-            return minibatch_fn(state, batch, update_key), None
+            trajectory = self.buffer.sample(state.buffer_state, sample_key)
+            return minibatch_fn(state, trajectory, update_key), None
 
         updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return conditional_update(

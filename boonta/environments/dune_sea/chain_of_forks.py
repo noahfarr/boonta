@@ -96,7 +96,6 @@ class ChainOfForks(Environment):
         state = ChainOfForksState(cell=jnp.int32(self.start))
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.int32(0),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),
@@ -108,7 +107,6 @@ class ChainOfForks(Environment):
         state = ChainOfForksState(cell=cell)
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=self.reward[cell],
             terminated=self.terminal[cell] | perished,
             truncated=jnp.bool_(False),

@@ -1,6 +1,6 @@
 from typing import Protocol, Self, TypeVar
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 
 class AlgorithmState(Protocol):
@@ -22,4 +22,4 @@ class Algorithm(Protocol[State]):
         temperature: float = 1.0,
     ) -> tuple[State, PyTree, Array, PyTree]: ...
 
-    def update(self, state: State, key: Key, transitions: Transition) -> State: ...
+    def update(self, state: State, key: Key, trajectory: Trajectory) -> State: ...

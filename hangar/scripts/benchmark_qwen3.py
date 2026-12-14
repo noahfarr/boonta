@@ -18,7 +18,7 @@ class TokenEmbedding(nn.Module):
     param_dtype: jnp.dtype = jnp.float32
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None):
+    def __call__(self, obs, action=None):
         return nn.Embed(
             self.vocab_size,
             self.features,
@@ -103,7 +103,7 @@ def main(
         def prefill(variables, carry, tokens):
             done = jnp.zeros(tokens.shape, dtype=jnp.bool_).at[:, 0].set(True)
             carry, logits = network.apply(
-                dequantize(variables), tokens, None, None, done, carry
+                dequantize(variables), tokens, done=done, carry=carry
             )
             return carry, jnp.argmax(logits[:, -1], axis=-1)
 
@@ -114,7 +114,7 @@ def main(
                 batch_size, *_ = token.shape
                 done = jnp.zeros((batch_size, 1), dtype=jnp.bool_)
                 carry, logits = network.apply(
-                    dequantize(variables), token[:, None], None, None, done, carry
+                    dequantize(variables), token[:, None], done=done, carry=carry
                 )
                 token = jnp.argmax(logits[:, -1], axis=-1)
                 return (carry, token), token

@@ -80,7 +80,6 @@ class DuelEnv(Environment):
         flags = jnp.stack([done, done], axis=-1)
         return Timestep(
             obs=jnp.zeros((self.num_envs, 2, 1), jnp.float32),
-            action=action,
             reward=reward,
             terminated=flags,
             truncated=jnp.zeros_like(flags),
@@ -283,12 +282,10 @@ class TwoAgentSlab(Environment):
 
     def init(self, key):
         zeros_obs = jnp.zeros((self.num_envs, 2, 4), jnp.float32)
-        zeros_act = jnp.zeros((self.num_envs, 2, 2), jnp.float32)
         zeros_r = jnp.zeros((self.num_envs, 2), jnp.float32)
         flags = jnp.zeros((self.num_envs, 2), jnp.bool_)
         return TwoAgentSlabState(jnp.zeros((self.num_envs,), jnp.int32)), Timestep(
             obs=zeros_obs,
-            action=zeros_act,
             reward=zeros_r,
             terminated=flags,
             truncated=flags,
@@ -310,7 +307,6 @@ class TwoAgentSlab(Environment):
         term = jnp.broadcast_to(done[:, None], (self.num_envs, 2))
         return TwoAgentSlabState(next_clock), Timestep(
             obs=obs,
-            action=action,
             reward=reward,
             terminated=term,
             truncated=jnp.zeros_like(term),

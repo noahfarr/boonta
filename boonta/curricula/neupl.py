@@ -10,7 +10,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
 from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Transition
+from boonta.utils import Array, Key, PyTree, Trajectory
 from boonta.utils.typing import Environment
 
 MASKED = -1e9
@@ -262,7 +262,7 @@ class NeuPL(Pit):
         return state.replace(evaluated=evaluated), scores, counts
 
     def update(
-        self, state: NeuPLState, key: Key, transitions: Transition, algorithm_state
+        self, state: NeuPLState, key: Key, trajectory: Trajectory, algorithm_state
     ) -> NeuPLState:
         evaluation_key, sample_key = jax.random.split(key)
         def solve(state):

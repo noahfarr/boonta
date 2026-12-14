@@ -43,7 +43,6 @@ class BluffJAX(Environment):
         seats = (self.num_agents,)
         return state, Timestep(
             obs=self.observe_seats(state, obs),
-            action=jnp.zeros(seats, jnp.int32),
             reward=jnp.zeros(seats, jnp.float32),
             terminated=jnp.ones(seats, bool),
             truncated=jnp.zeros(seats, bool),
@@ -56,7 +55,6 @@ class BluffJAX(Environment):
         ended = absorbing.all()
         return state, Timestep(
             obs=self.observe_seats(state, obs),
-            action=action,
             reward=reward.astype(jnp.float32),
             terminated=jnp.broadcast_to(done & ended, seats),
             truncated=jnp.broadcast_to(done & ~ended, seats),

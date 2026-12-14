@@ -12,7 +12,7 @@ from boonta.environments.wrappers import (RecordEpisodeStatistics,
                                           SameStepAutoReset)
 from boonta.networks import ActorCritic, Network
 from boonta.podracers import anakin
-from boonta.utils import Timestep, Transition, mesh
+from boonta.utils import Timestep, Trajectory, mesh
 from dummies import Dial
 
 
@@ -49,14 +49,15 @@ def rollout():
     reward = jnp.array([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [3.0, 5.0, 0.0]])
     advantages = jnp.array([[1.0, 0.5, 9.0], [-1.0, 0.5, 0.0], [2.0, -3.0, 0.0], [4.0, 9.0, 0.0]])
     values = jnp.array([[1.0, 3.0, 9.0], [3.0, 3.0, 0.0], [0.0, 3.0, 0.0], [2.0, 9.0, 0.0]])
-    second = Timestep(
-        obs=jnp.zeros((4, 3)),
-        reward=reward,
-        terminated=done,
-        truncated=jnp.zeros_like(done),
-        info={"theta": theta},
+    pad = lambda leaf: jnp.concatenate([jnp.zeros_like(leaf[:1]), leaf], axis=0)
+    timesteps = Timestep(
+        obs=jnp.zeros((5, 3)),
+        reward=pad(reward),
+        terminated=pad(done),
+        truncated=jnp.zeros((5, 3), bool),
+        info={"theta": pad(theta)},
     )
-    return Transition(first=second, second=second, aux={}), values, advantages
+    return Trajectory(timesteps=timesteps, actions=None, aux={}), values, advantages
 
 
 def test_each_finished_episode_is_scored_on_the_level_it_played():
@@ -199,17 +200,18 @@ def ppo():
 
 
 def played(theta, cut=1):
-    terminated = jnp.zeros((4, 4), bool).at[-1].set(True).at[0].set(True)
-    timestep = Timestep(
-        obs=jax.random.normal(jax.random.key(0), (4, 4, 3)),
-        action=jnp.zeros((4, 4), jnp.int32),
-        reward=jnp.ones((4, 4)),
+    terminated = jnp.zeros((5, 4), bool).at[-1].set(True).at[1].set(True)
+    timesteps = Timestep(
+        obs=jax.random.normal(jax.random.key(0), (5, 4, 3)),
+        reward=jnp.ones((5, 4)),
         terminated=terminated,
-        truncated=jnp.zeros((4, 4), bool),
-        info={"theta": jnp.full((4, 4), theta, jnp.int32).at[0].set(cut)},
+        truncated=jnp.zeros((5, 4), bool),
+        info={"theta": jnp.full((5, 4), theta, jnp.int32).at[1].set(cut)},
     )
     aux = {"log_prob": jnp.full((4, 4), -0.7), "value": jnp.zeros((4, 4))}
-    return Transition(first=timestep, second=timestep, aux=aux)
+    return Trajectory(
+        timesteps=timesteps, actions=jnp.zeros((4, 4), jnp.int32), aux=aux
+    )
 
 
 def test_the_cut_that_opens_a_rollout_is_never_scored():

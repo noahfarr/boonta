@@ -9,8 +9,7 @@ class TransformAction(Wrapper):
         self.fn = fn
 
     def step(self, key, state, action):
-        state, timestep = self._env.step(key, state, self.fn(action))
-        return state, timestep.replace(action=action)
+        return self._env.step(key, state, self.fn(action))
 
     def update(self, state, key, **kwargs):
         return self._env.update(state, key, **kwargs)

@@ -19,7 +19,7 @@ class TiedTokenEmbedding(nn.Module):
     embed: nn.Embed
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None):
+    def __call__(self, obs, action=None):
         return self.embed(obs)
 
 
@@ -33,7 +33,6 @@ class TokenInitialization:
     def init(self, key):
         return None, Timestep(
             obs=jnp.full((self.num_envs,), self.pad_id, jnp.int32),
-            action=jnp.zeros(self.num_envs, jnp.int32),
             reward=jnp.zeros(self.num_envs, jnp.float32),
             terminated=jnp.ones(self.num_envs, bool),
             truncated=jnp.zeros(self.num_envs, bool),

@@ -19,7 +19,7 @@ from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.podracers import anakin
-from boonta.utils import Timestep, Transition, mesh
+from boonta.utils import Timestep, Trajectory, mesh
 
 SIZE = 4
 ROCK, PAPER, SCISSORS = 0, 1, 2
@@ -43,11 +43,10 @@ class RockPaperScissors(Environment):
     def action_space(self):
         return Space((2,), jnp.int32, 0, 2)
 
-    def timestep(self, action, reward, done):
+    def timestep(self, reward, done):
         flags = jnp.broadcast_to(done, (self.num_envs, 2))
         return Timestep(
             obs=jnp.zeros((self.num_envs, 2, 1), jnp.float32),
-            action=action,
             reward=reward,
             terminated=flags,
             truncated=jnp.zeros_like(flags),
@@ -55,19 +54,17 @@ class RockPaperScissors(Environment):
 
     def init(self, key):
         zeros = jnp.zeros((self.num_envs, 2))
-        return RockPaperScissorsState(jnp.int32(0)), self.timestep(
-            zeros.astype(jnp.int32), zeros, True
-        )
+        return RockPaperScissorsState(jnp.int32(0)), self.timestep(zeros, True)
 
     def step(self, key, state, action):
         margin = BEATS[action[:, 0], action[:, 1]]
         reward = jnp.stack([margin, -margin], axis=-1)
-        return state, self.timestep(action, reward, True)
+        return state, self.timestep(reward, True)
 
 
 class Conditioned(nn.Module):
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None, **kwargs):
+    def __call__(self, obs, action=None, **kwargs):
         policy = jnp.concatenate([obs["observation"], obs["strategy"]], axis=-1)
         value = jnp.concatenate([policy, obs["opponent"]], axis=-1)
         return {
@@ -219,7 +216,9 @@ def test_a_policy_whose_strategy_moves_forgets_its_games():
         num_games=jnp.ones((SIZE, SIZE)),
         strategies=state.pit_state.strategies.at[2].set(0.0),
     )
-    pit = podracer.pit.update(pit, jax.random.key(1), Transition(), state.algorithm_state)
+    pit = podracer.pit.update(
+        pit, jax.random.key(1), Trajectory(None, None, None), state.algorithm_state
+    )
     moved = np.zeros(SIZE, bool)
     moved[2] = True
     forgotten = np.asarray(pit.num_games) == 0

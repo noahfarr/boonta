@@ -6,21 +6,21 @@ from flashbax import utils
 from flashbax.buffers.trajectory_buffer import (
     Experience,
     TrajectoryBuffer,
-    TrajectoryBufferSample,
     TrajectoryBufferState,
     make_trajectory_buffer,
 )
-from flashbax.utils import add_dim_to_args
 
-from boonta.utils import Array, Key
+from boonta.utils import Array, Key, Trajectory
 
 
 def episode_starts(experience: Experience) -> Array:
-    return experience.first.done
+    timesteps, *_ = experience
+    return timesteps.done
 
 
 def every_step(experience: Experience) -> Array:
-    return jnp.ones_like(experience.first.done)
+    timesteps, *_ = experience
+    return jnp.ones_like(timesteps.done)
 
 
 def validate(
@@ -69,17 +69,26 @@ def window(
     return jax.tree.map(gather, experience)
 
 
-def expand(add, add_sequences: bool, add_batches: bool):
-    if not add_batches:
-        add = add_dim_to_args(add, axis=0, starting_arg_index=1, ending_arg_index=2)
-    if not add_sequences:
-        time_axis = 0
-        if add_batches:
-            time_axis = 1
-        add = add_dim_to_args(
-            add, axis=time_axis, starting_arg_index=1, ending_arg_index=2
-        )
-    return add
+def unpack(trajectory: Trajectory, add_batches: bool) -> Experience:
+    steps = (
+        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
+        trajectory.actions,
+        trajectory.aux,
+    )
+    if add_batches:
+        return jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps)
+    return jax.tree.map(lambda leaf: leaf[None], steps)
+
+
+def pack(experience: Experience) -> Trajectory:
+    timesteps, actions, aux = jax.tree.map(
+        lambda leaf: jnp.swapaxes(leaf, 0, 1), experience
+    )
+    return Trajectory(
+        timesteps=timesteps,
+        actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
+        aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
+    )
 
 
 def make_episode_buffer(
@@ -91,6 +100,7 @@ def make_episode_buffer(
     add_sequences: bool = False,
     add_batch_size: int | None = None,
 ) -> TrajectoryBuffer:
+    del add_sequences
     add_batches = add_batch_size is not None
     rows = add_batch_size or 1
     validate(max_size, min_length, sample_sequence_length, rows)
@@ -105,7 +115,10 @@ def make_episode_buffer(
         max_size=None,
     )
 
-    def sample(state: TrajectoryBufferState, key: Key) -> TrajectoryBufferSample:
+    def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBufferState:
+        return buffer.add(state, unpack(trajectory, add_batches))
+
+    def sample(state: TrajectoryBufferState, key: Key) -> Trajectory:
         size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)
         weights = candidates(
             get_start_flags(state.experience), startable(state, sample_sequence_length)
@@ -113,12 +126,10 @@ def make_episode_buffer(
         flat = jax.random.choice(
             key, size * time, (sample_batch_size,), p=weights / weights.sum()
         )
-        return TrajectoryBufferSample(
-            experience=window(
+        return pack(
+            window(
                 state.experience, flat // time, flat % time, sample_sequence_length
             )
         )
 
-    return buffer.replace(
-        add=expand(buffer.add, add_sequences, add_batches), sample=sample
-    )
+    return buffer.replace(add=add, sample=sample)

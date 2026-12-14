@@ -8,7 +8,7 @@ Networks are [Flax](https://flax.readthedocs.io) modules. A recipe builds one an
 
 | Field | Does |
 | --- | --- |
-| `feature_extractor` | turns the observation (and optionally the last action, reward and done flag) into features |
+| `feature_extractor` | turns the observation (and optionally the action) into features |
 | `torso` | an optional recurrent part, which takes and returns a carry |
 | `head` | turns features into the output, usually a distribution |
 

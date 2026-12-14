@@ -65,7 +65,6 @@ class Reasoning(Wrapper):
         obs = jax.tree.map(partial(jnp.where, reasoning), state.obs, timestep.obs)
         timestep = timestep.replace(
             obs=obs,
-            action=action,
             reward=jnp.where(reasoning, -self._cost, timestep.reward),
             terminated=jnp.where(reasoning, False, timestep.terminated),
             truncated=jnp.where(reasoning, False, timestep.truncated),

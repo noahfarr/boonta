@@ -343,14 +343,11 @@ def test_the_network_forwards_temperature_past_every_torso(name):
         head=Categorical(nn.Dense(5)),
     )
     x = sequence()[:, :CHUNK]
-    action = jnp.zeros((BATCH, CHUNK), jnp.int32)
-    reward = jnp.zeros((BATCH, CHUNK))
     done = starts()[:, :CHUNK]
     carry = network.initialize_carry(KEY, (BATCH, zoo.WIDTH))
-    inputs = (x, action, reward, done)
-    params = network.init(jax.random.key(9), *inputs, carry=carry, temperature=1.0)
-    _, distribution = network.apply(params, *inputs, carry=carry, temperature=1.0)
-    _, greedy = network.apply(params, *inputs, carry=carry, temperature=0.0)
+    params = network.init(jax.random.key(9), x, done=done, carry=carry, temperature=1.0)
+    _, distribution = network.apply(params, x, done=done, carry=carry, temperature=1.0)
+    _, greedy = network.apply(params, x, done=done, carry=carry, temperature=0.0)
     np.testing.assert_array_equal(
         greedy.sample(seed=KEY), jnp.argmax(distribution.logits, axis=-1)
     )
@@ -499,7 +496,7 @@ class Tokens(nn.Module):
     embed: nn.Embed
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None):
+    def __call__(self, obs, action=None):
         return self.embed(obs)
 
 
@@ -524,15 +521,15 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
         head=Categorical(Unembed(embed=embed)),
     )
     obs = jax.random.randint(jax.random.key(2), (8, 3), 1, 64)
-    action, done = jnp.zeros((8, 3), jnp.int32), jnp.zeros((8, 3), bool)
+    done = jnp.zeros((8, 3), bool)
 
     def build(key):
         carry = network.initialize_carry(key, (8, 3, 1))
-        params = network.init(key, obs, action, None, done, carry=carry, temperature=1.0)
+        params = network.init(key, obs, done=done, carry=carry, temperature=1.0)
         return AnakinState(timestep=Timestep(obs=obs), environment_state=None, carry=carry, algorithm_state=params)
 
     def logits(state):
-        _, dist = network.apply(state.algorithm_state, obs, action, None, done, carry=state.carry, temperature=1.0)
+        _, dist = network.apply(state.algorithm_state, obs, done=done, carry=state.carry, temperature=1.0)
         return dist.logits
 
     replicated = jax.jit(lambda key: logits(nn.unbox(build(key))))(jax.random.key(3))
