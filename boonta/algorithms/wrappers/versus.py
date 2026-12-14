@@ -11,17 +11,29 @@ from boonta.utils import Array, Key, PyTree, Timestep, Transition, join_seats
 from .wrapper import Wrapper, WrapperState
 
 
-def distribution(output):
-    return output[0] if isinstance(output, tuple) else output
+@struct.dataclass(frozen=True)
+class RivalState:
+    params: PyTree
+    step: Array
 
 
-def network_rival(network):
+def algorithm_rival(algorithm):
+    while isinstance(algorithm, Wrapper):
+        algorithm = algorithm.algorithm
+
     def initialize(key: Key, view: Timestep) -> tuple[PyTree, PyTree]:
-        return network.init(key, view.obs, temperature=1.0), None
+        state, carry = algorithm.init(key, view)
+        return state.params, carry
 
     def play(carry, params, view, key, temperature):
-        output = network.apply(params, view.obs, temperature=temperature)
-        return carry, distribution(output).sample(seed=key)
+        _, carry, action, _ = algorithm.step(
+            RivalState(params=params, step=jnp.int32(0)),
+            carry,
+            key,
+            view,
+            temperature=temperature,
+        )
+        return carry, action
 
     return play, initialize
 

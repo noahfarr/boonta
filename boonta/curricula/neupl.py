@@ -8,7 +8,8 @@ from flax import struct
 
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation, condition
-from boonta.algorithms.wrappers.versus import Versus, distribution
+from boonta.algorithms.wrappers.versus import RivalState, Versus
+from boonta.algorithms.wrappers.wrapper import Wrapper
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
@@ -324,23 +325,34 @@ class NeuPL(Pit):
         )
 
 
-def conditioned_rival(network, size: int):
+def conditioned_rival(algorithm, size: int):
+    while isinstance(algorithm, Wrapper):
+        algorithm = algorithm.algorithm
+
     def observe(view, strategy, opponent):
         batch, *_ = view.terminated.shape
-        return condition(
-            view.obs,
-            jnp.broadcast_to(strategy, (batch, size)),
-            jnp.broadcast_to(opponent, (batch, size)),
+        return view.replace(
+            obs=condition(
+                view.obs,
+                jnp.broadcast_to(strategy, (batch, size)),
+                jnp.broadcast_to(opponent, (batch, size)),
+            )
         )
 
     def initialize(key: Key, view) -> tuple[PyTree, PyTree]:
-        blank = jnp.zeros((size,), jnp.float32)
-        return network.init(key, observe(view, blank, blank), temperature=1.0), None
+        zeros = jnp.zeros((size,), jnp.float32)
+        state, carry = algorithm.init(key, observe(view, zeros, zeros))
+        return state.params, carry
 
     def play(carry, params, view, key, temperature):
-        obs = observe(view, params["strategy"], params["opponent"])
-        output = network.apply(params["params"], obs, temperature=temperature)
-        return carry, distribution(output).sample(seed=key)
+        _, carry, action, _ = algorithm.step(
+            RivalState(params=params["params"], step=jnp.int32(0)),
+            carry,
+            key,
+            observe(view, params["strategy"], params["opponent"]),
+            temperature=temperature,
+        )
+        return carry, action
 
     return play, initialize
 
@@ -369,7 +381,7 @@ def make(
     )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
     if play is None:
-        play, initialize = conditioned_rival(algorithm.network, size)
+        play, initialize = conditioned_rival(algorithm, size)
 
     def initialize_rival(key: Key, joint) -> tuple[PyTree, PyTree]:
         params, carry = initialize(key, joint)
