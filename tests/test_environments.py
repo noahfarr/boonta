@@ -549,43 +549,6 @@ def test_flatten_observation_flattens_the_space_too():
     assert environment.observation_space().shape == (3,)
 
 
-class Duel:
-    num_agents = 2
-
-    def __init__(self, num_envs):
-        self.num_envs = num_envs
-
-    def timestep(self, value, action):
-        return Timestep(
-            obs=jnp.stack([value, -value], axis=-1),
-            action=action,
-            reward=jnp.stack([action[:, 0] - action[:, 1], action[:, 1] - action[:, 0]], -1),
-            terminated=jnp.zeros((self.num_envs, 2), bool),
-            truncated=jnp.zeros((self.num_envs, 2), bool),
-        )
-
-    def init(self, key):
-        value = jnp.arange(self.num_envs, dtype=jnp.float32)
-        return (value, jnp.array(0)), self.timestep(value, jnp.zeros((self.num_envs, 2)))
-
-    def step(self, key, state, action):
-        value, updates = state
-        return (value + 1.0, updates), self.timestep(value + 1.0, action)
-
-    def update(self, state, key, **kwargs):
-        value, updates = state
-        return value, updates + 1
-
-
-def rival(carry, params, joint, key, temperature):
-    first, *_ = params
-    return carry + 1.0, jnp.broadcast_to(first, joint.obs.shape[:1])
-
-
-def blank(key, joint):
-    return jnp.zeros(1), jnp.zeros(joint.obs.shape[:1])
-
-
 def test_record_episode_statistics_handles_single_and_multi_agent_envs():
     multi = RecordEpisodeStatistics(Vectorize(Team(Dial(), 2), 4))
     multi_state, _ = multi.init(jax.random.key(0))

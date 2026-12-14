@@ -131,7 +131,7 @@ def test_the_mover_may_play_every_open_column_and_the_waiting_seat_only_passes()
 def test_a_learner_plays_a_rival_across_a_batch_of_games():
     class Constant:
         def init(self, key, timestep):
-            return SimpleNamespace(step=jnp.int32(0), replace=lambda **k: SimpleNamespace(step=k["step"])), None
+            return None, None
 
         def step(self, state, carry, key, timestep, temperature=1.0):
             count, *_ = timestep.obs["board"].shape
