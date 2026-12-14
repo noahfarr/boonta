@@ -5,14 +5,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from boonta.algorithms.wrappers import Magnet
+from boonta.algorithms.wrappers import Magnet, Versus
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation
 from boonta.algorithms.wrappers.population import Population
 from boonta.artisans import TrueSkill
 from boonta.artisans.trueskill import Agent
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, Uniform
 from boonta.environments.wrappers import (
-    Opponent,
     RecordEpisodeStatistics,
     TransformReward,
     Vectorize,
@@ -130,21 +129,32 @@ def test_the_mover_may_play_every_open_column_and_the_waiting_seat_only_passes()
 
 
 def test_a_learner_plays_a_rival_across_a_batch_of_games():
-    def play(carry, params, joint, key, temperature):
-        count, *_ = joint.obs["board"].shape
+    def play(carry, params, view, key, temperature):
+        count, *_ = view.obs["board"].shape
         return carry, jax.random.randint(key, (count,), 0, 7)
 
-    def initialize(key, joint):
-        count, *_ = joint.obs["board"].shape
+    def initialize(key, view):
+        count, *_ = view.obs["board"].shape
         return jnp.zeros(1), jnp.zeros(count)
 
-    environment = Opponent(Vectorize(ConnectX(), 16), play, initialize)
-    state, timestep = environment.init(jax.random.key(0))
-    assert timestep.reward.shape == (16,) and timestep.obs["board"].shape == (16, 6, 7, 3)
+    class Constant:
+        def init(self, key, timestep):
+            return SimpleNamespace(step=jnp.int32(0), replace=lambda **k: SimpleNamespace(step=k["step"])), None
+
+        def step(self, state, carry, key, timestep, temperature=1.0):
+            count, *_ = timestep.obs["board"].shape
+            return state, carry, jnp.full((count,), 3, jnp.int32), {}
+
+    environment = Vectorize(ConnectX(), 16)
+    algorithm = Versus(Constant(), play, initialize)
+    env_state, timestep = environment.init(jax.random.key(0))
+    alg_state, carry = algorithm.init(jax.random.key(0), timestep)
+    assert timestep.reward.shape == (16, 2) and timestep.obs["board"].shape == (16, 2, 6, 7, 3)
 
     step = jax.jit(environment.step)
     for index in range(20):
-        state, timestep = step(jax.random.key(index), state, jnp.full((16,), 3, jnp.int32))
+        alg_state, carry, action, _ = algorithm.step(alg_state, carry, jax.random.key(index), timestep)
+        env_state, timestep = step(jax.random.key(index), env_state, action)
     assert bool(jnp.isfinite(timestep.reward).all())
 
 
@@ -202,7 +212,7 @@ def test_trueskill_refuses_a_game_whose_rewards_are_not_zero_sum():
         skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
 
 
-def test_trueskill_expands_stacked_wrapped_learners_and_unwraps_opponent():
+def test_trueskill_expands_stacked_wrapped_learners():
     from flax import struct
 
     @struct.dataclass
@@ -226,32 +236,31 @@ def test_trueskill_expands_stacked_wrapped_learners_and_unwraps_opponent():
     def initialize(key, view):
         return jnp.zeros(1), None
 
-    game = Vectorize(ConnectX(), 16)
-    wrapped_env = RecordEpisodeStatistics(Opponent(game, play, initialize))
-    _, timestep = wrapped_env.init(jax.random.key(0))
+    environment = RecordEpisodeStatistics(Vectorize(ConnectX(), 16))
+    _, timestep = environment.init(jax.random.key(0))
 
-    # Population(Magnet(...)) and Magnet(Population(...)) both expand to 2 members
+    # Versus(Population(Magnet(...))) and Versus(Magnet(Population(...))) both expand to 2 members
     for stacked in (
-        Population(Magnet(DummyAlgorithm()), count=2),
-        Magnet(Population(DummyAlgorithm(), count=2)),
+        Versus(Population(Magnet(DummyAlgorithm()), count=2), play, initialize),
+        Versus(Magnet(Population(DummyAlgorithm(), count=2)), play, initialize),
     ):
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})
-        podracer = SimpleNamespace(algorithm=stacked, environment=wrapped_env)
+        podracer = SimpleNamespace(algorithm=stacked, environment=environment)
         metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
         assert "trueskill/learner/member:0" in metrics.data
         assert "trueskill/learner/member:1" in metrics.data
         assert "trueskill/score/learner/member:0/rival" in metrics.data
         assert "trueskill/score/learner/member:1/rival" in metrics.data
 
-    # NeuralPopulation(Magnet(...)) and Magnet(NeuralPopulation(...)) both expand to policies 1..size-1
+    # Versus(NeuralPopulation(Magnet(...))) and Versus(Magnet(NeuralPopulation(...))) expand to policies 1..size-1
     for stacked in (
-        NeuralPopulation(Magnet(DummyAlgorithm()), size=3, groups=2),
-        Magnet(NeuralPopulation(DummyAlgorithm(), size=3, groups=2)),
+        Versus(NeuralPopulation(Magnet(DummyAlgorithm()), size=3, groups=2), play, initialize),
+        Versus(Magnet(NeuralPopulation(DummyAlgorithm(), size=3, groups=2)), play, initialize),
     ):
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})
-        podracer = SimpleNamespace(algorithm=stacked, environment=wrapped_env)
+        podracer = SimpleNamespace(algorithm=stacked, environment=environment)
         metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
         assert "trueskill/learner/policy:1" in metrics.data
         assert "trueskill/learner/policy:2" in metrics.data

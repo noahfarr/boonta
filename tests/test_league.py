@@ -194,7 +194,9 @@ def test_exploiter_reset_clears_winrate_and_does_not_retrigger_threshold():
     params = alg.params.at[1].set(5.0)
     state = state.replace(
         algorithm_state=state.algorithm_state.replace(
-            algorithm_states=alg.replace(params=params)
+            algorithm_state=state.algorithm_state.algorithm_state.replace(
+                algorithm_states=alg.replace(params=params)
+            )
         )
     )
     state, logs1 = podracer.train(state, jax.random.key(1), 1)
@@ -421,7 +423,11 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
         ),
     )
     state = state.replace(
-        algorithm_state=state.algorithm_state.replace(algorithm_states=diverged)
+        algorithm_state=state.algorithm_state.replace(
+            algorithm_state=state.algorithm_state.algorithm_state.replace(
+                algorithm_states=diverged
+            )
+        )
     )
     state, logs = podracer.train(state, jax.random.key(2), 1)
     assert float(logs["learner_1/num_admitted"][0]) == 1.0

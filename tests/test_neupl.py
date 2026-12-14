@@ -220,8 +220,8 @@ def test_evaluation_games_feed_the_payoffs_and_count_their_steps():
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 2)
     assert float(state.pit_state.num_games.sum()) > 0
-    rollout_steps = 2 * 4 * 64
-    evaluation_steps = 2 * 3 * 64
+    rollout_steps = 2 * 4 * 64 * 2
+    evaluation_steps = 2 * 3 * 64 * 2
     assert int(state.step) == rollout_steps + evaluation_steps
 
 

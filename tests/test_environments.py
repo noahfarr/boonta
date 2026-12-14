@@ -20,7 +20,7 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           LogInfo,
                                           MaskObservation,
                                           NormalizeObservation, NormalizeReward,
-                                          Opponent, OptimisticAutoReset,
+                                          OptimisticAutoReset,
                                           PoolAutoReset,
                                           PadAction, PadObservation,
                                           Reasoning, RecordEpisodeStatistics,
@@ -86,7 +86,6 @@ STACKS = [
         id="domain_randomization",
     ),
     pytest.param(lambda: Vectorize(tool(Dial()), NUM_ENVS), id="mcp"),
-    pytest.param(lambda: Opponent(Vectorize(Team(Dial(), 2), NUM_ENVS), rival, blank), id="opponent"),
     pytest.param(lambda: Vectorize(PadAction(Lever(), 3), NUM_ENVS), id="pad_action"),
     pytest.param(
         lambda: Vectorize(
@@ -587,45 +586,18 @@ def blank(key, joint):
     return jnp.zeros(1), jnp.zeros(joint.obs.shape[:1])
 
 
-def duel():
-    return Opponent(Duel(4), rival, blank, groups=2)
-
-
-def test_the_learner_plays_its_seat_against_each_groups_rival():
-    environment = duel()
-    state, timestep = environment.init(jax.random.key(0))
-    assert environment.num_agents == 1 and timestep.reward.shape == (4,)
-
-    state = environment.update(state, jax.random.key(2), opponents=jnp.array([[1.0], [2.0]]))
-    state, timestep = environment.step(jax.random.key(1), state, jnp.full(4, 5.0))
-    np.testing.assert_allclose(state.joint.action[:, 1], [1, 2, 1, 2])
-    np.testing.assert_allclose(timestep.reward, [4, 3, 4, 3])
-
-
-def test_a_new_rival_starts_from_a_blank_carry_and_other_settings_reach_the_game():
-    environment = duel()
-    state, _ = environment.init(jax.random.key(0))
-    state, _ = play(environment, state, [jnp.zeros(4)] * 3)
-    np.testing.assert_allclose(state.carry, 3.0)
-
-    state = environment.update(state, jax.random.key(2), opponents=jnp.array([[1.0], [2.0]]))
-    np.testing.assert_allclose(state.carry, 0.0)
-    _, updates = environment.update(state, jax.random.key(3), decks=None).env_state
-    assert int(updates) == 1
-
-
-def test_record_episode_statistics_handles_multi_agent_and_opponent_wrapped_envs():
+def test_record_episode_statistics_handles_single_and_multi_agent_envs():
     multi = RecordEpisodeStatistics(Vectorize(Team(Dial(), 2), 4))
     multi_state, _ = multi.init(jax.random.key(0))
     assert multi_state.episode_returns.shape == (4, 2)
     assert multi_state.episode_lengths.shape == (4,)
 
-    seated = RecordEpisodeStatistics(Opponent(Vectorize(Team(Dial(), 2), 4), rival, blank))
-    seated_state, _ = seated.init(jax.random.key(0))
-    assert seated_state.episode_returns.shape == (4,)
-    assert seated_state.episode_lengths.shape == (4,)
-    seated_state, _ = seated.step(jax.random.key(1), seated_state, jnp.zeros((4,)))
-    assert seated_state.episode_lengths.shape == (4,)
+    single = RecordEpisodeStatistics(Vectorize(Dial(), 4))
+    single_state, _ = single.init(jax.random.key(0))
+    assert single_state.episode_returns.shape == (4,)
+    assert single_state.episode_lengths.shape == (4,)
+    single_state, _ = single.step(jax.random.key(1), single_state, jnp.zeros((4,)))
+    assert single_state.episode_lengths.shape == (4,)
 
 
 def test_space_seat_slices_per_seat_bounds():

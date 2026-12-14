@@ -10,7 +10,6 @@ from .mask_observation import MaskObservation
 from .mcp import MCP, MCPState
 from .normalize_observation import (NormalizeObservation,
                                     NormalizeObservationState)
-from .opponent import Opponent, OpponentState
 from .optimistic_auto_reset import OptimisticAutoReset
 from .normalize_reward import NormalizeReward, NormalizeRewardState
 from .pad_action import PadAction
@@ -52,8 +51,6 @@ __all__ = [
     "NormalizeObservation",
     "NormalizeObservationState",
     "NormalizeReward",
-    "Opponent",
-    "OpponentState",
     "NormalizeRewardState",
     "OptimisticAutoReset",
     "PadAction",

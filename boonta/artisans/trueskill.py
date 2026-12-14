@@ -10,7 +10,6 @@ from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 
 from boonta.algorithms.wrappers import Wrapper as AlgorithmWrapper
-from boonta.environments.wrappers import Opponent, Wrapper as EnvironmentWrapper
 from boonta.utils import Array, Key, PyTree, join_seats, take_seat
 
 from .artifact import Metrics
@@ -208,19 +207,13 @@ class TrueSkill:
         for name in players:
             self.ratings.setdefault(name, RATER.create_rating())
 
-        opponent = (
-            podracer.environment.find(Opponent)
-            if isinstance(podracer.environment, EnvironmentWrapper)
-            else None
-        )
-        environment = opponent._env if opponent is not None else podracer.environment
         names = sorted(players)
         pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1 :]]
 
         data, results = {}, []
         for index, (first, second) in enumerate(pairs):
             scores = self.score(
-                environment, players, first, second, jax.random.fold_in(key, index)
+                podracer.environment, players, first, second, jax.random.fold_in(key, index)
             )
             results.extend((first, second, float(score)) for score in scores)
             for learner, rival, score in (

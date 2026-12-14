@@ -8,8 +8,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population, PopulationState
-from boonta.environments.wrappers import Opponent, OpponentState
-from boonta.environments.wrappers.opponent import network_rival
+from boonta.algorithms.wrappers.versus import Versus, VersusState, network_rival
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import BufferState, Environment
@@ -202,7 +201,7 @@ class LeagueState:
 @dataclass
 class League(Pit):
     population: Population
-    opponent: Opponent
+    versus: Versus
     learners: list[Role]
     references: tuple[PyTree, ...] = ()
     capacity: int = 64
@@ -294,13 +293,14 @@ class League(Pit):
         state: LeagueState,
         key: Key,
         transitions: Transition,
-        algorithm_state: PopulationState,
+        algorithm_state: VersusState,
     ) -> LeagueState:
         num_learners = len(self.learners)
         live = algorithm_state.params
         state = state.sync(live)
+        seat_second = transitions.second.seat(self.versus.seat, axis=2)
         state, lane_outcomes, lane_num_episodes = state.record(
-            transitions.second.reward, transitions.second.done, self.window
+            seat_second.reward, seat_second.done, self.window
         )
 
         rematch = jnp.mod(state.iteration + 1, self.match_interval) == 0
@@ -387,8 +387,11 @@ class League(Pit):
             for index, role in enumerate(self.learners)
         ]
         target = jax.tree.map(lambda *leaves: jnp.stack(leaves), *targets)
-        algorithm_state = self.population.reset(
-            state.algorithm_state, target, pit_state.resets
+        population_state = self.population.reset(
+            state.algorithm_state.algorithm_state, target, pit_state.resets
+        )
+        algorithm_state = state.algorithm_state.replace(
+            algorithm_state=population_state
         )
         pit_state = pit_state.sync(algorithm_state.params).replace(
             resets=jnp.zeros_like(pit_state.resets)
@@ -396,18 +399,12 @@ class League(Pit):
         opponents = jax.tree.map(
             lambda leaf: leaf[pit_state.opponents.reshape(-1)], pit_state.params
         )
-        environment_state = jax.tree.map(
-            lambda node: (
-                self.opponent.update(node, key, opponents=opponents)
-                if isinstance(node, OpponentState)
-                else node
-            ),
-            state.environment_state,
-            is_leaf=lambda node: isinstance(node, OpponentState),
+        algorithm_state, carry = self.versus.seat_rivals(
+            algorithm_state, state.carry, key, state.timestep, opponents
         )
         return state.replace(
             algorithm_state=algorithm_state,
-            environment_state=environment_state,
+            carry=carry,
             pit_state=pit_state,
         )
 
@@ -426,7 +423,11 @@ def make(
     references=(),
     seat: int = 0,
     temperature: float = 1.0,
-) -> tuple[Population, Environment, League, Lap]:
+) -> tuple[Versus, Environment, League, Lap]:
+    assert environment.num_agents == 2, (
+        f"League seats learners against rivals, so it needs an environment with two agents, "
+        f"not {environment.num_agents}"
+    )
     learners = [
         learner if isinstance(learner, Role) else Role(**learner)
         for learner in learners
@@ -434,8 +435,8 @@ def make(
     if play is None:
         play, initialize = network_rival(algorithm.network)
     population = Population(algorithm, count=len(learners))
-    environment = Opponent(
-        environment,
+    versus = Versus(
+        population,
         play,
         initialize,
         groups=len(learners) * lanes,
@@ -444,7 +445,7 @@ def make(
     )
     pit = League(
         population=population,
-        opponent=environment,
+        versus=versus,
         learners=learners,
         references=tuple(load(spec) for spec in references),
         capacity=capacity,
@@ -452,4 +453,4 @@ def make(
         match_interval=match_interval,
         window=window,
     )
-    return population, environment, pit, Lap()
+    return versus, environment, pit, Lap()
