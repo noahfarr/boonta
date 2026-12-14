@@ -200,7 +200,6 @@ class LeagueState:
 
 @dataclass
 class League(Pit):
-    population: Population
     algorithm: Versus
     learners: list[Role]
     references: tuple[PyTree, ...] = ()
@@ -208,6 +207,10 @@ class League(Pit):
     lanes: int = 1
     match_interval: int = 1
     window: float = 50.0
+
+    @property
+    def population(self) -> Population:
+        return self.algorithm.algorithm
 
     @property
     def num_initial_policies(self) -> int:
@@ -444,7 +447,6 @@ def make(
         temperature=temperature,
     )
     pit = League(
-        population=population,
         algorithm=algorithm,
         learners=learners,
         references=tuple(load(spec) for spec in references),

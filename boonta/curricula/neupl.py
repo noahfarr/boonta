@@ -131,7 +131,6 @@ class NeuPLState:
 
 @dataclass
 class NeuPL(Pit):
-    population: NeuralPopulation
     algorithm: Versus
     environment: Environment
     solver: Callable[[Array], Array] = field(default_factory=PSRONash)
@@ -142,6 +141,10 @@ class NeuPL(Pit):
     window: float = 50.0
     tolerance: float = 0.05
     temperature: float = 1.0
+
+    @property
+    def population(self) -> NeuralPopulation:
+        return self.algorithm.algorithm
 
     @property
     def size(self) -> int:
@@ -356,7 +359,6 @@ def make(
         temperature=temperature,
     )
     pit = NeuPL(
-        population=population,
         algorithm=algorithm,
         environment=environment,
         solver=solver or PSRONash(),
