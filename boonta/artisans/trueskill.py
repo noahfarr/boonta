@@ -10,7 +10,7 @@ from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 
 from boonta.algorithms.wrappers import Wrapper as AlgorithmWrapper
-from boonta.utils import Array, Key, PyTree, join_seats, take_seat
+from boonta.utils import Array, Key, PyTree, broadcast
 
 from .artifact import Metrics
 
@@ -86,9 +86,15 @@ class TrueSkill:
             )
         num_games = environment.num_envs
 
+        def view(timestep, seats):
+            return jax.tree.map(
+                lambda leaf: leaf[jnp.arange(num_games), seats],
+                timestep.replace(info=None),
+            ).replace(info=timestep.info)
+
         def step(player, state, carry, key, timestep, seats):
             _, carry, action, _ = player.algorithm.step(
-                state, carry, key, take_seat(timestep, seats), temperature=0.0
+                state, carry, key, view(timestep, seats), temperature=0.0
             )
             return carry, action
 
@@ -99,7 +105,7 @@ class TrueSkill:
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
             agent_carries = tuple(
-                player.algorithm.init(init_key, take_seat(timestep, side))[1]
+                player.algorithm.init(init_key, view(timestep, side))[1]
                 for player, side in ((first, seats), (second, 1 - seats))
             )
 
@@ -121,7 +127,15 @@ class TrueSkill:
                 second_carry, second_action = step(
                     second, second_state, second_carry, second_key, timestep, 1 - seats
                 )
-                action = join_seats(first_action, second_action, seats)
+                action = jax.tree.map(
+                    lambda a, b: jnp.where(
+                        broadcast(jnp.arange(2) == seats[:, None], a[:, None]),
+                        a[:, None],
+                        b[:, None],
+                    ),
+                    first_action,
+                    second_action,
+                )
                 environment_state, timestep = environment.step(
                     step_key, environment_state, action
                 )
@@ -159,7 +173,7 @@ class TrueSkill:
                 turn, carry, jnp.arange(environment.time_limit())
             )
             environment.close(environment_state)
-            seat_0_return = take_seat(returns, seats)
+            seat_0_return = returns[jnp.arange(num_games), seats]
             return (
                 jnp.where(
                     seat_0_return > 0.0, 1.0, jnp.where(seat_0_return < 0.0, 0.0, 0.5)

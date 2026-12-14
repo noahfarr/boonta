@@ -14,10 +14,8 @@ from .axis import (
     remove_feature_axis,
     remove_time_axis,
     flatten,
-    join_seats,
     place,
     take,
-    take_seat,
 )
 from .ema import EMA
 from .ensemble import ensemble
@@ -52,8 +50,6 @@ __all__ = [
     "QuantizedArray",
     "Timestep",
     "Transition",
-    "join_seats",
-    "take_seat",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",

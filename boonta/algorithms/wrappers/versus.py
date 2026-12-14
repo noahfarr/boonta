@@ -5,9 +5,16 @@ import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition, join_seats, take_seat
+from boonta.utils import Array, Key, PyTree, Timestep, Transition
 
 from .wrapper import Wrapper, WrapperState
+
+
+def seat_timestep(timestep: Timestep, seat: int, axis: int = 1) -> Timestep:
+    return jax.tree.map(
+        lambda leaf: jnp.take(leaf, seat, axis=axis),
+        timestep.replace(info=None),
+    ).replace(info=timestep.info)
 
 
 @struct.dataclass(frozen=True)
@@ -63,10 +70,10 @@ class Versus(Wrapper):
     ) -> tuple[VersusState, tuple[PyTree, PyTree]]:
         learner_key, opponent_key = jax.random.split(key)
         algorithm_state, learner_carry = self.algorithm.init(
-            learner_key, take_seat(timestep, self.seat)
+            learner_key, seat_timestep(timestep, self.seat)
         )
         opponents, opponent_carry = self.opponent.init(
-            opponent_key, take_seat(timestep, self.opponent_seat)
+            opponent_key, seat_timestep(timestep, self.opponent_seat)
         )
         opponents = jax.tree.map(
             lambda leaf: jnp.broadcast_to(leaf, (self.groups, *jnp.shape(leaf))),
@@ -92,12 +99,12 @@ class Versus(Wrapper):
             state.algorithm_state,
             learner_carry,
             learner_key,
-            take_seat(timestep, self.seat),
+            seat_timestep(timestep, self.seat),
             temperature,
         )
         opponent_carry, view = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.groups, *leaf.shape[1:]),
-            (opponent_carry, take_seat(timestep, self.opponent_seat)),
+            (opponent_carry, seat_timestep(timestep, self.opponent_seat)),
         )
         _, opponent_carry, opponent_action, _ = jax.vmap(
             self.opponent.step,
@@ -114,10 +121,15 @@ class Versus(Wrapper):
             lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
             (opponent_carry, opponent_action),
         )
+        actions = (
+            (action, opponent_action)
+            if self.seat == 0
+            else (opponent_action, action)
+        )
         return (
             state.replace(algorithm_state=algorithm_state),
             (learner_carry, opponent_carry),
-            join_seats(action, opponent_action, self.seat),
+            jax.tree.map(lambda a, b: jnp.stack((a, b), axis=1), *actions),
             aux,
         )
 
@@ -125,8 +137,8 @@ class Versus(Wrapper):
         self, state: VersusState, key: Key, transitions: Transition
     ) -> VersusState:
         seat_transitions = transitions.replace(
-            first=take_seat(transitions.first, self.seat, axis=2),
-            second=take_seat(transitions.second, self.seat, axis=2),
+            first=seat_timestep(transitions.first, self.seat, axis=2),
+            second=seat_timestep(transitions.second, self.seat, axis=2),
         )
         algorithm_state = self.algorithm.update(
             state.algorithm_state, key, seat_transitions
@@ -145,5 +157,7 @@ class Versus(Wrapper):
             lambda old, new: jnp.asarray(new, old.dtype), state.opponents, opponents
         )
         learner_carry, _ = carry
-        _, opponent_carry = self.opponent.init(key, take_seat(timestep, self.opponent_seat))
+        _, opponent_carry = self.opponent.init(
+            key, seat_timestep(timestep, self.opponent_seat)
+        )
         return state.replace(opponents=opponents), (learner_carry, opponent_carry)

@@ -10,7 +10,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
 from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Transition, take_seat
+from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
 
 MASKED = -1e9
@@ -238,8 +238,11 @@ class NeuPL(Pit):
                 eval_state, rnn, act_key, timestep, self.temperature
             )
             env_state, timestep = self.environment.step(env_key, env_state, action)
-            view = take_seat(timestep, self.algorithm.seat)
-            return (env_state, timestep, rnn), (view.reward, view.done)
+            seat = self.algorithm.seat
+            return (env_state, timestep, rnn), (
+                timestep.reward[:, seat],
+                timestep.done[:, seat],
+            )
 
         _, (rewards, dones) = jax.lax.scan(
             play,
