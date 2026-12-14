@@ -32,5 +32,11 @@ class MultiLogger:
             logger.log_artifact(artifact, step, **kwargs)
 
     def finish(self) -> None:
+        error = None
         for logger in self.loggers:
-            logger.finish()
+            try:
+                logger.finish()
+            except Exception as exc:
+                error = error or exc
+        if error is not None:
+            raise error

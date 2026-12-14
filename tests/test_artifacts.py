@@ -686,13 +686,284 @@ def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(mon
     from boonta.loggers.wandb import WandbLogger
 
     logger = object.__new__(WandbLogger)
-    logger.runs, logger.checkpoint = {}, None
+    logger.run, logger.checkpoint = None, None
     weights = jnp.arange(4.0)
 
     logger.log_artifact(Checkpoint("model", {"weights": weights}, 1.0), step=1)
     weights.delete()
 
     assert logger.checkpoint.data["weights"].tolist() == [0.0, 1.0, 2.0, 3.0]
+
+
+def test_wandb_logger_absorbs_extra_kwargs_and_logs_mixed_summaries(monkeypatch):
+    import sys
+    import types
+
+    init_calls = []
+
+    class FakeRun:
+        def __init__(self):
+            self.id = "run-1"
+            self.summary = {}
+            self.logged = []
+
+        def log(self, data, step=None):
+            self.logged.append((step, data))
+
+        def finish(self):
+            pass
+
+    fake_run = FakeRun()
+    fake_wandb = types.ModuleType("wandb")
+    fake_wandb.Settings = lambda **kwargs: kwargs
+    fake_wandb.Html = lambda content: ("html", content)
+    fake_wandb.init = lambda **kwargs: (init_calls.append(kwargs), fake_run)[1]
+    monkeypatch.setitem(sys.modules, "wandb", fake_wandb)
+    monkeypatch.delitem(sys.modules, "boonta.loggers.wandb", raising=False)
+
+    from boonta.artisans import Text
+    from boonta.loggers.wandb import WandbLogger
+
+    logger = WandbLogger(
+        project="proj", name="run", cfg={"seed": 3}, total_timesteps=1000
+    )
+    assert "total_timesteps" not in init_calls[0]
+    assert init_calls[0]["config"] == {"seed": 3}
+
+    logger.log_summary(
+        {"Params": np.array(42), "NaN": np.nan, "Label": "ppo"}
+    )
+    assert fake_run.summary == {"Params": 42.0, "Label": "ppo"}
+
+    logger.log_artifact(Text("gen", "<bos>a & b<eos>"), step=10)
+    assert fake_run.logged == [
+        (10, {"gen": ("html", "<pre>&lt;bos&gt;a &amp; b&lt;eos&gt;</pre>")})
+    ]
+
+
+def test_trackio_logger_logs_metrics_summaries_and_artifacts(monkeypatch):
+    import sys
+    import types
+
+    from boonta.artisans import Checkpoint, Metrics, Text
+
+    init_calls = []
+    finished_via_module = []
+
+    class FakeArtifact:
+        def __init__(self, name, type, metadata=None):
+            self.name = name
+            self.type = type
+            self.metadata = metadata
+            self.files = []
+
+        def add_file(self, path):
+            self.files.append(Path(path).read_bytes())
+
+    class FakeRun:
+        def __init__(self, name, config):
+            self.id = "track-1"
+            self.name = name
+            self.config = dict(config)
+            self.logged = []
+            self.artifacts = []
+            self.finished = False
+
+        def log(self, data, step=None):
+            self.logged.append((step, data))
+
+        def log_artifact(self, artifact, aliases=None):
+            self.artifacts.append((artifact, aliases))
+
+        def finish(self):
+            self.finished = True
+
+    active = [None]
+
+    def fake_init(**kwargs):
+        init_calls.append(kwargs)
+        run = FakeRun(kwargs.get("name") or "auto-run", kwargs.get("config") or {})
+        active[0] = run
+        return run
+
+    def fake_finish():
+        finished_via_module.append(True)
+        active[0].finish()
+        active[0] = None
+
+    fake_trackio = types.ModuleType("trackio")
+    fake_trackio.init = fake_init
+    fake_trackio.finish = fake_finish
+    fake_trackio.Markdown = lambda content: ("markdown", content)
+    fake_trackio.Artifact = FakeArtifact
+    fake_trackio.context_vars = types.SimpleNamespace(
+        current_run=types.SimpleNamespace(get=lambda: active[0])
+    )
+    monkeypatch.setitem(sys.modules, "trackio", fake_trackio)
+    monkeypatch.delitem(sys.modules, "boonta.loggers.trackio", raising=False)
+
+    from boonta.loggers.trackio import TrackioLogger
+
+    logger = TrackioLogger(
+        project="proj",
+        name="run",
+        cfg={"seed": 7, "_private": "drop-me"},
+        space_id="user/space",
+        total_timesteps=1000,
+    )
+    fake_run = logger.run
+    assert init_calls == [
+        {
+            "project": "proj",
+            "name": "run",
+            "group": None,
+            "config": {"seed": 7},
+            "resume": "never",
+            "embed": False,
+            "space_id": "user/space",
+        }
+    ]
+
+    logger.log_summary({"Params": np.array(128), "NaN": np.nan, "Tag": "ppo", "_skip": 1})
+    assert fake_run.config == {"seed": 7, "Params": 128.0, "Tag": "ppo"}
+
+    logger.log({"loss": np.array([1.0, 2.0])}, steps=np.array([0, 100]))
+    logger.log_summary({"Final": np.array(9.5), "Note": "ignored-after-log"})
+    logger.log_artifact(Metrics("eval", {"score": 3.5}), step=100)
+    logger.log_artifact(Text("gen", "hello ```code```"), step=100)
+
+    weights = jnp.arange(4.0)
+    logger.log_artifact(Checkpoint("model", {"weights": weights}, 1.5), step=100)
+    weights.delete()
+    logger.finish()
+
+    assert fake_run.logged == [
+        (50, {"loss": 1.0}),
+        (100, {"loss": 2.0}),
+        (100, {"Final": 9.5}),
+        (100, {"score": 3.5}),
+        (100, {"gen": ("markdown", "````\nhello ```code```\n````")}),
+    ]
+    assert len(fake_run.artifacts) == 1
+    artifact, aliases = fake_run.artifacts[0]
+    assert artifact.name == "model-run"
+    assert artifact.metadata == {"score": 1.5}
+    assert aliases == ["latest"]
+    assert len(artifact.files) == 1
+    assert fake_run.finished and finished_via_module == [True]
+
+    monkeypatch.setattr(jax, "process_index", lambda: 1)
+    worker = TrackioLogger(project="proj", total_timesteps=1000)
+    assert worker.run is None and worker.checkpoint is None
+
+
+def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(tmp_path, monkeypatch):
+    import shutil
+
+    import orbax.checkpoint as ocp
+
+    from boonta.artisans import Checkpoint, Metrics
+    from boonta.loggers import huggingface as hf_logger
+
+    created = []
+    uploads = []
+    hub_root = tmp_path / "hub"
+
+    class FakeHfApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def create_repo(self, **kwargs):
+            created.append(kwargs)
+
+        def upload_folder(
+            self,
+            *,
+            folder_path,
+            repo_id,
+            repo_type,
+            path_in_repo,
+            delete_patterns=None,
+            commit_message=None,
+        ):
+            target = hub_root / path_in_repo
+            if delete_patterns == "*" and target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(folder_path, target, dirs_exist_ok=True)
+            steps = sorted(item.name for item in Path(folder_path).iterdir())
+            uploads.append((path_in_repo, steps))
+
+    monkeypatch.setattr(hf_logger, "HfApi", FakeHfApi)
+
+    logger = hf_logger.HuggingFaceLogger(
+        repo_id="user/checkpoints",
+        path_in_repo="ppo_0",
+        total_timesteps=1000,
+    )
+    logger.log_artifact(Metrics("eval", {"return": 1.0}), step=10)
+    for step, score in ((10, float("-inf")), (20, 5.0), (30, 2.0), (40, float("nan")), (50, 8.0)):
+        data = {
+            "algorithm_state": {"w": jnp.full((2,), float(step)), "empty": jnp.zeros((0, 2))},
+            "step": jnp.int32(step),
+        }
+        logger.log_artifact(Checkpoint("model", data, score), step=step)
+    logger.finish()
+
+    assert created == [
+        {
+            "repo_id": "user/checkpoints",
+            "repo_type": "model",
+            "private": False,
+            "exist_ok": True,
+        }
+    ]
+    latest_steps = [steps[0] for path, steps in uploads if path == "ppo_0/latest"]
+    best_steps = [steps[0] for path, steps in uploads if path == "ppo_0/best"]
+    assert latest_steps == ["10", "20", "30", "40", "50"]
+    assert best_steps == ["10", "20", "50"]
+
+    best_dir = hub_root / "ppo_0/best/50"
+    assert (best_dir / "_METADATA").exists()
+    with ocp.StandardCheckpointer() as checkpointer:
+        restored = checkpointer.restore(str(best_dir))
+    assert int(restored["step"]) == 50
+    np.testing.assert_array_equal(np.asarray(restored["algorithm_state"]["w"]), np.full((2,), 50.0))
+
+
+def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_path):
+    from boonta.loggers import DashboardLogger, FileLogger, MultiLogger
+
+    events = []
+
+    class Broken:
+        def finish(self):
+            events.append("broken")
+            raise RuntimeError("network")
+
+    class Healthy:
+        def finish(self):
+            events.append("healthy")
+
+    with pytest.raises(RuntimeError, match="network"):
+        MultiLogger([Broken(), Healthy()]).finish()
+    assert events == ["broken", "healthy"]
+
+    before_int = signal.getsignal(signal.SIGINT)
+    before_term = signal.getsignal(signal.SIGTERM)
+    dashboard = DashboardLogger()
+    dashboard.finish()
+    assert signal.getsignal(signal.SIGINT) == before_int
+    assert signal.getsignal(signal.SIGTERM) == before_term
+
+    empty_file = FileLogger(directory=tmp_path / "empty")
+    empty_file.finish()
+    assert not (tmp_path / "empty" / "metrics.npz").exists()
+
+    nan_file = FileLogger(directory=tmp_path / "nan")
+    nan_file.log({"r": np.array([1.0, np.nan, 3.0]), "all_nan": np.array([np.nan])}, steps=np.array([0, 10]))
+    nan_file.finish()
+    loaded = np.load(tmp_path / "nan" / "metrics.npz")
+    assert loaded["r"].item() == 2.0 and np.isnan(loaded["all_nan"].item())
 
 
 def test_an_artisan_seed_can_be_built_from_a_step_count_beyond_32_bits():

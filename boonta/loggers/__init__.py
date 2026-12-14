@@ -6,9 +6,11 @@ from .xdg import XdgLogger
 __all__ = [
     "DashboardLogger",
     "FileLogger",
+    "HuggingFaceLogger",
     "Logger",
     "MultiLogger",
     "OrbaxLogger",
+    "TrackioLogger",
     "WandbLogger",
     "XdgLogger",
 ]
@@ -19,6 +21,14 @@ def __getattr__(name):
         from .dashboard import DashboardLogger
 
         return DashboardLogger
+    if name == "HuggingFaceLogger":
+        from .huggingface import HuggingFaceLogger
+
+        return HuggingFaceLogger
+    if name == "TrackioLogger":
+        from .trackio import TrackioLogger
+
+        return TrackioLogger
     if name == "WandbLogger":
         from .wandb import WandbLogger
 

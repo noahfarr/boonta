@@ -1,0 +1,4 @@
+# @package loggers.huggingface
+_target_: boonta.loggers.HuggingFaceLogger
+repo_id: ???
+path_in_repo: ${hydra:runtime.choices.algorithm}_${environment.env_id}_${seed}

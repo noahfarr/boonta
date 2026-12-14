@@ -1,4 +1,6 @@
 import dataclasses
+import html
+import tempfile
 
 import jax
 import numpy as np
@@ -18,31 +20,23 @@ class WandbLogger:
         mode="disabled",
         directory=".",
         cfg=None,
-        seed=0,
-        num_seeds=1,
         **kwargs,
     ):
+        self.run = None
+        self.checkpoint = None
         if jax.process_index() != 0:
             return
-        cfg = cfg or {}
-        self.runs = {
-            i: wandb.init(
-                entity=entity,
-                project=project,
-                name=name,
-                group=group,
-                mode=mode,
-                dir=directory,
-                config={
-                    **cfg,
-                    "seed": seed + i,
-                },
-                reinit="create_new",
-                settings=wandb.Settings(quiet=True, silent=True),
-            )
-            for i in range(num_seeds)
-        }
-        self.checkpoint = None
+        self.run = wandb.init(
+            entity=entity,
+            project=project,
+            name=name,
+            group=group,
+            mode=mode,
+            dir=directory,
+            config=dict(cfg or {}),
+            reinit="create_new",
+            settings=wandb.Settings(quiet=True, silent=True),
+        )
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
         if jax.process_index() != 0:
@@ -52,51 +46,51 @@ class WandbLogger:
         span = end - start
         data = jax.device_get(data)
 
-        rows: list[dict[int, dict]] = [{} for _ in self.runs]
+        rows: dict[int, dict] = {}
         for k, v in data.items():
-            for seed, row in enumerate(v):
-                row = np.asarray(row)
-                length = len(row)
-                if length == 0:
-                    continue
-                grid = start + (np.arange(length) + 1) * span // length
-                finite = np.isfinite(row)
-                for step, value in zip(grid[finite].tolist(), row[finite].tolist()):
-                    rows[seed].setdefault(step, {})[k] = value
+            row = np.asarray(v).reshape(-1)
+            length = len(row)
+            if length == 0:
+                continue
+            grid = start + (np.arange(length) + 1) * span // length
+            finite = np.isfinite(row)
+            for step, value in zip(grid[finite].tolist(), row[finite].tolist()):
+                rows.setdefault(step, {})[k] = value
 
-        for seed, run in self.runs.items():
-            for step in sorted(rows[seed]):
-                run.log(rows[seed][step], step=step)
+        for step in sorted(rows):
+            self.run.log(rows[step], step=step)
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
         if jax.process_index() != 0:
             return
         data = jax.device_get(data)
-        for seed, run in self.runs.items():
-            for k, v in data.items():
-                value = np.asarray(v)[seed]
-                if np.isfinite(value):
-                    run.summary[k] = float(value)
+        for k, v in data.items():
+            value = np.asarray(v)
+            if value.size == 1 and np.issubdtype(value.dtype, np.number):
+                scalar = float(value.reshape(()).item())
+                if np.isfinite(scalar):
+                    self.run.summary[k] = scalar
+            elif value.ndim == 0:
+                self.run.summary[k] = value.item()
+            else:
+                self.run.summary[k] = v
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if jax.process_index() != 0:
             return
         if isinstance(artifact, Checkpoint):
-            self.checkpoint = dataclasses.replace(artifact, data=jax.device_get(artifact.data))
+            self.checkpoint = dataclasses.replace(
+                artifact, data=jax.device_get(artifact.data)
+            )
         elif isinstance(artifact, Metrics):
-            for run in self.runs.values():
-                run.log(dict(artifact.data), step=step)
+            self.run.log(dict(artifact.data), step=step)
         elif isinstance(artifact, Text):
-            html = wandb.Html(f"<pre>{artifact.data}</pre>")
-            for run in self.runs.values():
-                run.log({artifact.name: html}, step=step)
+            escaped = html.escape(str(artifact.data))
+            self.run.log({artifact.name: wandb.Html(f"<pre>{escaped}</pre>")}, step=step)
         elif isinstance(artifact, Video):
-            import tempfile
-
             with tempfile.TemporaryDirectory() as directory:
                 path = artifact.encode(f"{directory}/{artifact.name}.mp4")
-                for run in self.runs.values():
-                    run.log({artifact.name: wandb.Video(path)}, step=step)
+                self.run.log({artifact.name: wandb.Video(path)}, step=step)
 
     def finish(self) -> None:
         if jax.process_index() != 0:
@@ -104,11 +98,8 @@ class WandbLogger:
         if self.checkpoint is not None:
             from flax import serialization
 
-            data = self.checkpoint.data
-            for run in self.runs.values():
-                model = wandb.Artifact(f"model-{run.id}", type="model")
-                with model.new_file("model.msgpack", mode="wb") as f:
-                    f.write(serialization.to_bytes(data))
-                run.log_artifact(model)
-        for run in self.runs.values():
-            run.finish()
+            model = wandb.Artifact(f"model-{self.run.id}", type="model")
+            with model.new_file("model.msgpack", mode="wb") as f:
+                f.write(serialization.to_bytes(self.checkpoint.data))
+            self.run.log_artifact(model)
+        self.run.finish()
