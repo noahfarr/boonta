@@ -5,10 +5,19 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from boonta.algorithms.wrappers import Magnet
+from boonta.algorithms.wrappers.neural_population import NeuralPopulation
+from boonta.algorithms.wrappers.population import Population
 from boonta.artisans import TrueSkill
 from boonta.artisans.trueskill import Agent
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, Uniform
-from boonta.environments.wrappers import Opponent, TransformReward, Vectorize
+from boonta.environments.wrappers import (
+    Opponent,
+    RecordEpisodeStatistics,
+    TransformReward,
+    Vectorize,
+)
+from boonta.utils import Timestep
 
 
 def lines(board, piece, inarow):
@@ -191,3 +200,108 @@ def test_trueskill_refuses_a_game_whose_rewards_are_not_zero_sum():
     podracer = SimpleNamespace(algorithm=Uniform(), environment=environment)
     with pytest.raises(ValueError, match="zero-sum"):
         skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
+
+
+def test_trueskill_expands_stacked_wrapped_learners_and_unwraps_opponent():
+    from flax import struct
+
+    @struct.dataclass
+    class DummyState:
+        step: jax.Array
+        params: jax.Array
+
+    class DummyAlgorithm:
+        def init(self, key, timestep):
+            return DummyState(step=jnp.int32(0), params=jnp.zeros((1,))), None
+
+        def step(self, state, carry, key, timestep, temperature=1.0):
+            mask = timestep.obs["mask"]
+            action = jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
+            return state, carry, action, {}
+
+    def play(carry, params, view, key, temperature):
+        mask = view.obs["mask"]
+        return carry, jax.random.categorical(key, jnp.where(mask, 0.0, -jnp.inf))
+
+    def initialize(key, view):
+        return jnp.zeros(1), None
+
+    game = Vectorize(ConnectX(), 16)
+    wrapped_env = RecordEpisodeStatistics(Opponent(game, play, initialize))
+    _, timestep = wrapped_env.init(jax.random.key(0))
+
+    # Population(Magnet(...)) and Magnet(Population(...)) both expand to 2 members
+    for stacked in (
+        Population(Magnet(DummyAlgorithm()), count=2),
+        Magnet(Population(DummyAlgorithm(), count=2)),
+    ):
+        state, _ = stacked.init(jax.random.key(0), timestep)
+        skill = TrueSkill(opponents={"rival": Uniform()})
+        podracer = SimpleNamespace(algorithm=stacked, environment=wrapped_env)
+        metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
+        assert "trueskill/learner/member:0" in metrics.data
+        assert "trueskill/learner/member:1" in metrics.data
+        assert "trueskill/score/learner/member:0/rival" in metrics.data
+        assert "trueskill/score/learner/member:1/rival" in metrics.data
+
+    # NeuralPopulation(Magnet(...)) and Magnet(NeuralPopulation(...)) both expand to policies 1..size-1
+    for stacked in (
+        NeuralPopulation(Magnet(DummyAlgorithm()), size=3, groups=2),
+        Magnet(NeuralPopulation(DummyAlgorithm(), size=3, groups=2)),
+    ):
+        state, _ = stacked.init(jax.random.key(0), timestep)
+        skill = TrueSkill(opponents={"rival": Uniform()})
+        podracer = SimpleNamespace(algorithm=stacked, environment=wrapped_env)
+        metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
+        assert "trueskill/learner/policy:1" in metrics.data
+        assert "trueskill/learner/policy:2" in metrics.data
+
+
+def test_trueskill_joins_vector_actions_across_seats():
+    class VectorDuel:
+        num_agents = 2
+        num_envs = 8
+
+        def time_limit(self):
+            return 1
+
+        def init(self, key):
+            return None, Timestep(
+                obs=jnp.zeros((self.num_envs, 2, 1)),
+                action=jnp.zeros((self.num_envs, 2, 3)),
+                reward=jnp.zeros((self.num_envs, 2)),
+                terminated=jnp.ones((self.num_envs, 2), bool),
+                truncated=jnp.zeros((self.num_envs, 2), bool),
+            )
+
+        def step(self, key, state, action):
+            diff = jnp.sign(action[:, 0].sum(axis=-1) - action[:, 1].sum(axis=-1))
+            reward = jnp.stack([diff, -diff], axis=-1)
+            return None, Timestep(
+                obs=jnp.zeros((self.num_envs, 2, 1)),
+                action=action,
+                reward=reward,
+                terminated=jnp.ones((self.num_envs, 2), bool),
+                truncated=jnp.zeros((self.num_envs, 2), bool),
+            )
+
+        def close(self, state):
+            pass
+
+    class Constant:
+        def __init__(self, value):
+            self.value = value
+
+        def init(self, key, timestep):
+            return None, None
+
+        def step(self, state, carry, key, timestep, temperature=1.0):
+            batch = timestep.terminated.shape[0]
+            return state, carry, jnp.full((batch, 3), self.value), {}
+
+    skill = TrueSkill(opponents={"weak": Constant(0.0)})
+    scores, imbalance = skill.match(VectorDuel(), Agent(Constant(1.0)), Agent(Constant(0.0)))(
+        None, None, jax.random.key(0)
+    )
+    np.testing.assert_array_equal(scores, jnp.ones((8,)))
+    assert float(imbalance) <= 0.0

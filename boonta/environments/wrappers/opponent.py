@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -7,7 +6,7 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta.environments.spaces import Space
-from boonta.utils import Array, Key, PyTree, Timestep
+from boonta.utils import Array, Key, PyTree, Timestep, join_seats, take_seat
 
 from .wrapper import Wrapper, WrapperState
 
@@ -34,9 +33,9 @@ def network_rival(network):
     return play, initialize
 
 
-def unseat(space: Space) -> Space:
+def unseat(space: Space, seat: int = 0) -> Space:
     return jax.tree.map(
-        lambda leaf: replace(leaf, shape=leaf.shape[1:]),
+        lambda leaf: leaf.seat(seat),
         space,
         is_leaf=lambda leaf: isinstance(leaf, Space),
     )
@@ -52,6 +51,10 @@ class Opponent(Wrapper):
         seat: int = 0,
         temperature: float = 1.0,
     ):
+        assert env.num_agents == 2, (
+            f"Opponent seats a learner against a rival, so it needs an environment with two agents, "
+            f"not {env.num_agents}"
+        )
         super().__init__(env)
         self._play = play
         self._initialize = initialize
@@ -64,19 +67,14 @@ class Opponent(Wrapper):
     def num_agents(self) -> int:
         return 1
 
-    @property
-    def game(self):
-        return self._env
-
     def observation_space(self):
-        return unseat(self._env.observation_space())
+        return unseat(self._env.observation_space(), self._seat)
 
     def action_space(self):
-        return unseat(self._env.action_space())
+        return unseat(self._env.action_space(), self._seat)
 
     def join(self, action: Array, rival: Array) -> Array:
-        seats = (action, rival) if self._seat == 0 else (rival, action)
-        return jnp.stack(seats, axis=1)
+        return join_seats(action, rival, self._seat)
 
     def init(self, key: Key) -> tuple[OpponentState, Timestep]:
         env_key, opponent_key = jax.random.split(key)
@@ -111,13 +109,13 @@ class Opponent(Wrapper):
         return state, joint.seat(self._seat)
 
     def observe(self, state: OpponentState) -> PyTree:
-        return jax.tree.map(lambda leaf: leaf[:, self._seat], self._env.observe(state.env_state))
+        return take_seat(self._env.observe(state.env_state), self._seat)
 
     def action_mask(self, state: OpponentState) -> Array | None:
         mask = self._env.action_mask(state.env_state)
         if mask is None:
             return None
-        return mask[:, self._seat]
+        return take_seat(mask, self._seat)
 
     def update(
         self, state: OpponentState, key: Key, opponents: PyTree = None, **kwargs

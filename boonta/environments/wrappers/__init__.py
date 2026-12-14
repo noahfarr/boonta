@@ -20,8 +20,6 @@ from .pool_auto_reset import PoolAutoReset
 from .reasoning import Reasoning, ReasoningState
 from .record_episode_statistics import (RecordEpisodeStatistics,
                                         RecordEpisodeStatisticsState)
-from .record_multi_agent_episode_statistics import (
-    RecordMultiAgentEpisodeStatistics, RecordMultiAgentEpisodeStatisticsState)
 from .same_step_auto_reset import SameStepAutoReset
 from .stagger import Stagger, StaggerState
 from .sticky_action import StickyAction
@@ -64,8 +62,6 @@ __all__ = [
     "ReasoningState",
     "RecordEpisodeStatistics",
     "RecordEpisodeStatisticsState",
-    "RecordMultiAgentEpisodeStatistics",
-    "RecordMultiAgentEpisodeStatisticsState",
     "SameStepAutoReset",
     "Stagger",
     "StaggerState",

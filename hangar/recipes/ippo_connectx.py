@@ -7,7 +7,7 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.algorithms.wrappers import Magnet
-from boonta.environments.wrappers import RecordMultiAgentEpisodeStatistics
+from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
@@ -75,7 +75,7 @@ def make(
         agent = Magnet(agent, coefficient=magnet_coefficient, decay=magnet_decay)
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)
-    env = RecordMultiAgentEpisodeStatistics(env, gamma=algorithm.gamma)
+    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 

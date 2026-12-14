@@ -33,3 +33,8 @@ class Space:
         if categories.shape == ():
             return int(categories)
         return tuple(int(n) for n in categories)
+
+    def seat(self, index: int = 0) -> "Space":
+        low = self.low[index] if self.low.ndim == len(self.shape) else self.low
+        high = self.high[index] if self.high.ndim == len(self.shape) else self.high
+        return Space(shape=self.shape[1:], dtype=self.dtype, low=low, high=high)

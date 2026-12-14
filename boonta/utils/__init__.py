@@ -41,7 +41,7 @@ from .quantization import (
 from .checkpoint import load_checkpoint, resolve_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
-from .timestep import Timestep
+from .timestep import Timestep, join_seats, take_seat
 from .transition import Transition
 from .typing import Array, Key, PyTree
 
@@ -50,6 +50,8 @@ __all__ = [
     "QuantizedArray",
     "Timestep",
     "Transition",
+    "join_seats",
+    "take_seat",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",
