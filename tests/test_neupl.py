@@ -19,7 +19,8 @@ from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.podracers import anakin
-from boonta.utils import Timestep, Trajectory, mesh
+from boonta import Timestep, Trajectory
+from boonta.utils import mesh
 
 SIZE = 4
 ROCK, PAPER, SCISSORS = 0, 1, 2

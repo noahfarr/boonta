@@ -8,11 +8,11 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import (Timestep, Trajectory, remove_feature_axis,
-                          remove_time_axis)
+from boonta import Timestep, Trajectory
+from boonta.utils import remove_feature_axis, remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
 
-from .advantage_estimators import generalized_advantage_estimator
+from boonta.target_estimators import generalized_advantage_estimator
 
 
 @struct.dataclass(frozen=True)

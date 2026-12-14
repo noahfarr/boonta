@@ -4,14 +4,8 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
-from boonta.utils import (
-    Array,
-    Key,
-    PyTree,
-    Timestep,
-    Trajectory,
-    get_partition_spec,
-)
+from boonta import Timestep, Trajectory
+from boonta.utils import Array, Key, PyTree, get_partition_spec
 from boonta.utils.typing import BufferState
 
 from .wrapper import Wrapper

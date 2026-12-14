@@ -9,7 +9,8 @@ import jax.numpy as jnp
 from benchmark_qwen3 import build
 from chat_tui import ChatApp
 
-from boonta.utils import dequantize, load_template, load_tokenizer
+from boonta.networks import dequantize
+from boonta.utils import load_template, load_tokenizer
 
 IM_START = "<|im_start|>"
 IM_END = "<|im_end|>"

@@ -4,7 +4,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from boonta.utils import Array, Key, PyTree, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree
 
 from .environment import Environment
 from .spaces import Space

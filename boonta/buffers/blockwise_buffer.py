@@ -11,7 +11,7 @@ from flashbax.buffers.trajectory_buffer import (
 from flashbax.buffers.trajectory_buffer import add as add_rows
 from flashbax.buffers.trajectory_buffer import sample as sample_rows
 
-from boonta.utils import Trajectory
+from boonta import Trajectory
 from boonta.utils.typing import Key
 
 

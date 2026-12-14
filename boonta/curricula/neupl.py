@@ -10,7 +10,8 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
 from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Trajectory
+from boonta import Trajectory
+from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 
 MASKED = -1e9

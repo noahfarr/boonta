@@ -17,7 +17,7 @@ An environment is a game the agent plays. Every environment, whether it is writt
 
 ## Timesteps
 
-A step returns a [`Timestep`](../utils/timestep.py) with `obs`, `reward`, `terminated`, `truncated` and `info`, where `done` is `terminated | truncated`.
+A step returns a [`Timestep`](../timestep.py) with `obs`, `reward`, `terminated`, `truncated` and `info`, where `done` is `terminated | truncated`.
 
 - `terminated` means the episode really ended. Nothing follows, so the value of what comes next is zero.
 - `truncated` means the episode was cut short, usually by a time limit. The targets stop there too, but the state is not treated as an end of the game.

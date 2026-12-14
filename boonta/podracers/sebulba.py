@@ -14,9 +14,16 @@ from flax import struct
 from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
-from boonta.utils import (Array, Key, PyTree, Timestep, Trajectory,
-                          canonicalize_dtype, concatenate, get_partition_spec,
-                          take)
+from boonta import Timestep, Trajectory
+from boonta.utils import (
+    Array,
+    Key,
+    PyTree,
+    canonicalize_dtype,
+    concatenate,
+    get_partition_spec,
+    take,
+)
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Lap, Pit

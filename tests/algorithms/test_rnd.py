@@ -8,9 +8,9 @@ import pytest
 from flax import struct
 
 import zoo
-from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.algorithms.wrappers import RND
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 from dummies import corridor
 
 GAMMA = 0.99

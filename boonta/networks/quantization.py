@@ -9,7 +9,7 @@ import optax
 from flax import struct
 from jax import lax
 
-from .typing import Array, Dtype, PyTree
+from boonta.utils.typing import Array, Dtype, PyTree
 
 
 @struct.dataclass

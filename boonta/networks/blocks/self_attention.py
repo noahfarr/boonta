@@ -7,7 +7,7 @@ from flax import linen as nn
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import get_attention_implementation
+from ..kernels import get_attention_implementation
 from boonta.utils.typing import Array, Dtype, Key
 
 from .block import Block

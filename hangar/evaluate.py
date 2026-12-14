@@ -17,7 +17,8 @@ from hangar import recipes
 )
 def main(cfg):
     from boonta.loggers import MultiLogger
-    from boonta.utils import SystemMonitor, load_checkpoint
+    from boonta.utils import load_checkpoint
+    from hangar.system_monitor import SystemMonitor
 
     jax.set_mesh(None)
     podracer = recipes.make(cfg)

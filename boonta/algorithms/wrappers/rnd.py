@@ -9,10 +9,10 @@ import optax
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import (EMA, Array, Key, PyTree, Timestep, Trajectory,
-                          remove_feature_axis)
+from boonta import Timestep, Trajectory
+from boonta.utils import EMA, Array, Key, PyTree, remove_feature_axis
 
-from ..advantage_estimators import generalized_advantage_estimator
+from boonta.target_estimators import generalized_advantage_estimator
 from .wrapper import Wrapper, WrapperState
 
 

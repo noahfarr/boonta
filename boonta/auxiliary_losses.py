@@ -4,8 +4,7 @@ from dataclasses import dataclass
 import jax.numpy as jnp
 import lox
 
-from boonta.utils import PyTree
-from boonta.utils.typing import Array
+from boonta.utils.typing import Array, PyTree
 
 
 @dataclass

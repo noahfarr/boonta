@@ -9,13 +9,8 @@ import optax
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import (
-    Timestep,
-    Trajectory,
-    conditional_update,
-    remove_batch_axis,
-    remove_feature_axis,
-)
+from boonta import Timestep, Trajectory
+from boonta.utils import conditional_update, remove_batch_axis, remove_feature_axis
 from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
 
 

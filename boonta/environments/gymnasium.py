@@ -10,7 +10,8 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.experimental import io_callback
 
-from boonta.utils import Array, Key, Timestep, canonicalize_dtype
+from boonta import Timestep
+from boonta.utils import Array, Key, canonicalize_dtype
 
 from .environment import Environment
 from .spaces import Space

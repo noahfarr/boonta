@@ -3,7 +3,8 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 from flax import struct
-from boonta.utils import Array, Key, PyTree, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree
 
 from ..spaces import Space
 from .wrapper import Wrapper, WrapperState

@@ -10,7 +10,8 @@ from flashbax.buffers.trajectory_buffer import (
     make_trajectory_buffer,
 )
 
-from boonta.utils import Array, Key, Trajectory
+from boonta import Trajectory
+from boonta.utils import Array, Key
 
 
 def episode_starts(experience: Experience) -> Array:

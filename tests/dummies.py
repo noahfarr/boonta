@@ -11,7 +11,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)

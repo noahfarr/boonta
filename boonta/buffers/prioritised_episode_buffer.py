@@ -17,7 +17,8 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
 )
 from flashbax.buffers.trajectory_buffer import Experience, can_sample
 
-from boonta.utils import Array, Key, Trajectory
+from boonta import Trajectory
+from boonta.utils import Array, Key
 
 from .episode_buffer import (
     candidates,

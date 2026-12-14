@@ -4,7 +4,7 @@ import numpy as np
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)

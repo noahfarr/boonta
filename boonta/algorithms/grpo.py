@@ -8,10 +8,10 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
-from .advantage_estimators import group_relative_advantage_estimator
+from boonta.target_estimators import group_relative_advantage_estimator
 
 
 @struct.dataclass(frozen=True)

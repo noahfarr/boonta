@@ -1,6 +1,7 @@
 from typing import Protocol
 
-from boonta.utils import Key, Trajectory
+from boonta import Trajectory
+from boonta.utils import Key
 from boonta.utils.typing import PyTree
 
 DatasetState = PyTree

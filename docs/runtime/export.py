@@ -13,7 +13,8 @@ from jax import export
 
 from boonta.environments.wrappers import SameStepAutoReset
 from boonta.podracers.sebulba import ActorState
-from boonta.utils import Timestep, Trajectory, mesh, take
+from boonta import Timestep, Trajectory
+from boonta.utils import mesh, take
 
 import pilots
 from menu import COMBOS, DATASETS, PILOTS, PODRACERS, TRACKS

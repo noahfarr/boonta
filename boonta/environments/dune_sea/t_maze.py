@@ -4,7 +4,8 @@ from flax import struct
 
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta.utils import Array, Key, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key
 
 CORRIDOR, JUNCTION = 2, 3
 

@@ -1,8 +1,8 @@
 import jax
 from flax import struct
 
-from .axis import add_time_axis, remove_time_axis
-from .typing import Array, PyTree
+from boonta.utils.axis import add_time_axis, remove_time_axis
+from boonta.utils.typing import Array, PyTree
 
 
 @struct.dataclass(frozen=True)

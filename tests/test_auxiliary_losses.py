@@ -6,7 +6,7 @@ import optax
 import pytest
 
 import zoo
-from boonta.algorithms import DR3
+from boonta.auxiliary_losses import DR3
 from dummies import corridor, reach, recall, recall_continuous
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4

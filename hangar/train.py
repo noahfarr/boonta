@@ -18,8 +18,9 @@ def main(cfg):
         jax.distributed.initialize(num_processes=cfg.num_processes)
 
     from boonta.loggers import MultiLogger
-    from boonta.utils import SystemMonitor, load_checkpoint
+    from boonta.utils import load_checkpoint
     from hangar.debrief import debrief
+    from hangar.system_monitor import SystemMonitor
 
     start = time.monotonic()
     scores = []

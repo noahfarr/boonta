@@ -1,7 +1,7 @@
 import flax.linen as nn
 import jax
 
-from boonta.utils import QuantizedArray
+from ..quantization import QuantizedArray
 from boonta.utils.typing import PyTree
 
 

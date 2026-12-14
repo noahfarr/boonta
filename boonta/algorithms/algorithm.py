@@ -1,6 +1,7 @@
 from typing import Protocol, Self, TypeVar
 
-from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
+from boonta import Timestep, Trajectory
+from boonta.utils import Array, Key, PyTree
 
 
 class AlgorithmState(Protocol):

@@ -6,7 +6,8 @@ import numpy as np
 from flax import struct
 from jax.experimental import io_callback
 
-from boonta.utils import Key, Timestep, Trajectory
+from boonta import Timestep, Trajectory
+from boonta.utils import Key
 
 
 @struct.dataclass(frozen=True)

@@ -1,4 +1,7 @@
+from typing import Literal
+
 import jax
+import jax.numpy as jnp
 
 from .scan import associative, pallas, sequential
 
@@ -7,6 +10,28 @@ IMPLEMENTATIONS = {
     "pallas": pallas,
     "sequential": sequential,
 }
+
+
+def get_attention_implementation(
+    head_dim, *lengths
+) -> tuple[Literal["xla", "cudnn"], jnp.dtype]:
+    capabilities = [
+        float(device.compute_capability)
+        for device in jax.local_devices()
+        if device.platform == "gpu" and "nvidia" in device.device_kind.lower()
+    ]
+    if not capabilities:
+        return "xla", jnp.float32
+    capability = min(capabilities)
+    limit = 256 if capability >= 9.0 else 128
+    if (
+        capability >= 8.0
+        and head_dim % 8 == 0
+        and head_dim <= limit
+        and all(length % 2 == 0 for length in lengths)
+    ):
+        return "cudnn", jnp.bfloat16
+    return "xla", jnp.float32
 
 
 def get_scan_implementation(name: str | None = None):
@@ -27,4 +52,10 @@ def _accelerated() -> bool:
     )
 
 
-__all__ = ["get_scan_implementation", "associative", "pallas", "sequential"]
+__all__ = [
+    "get_attention_implementation",
+    "get_scan_implementation",
+    "associative",
+    "pallas",
+    "sequential",
+]

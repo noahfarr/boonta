@@ -5,7 +5,8 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
-from boonta.utils import Array, Key, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key
 
 from .. import build, load, register_targets
 from ..environment import Environment

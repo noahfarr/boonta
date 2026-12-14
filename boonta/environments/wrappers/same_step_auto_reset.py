@@ -2,7 +2,8 @@ from typing import Any
 
 import jax
 
-from boonta.utils import Array, Key, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key
 
 from .vectorize import Vectorize
 

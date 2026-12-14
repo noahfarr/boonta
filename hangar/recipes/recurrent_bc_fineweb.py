@@ -6,7 +6,7 @@ from hydra.utils import instantiate
 
 from boonta import datasets
 from boonta.networks import Categorical, Network, Unembed
-from boonta.utils import Timestep
+from boonta import Timestep
 
 from . import recipe
 

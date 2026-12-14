@@ -8,10 +8,10 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
-from .action_value_estimators import soft_td_lambda
+from boonta.target_estimators import soft_td_lambda
 
 
 @struct.dataclass(frozen=True)
