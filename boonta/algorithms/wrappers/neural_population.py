@@ -32,8 +32,14 @@ class Conditioned:
         )
 
     def init(self, key: Key, timestep: Timestep) -> tuple[PyTree, PyTree]:
-        blank = jnp.zeros((self.size,), jnp.float32)
-        return self.algorithm.init(key, self.conditioned(blank, blank, timestep))
+        return self.algorithm.init(
+            key,
+            self.conditioned(
+                jnp.zeros((self.size,), jnp.float32),
+                jnp.zeros((self.size,), jnp.float32),
+                timestep,
+            ),
+        )
 
     def step(
         self,
@@ -135,11 +141,14 @@ class NeuralPopulation(Wrapper):
         return state.replace(algorithm_state=algorithm_state)
 
     def unwrap(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:
-        blank = jnp.zeros((self.size,), jnp.float32)
         return {
             f"policy:{index}": (
                 Conditioned(self.algorithm, self.size),
-                (state.algorithm_state, state.strategies[index], blank),
+                (
+                    state.algorithm_state,
+                    state.strategies[index],
+                    jnp.zeros((self.size,), jnp.float32),
+                ),
             )
             for index in range(1, self.size)
         }
