@@ -38,15 +38,15 @@ class RockPaperScissors(Environment):
         self.num_envs = num_envs
 
     def observation_space(self):
-        return Space((1,), jnp.float32, 0.0, 1.0)
+        return Space((2, 1), jnp.float32, 0.0, 1.0)
 
     def action_space(self):
-        return Space((), jnp.int32, 0, 2)
+        return Space((2,), jnp.int32, 0, 2)
 
     def timestep(self, action, reward, done):
         flags = jnp.broadcast_to(done, (self.num_envs, 2))
         return Timestep(
-            obs=jnp.zeros((self.num_envs, 1), jnp.float32),
+            obs=jnp.zeros((self.num_envs, 2, 1), jnp.float32),
             action=action,
             reward=reward,
             terminated=flags,
@@ -92,17 +92,6 @@ def conditioned(obs, strategy, opponent):
     )
 
 
-def play(carry, params, joint, key, temperature):
-    obs = conditioned(joint.obs, params["strategy"], params["opponent"])
-    dist, _ = NETWORK.apply(params["params"], obs, temperature=temperature)
-    return carry, dist.sample(seed=key)
-
-
-def initialize(key, joint):
-    blank = jnp.zeros((SIZE,))
-    return NETWORK.init(key, conditioned(joint.obs, blank, blank), temperature=1.0), None
-
-
 def rock(params):
     def bias(path, leaf):
         if leaf.shape == (3,):
@@ -132,8 +121,6 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
     population, environment, pit, lap = neupl.make(
         algorithm,
         RockPaperScissors(num_envs),
-        play=play,
-        initialize=initialize,
         size=SIZE,
         groups=groups,
         **settings,
@@ -220,8 +207,8 @@ def test_evaluation_games_feed_the_payoffs_and_count_their_steps():
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 2)
     assert float(state.pit_state.num_games.sum()) > 0
-    rollout_steps = 2 * 4 * 64
-    evaluation_steps = 2 * 3 * 64
+    rollout_steps = 2 * 4 * 64 * 2
+    evaluation_steps = 2 * 3 * 64 * 2
     assert int(state.step) == rollout_steps + evaluation_steps
 
 
@@ -253,7 +240,11 @@ def test_learners_never_play_the_sink_and_only_face_earlier_policies():
 
 
 def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
-    template = initialize(jax.random.key(0), Timestep(obs=jnp.zeros((1, 1))))[0]
+    template = NETWORK.init(
+        jax.random.key(0),
+        conditioned(jnp.zeros((1, 1)), jnp.zeros((SIZE,)), jnp.zeros((SIZE,))),
+        temperature=1.0,
+    )
     podracer = build(
         num_envs=256,
         groups=32,

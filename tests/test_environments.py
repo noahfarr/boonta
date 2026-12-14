@@ -20,11 +20,10 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           LogInfo,
                                           MaskObservation,
                                           NormalizeObservation, NormalizeReward,
-                                          Opponent, OptimisticAutoReset,
+                                          OptimisticAutoReset,
                                           PoolAutoReset,
                                           PadAction, PadObservation,
                                           Reasoning, RecordEpisodeStatistics,
-                                          RecordMultiAgentEpisodeStatistics,
                                           SameStepAutoReset, Stagger, StickyAction,
                                           TimeAwareObservation, TimeLimit,
                                           TransformAction, TransformObservation,
@@ -87,7 +86,6 @@ STACKS = [
         id="domain_randomization",
     ),
     pytest.param(lambda: Vectorize(tool(Dial()), NUM_ENVS), id="mcp"),
-    pytest.param(lambda: Opponent(Vectorize(Team(Dial(), 2), NUM_ENVS), rival, blank), id="opponent"),
     pytest.param(lambda: Vectorize(PadAction(Lever(), 3), NUM_ENVS), id="pad_action"),
     pytest.param(
         lambda: Vectorize(
@@ -97,7 +95,7 @@ STACKS = [
         id="pad_observation",
     ),
     pytest.param(
-        lambda: RecordMultiAgentEpisodeStatistics(Vectorize(Team(Dial(), 2), NUM_ENVS)),
+        lambda: RecordEpisodeStatistics(Vectorize(Team(Dial(), 2), NUM_ENVS)),
         id="record_multi_agent_episode_statistics",
     ),
     pytest.param(
@@ -110,8 +108,7 @@ STACKS = [
 
 def idle(environment):
     space = environment.action_space()
-    agents = (environment.num_agents,) if environment.num_agents > 1 else ()
-    return jnp.zeros((NUM_ENVS, *agents, *space.shape), space.dtype)
+    return jnp.zeros((NUM_ENVS, *space.shape), space.dtype)
 
 
 def test_the_stacks_cover_every_wrapper():
@@ -552,68 +549,18 @@ def test_flatten_observation_flattens_the_space_too():
     assert environment.observation_space().shape == (3,)
 
 
-class Duel:
-    num_agents = 2
+def test_record_episode_statistics_handles_single_and_multi_agent_envs():
+    multi = RecordEpisodeStatistics(Vectorize(Team(Dial(), 2), 4))
+    multi_state, _ = multi.init(jax.random.key(0))
+    assert multi_state.episode_returns.shape == (4, 2)
+    assert multi_state.episode_lengths.shape == (4,)
 
-    def __init__(self, num_envs):
-        self.num_envs = num_envs
-
-    def timestep(self, value, action):
-        return Timestep(
-            obs=jnp.stack([value, -value], axis=-1),
-            action=action,
-            reward=jnp.stack([action[:, 0] - action[:, 1], action[:, 1] - action[:, 0]], -1),
-            terminated=jnp.zeros((self.num_envs, 2), bool),
-            truncated=jnp.zeros((self.num_envs, 2), bool),
-        )
-
-    def init(self, key):
-        value = jnp.arange(self.num_envs, dtype=jnp.float32)
-        return (value, jnp.array(0)), self.timestep(value, jnp.zeros((self.num_envs, 2)))
-
-    def step(self, key, state, action):
-        value, updates = state
-        return (value + 1.0, updates), self.timestep(value + 1.0, action)
-
-    def update(self, state, key, **kwargs):
-        value, updates = state
-        return value, updates + 1
-
-
-def rival(carry, params, joint, key, temperature):
-    first, *_ = params
-    return carry + 1.0, jnp.broadcast_to(first, joint.obs.shape[:1])
-
-
-def blank(key, joint):
-    return jnp.zeros(1), jnp.zeros(joint.obs.shape[:1])
-
-
-def duel():
-    return Opponent(Duel(4), rival, blank, groups=2)
-
-
-def test_the_learner_plays_its_seat_against_each_groups_rival():
-    environment = duel()
-    state, timestep = environment.init(jax.random.key(0))
-    assert environment.num_agents == 1 and timestep.reward.shape == (4,)
-
-    state = environment.update(state, jax.random.key(2), opponents=jnp.array([[1.0], [2.0]]))
-    state, timestep = environment.step(jax.random.key(1), state, jnp.full(4, 5.0))
-    np.testing.assert_allclose(state.joint.action[:, 1], [1, 2, 1, 2])
-    np.testing.assert_allclose(timestep.reward, [4, 3, 4, 3])
-
-
-def test_a_new_rival_starts_from_a_blank_carry_and_other_settings_reach_the_game():
-    environment = duel()
-    state, _ = environment.init(jax.random.key(0))
-    state, _ = play(environment, state, [jnp.zeros(4)] * 3)
-    np.testing.assert_allclose(state.carry, 3.0)
-
-    state = environment.update(state, jax.random.key(2), opponents=jnp.array([[1.0], [2.0]]))
-    np.testing.assert_allclose(state.carry, 0.0)
-    _, updates = environment.update(state, jax.random.key(3), decks=None).env_state
-    assert int(updates) == 1
+    single = RecordEpisodeStatistics(Vectorize(Dial(), 4))
+    single_state, _ = single.init(jax.random.key(0))
+    assert single_state.episode_returns.shape == (4,)
+    assert single_state.episode_lengths.shape == (4,)
+    single_state, _ = single.step(jax.random.key(1), single_state, jnp.zeros((4,)))
+    assert single_state.episode_lengths.shape == (4,)
 
 
 class Flicker(Dial):

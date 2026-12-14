@@ -45,20 +45,11 @@ class SkillAlgorithm:
 
     def step(self, state, carry, key, timestep, temperature=1.0):
         batch = timestep.terminated.shape[0]
-        action = jnp.broadcast_to(state.params, (batch, 1))
+        action = jnp.broadcast_to(state.params, (batch,))
         return state, carry, action, {}
 
     def update(self, state, key, transitions):
         return state.replace(params=state.params + self.delta)
-
-
-def skill_initialize(key, timestep):
-    return jnp.zeros((1,), jnp.float32), None
-
-
-def skill_play(carry, params, joint, key, temperature):
-    batch = joint.terminated.shape[0]
-    return carry, jnp.broadcast_to(params, (batch, 1))
 
 
 @struct.dataclass(frozen=True)
@@ -74,7 +65,7 @@ class DuelEnv(Environment):
         self.horizon = horizon
 
     def observation_space(self):
-        return Space(shape=(1,), dtype=jnp.float32, low=jnp.zeros((1,)), high=jnp.ones((1,)))
+        return Space(shape=(2, 1), dtype=jnp.float32, low=0.0, high=1.0)
 
     def action_space(self):
         return Space(shape=(2,), dtype=jnp.float32, low=-jnp.ones((2,)), high=jnp.ones((2,)))
@@ -88,7 +79,7 @@ class DuelEnv(Environment):
         )
         flags = jnp.stack([done, done], axis=-1)
         return Timestep(
-            obs=jnp.zeros((self.num_envs, 1), jnp.float32),
+            obs=jnp.zeros((self.num_envs, 2, 1), jnp.float32),
             action=action,
             reward=reward,
             terminated=flags,
@@ -115,12 +106,8 @@ def _build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, *
         oracle or SkillAlgorithm(),
         DuelEnv(num_envs=num_envs, horizon=2),
         learners=learners,
-        play=skill_play,
-        initialize=skill_initialize,
         capacity=capacity,
         references=references,
-        seat=lambda leaf: jnp.take(leaf, 0, axis=-1),
-        join=lambda a, r: jnp.concatenate([a, r], axis=-1),
         **kwargs,
     )
     return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
@@ -196,7 +183,9 @@ def test_exploiter_reset_clears_winrate_and_does_not_retrigger_threshold():
     params = alg.params.at[1].set(5.0)
     state = state.replace(
         algorithm_state=state.algorithm_state.replace(
-            algorithm_states=alg.replace(params=params)
+            algorithm_state=state.algorithm_state.algorithm_state.replace(
+                algorithm_states=alg.replace(params=params)
+            )
         )
     )
     state, logs1 = podracer.train(state, jax.random.key(1), 1)
@@ -343,16 +332,6 @@ def _build_sac_league(num_envs: int):
         alpha_optimizer=optax.adam(1e-3),
     )
 
-    seat = lambda leaf: jnp.take(leaf, 0, axis=1)
-    join = lambda action, rival: jnp.stack([action, rival], axis=1)
-    narrow = lambda joint: joint.replace(
-        obs=seat(joint.obs),
-        action=seat(joint.action),
-        reward=seat(joint.reward),
-        terminated=seat(joint.terminated),
-        truncated=seat(joint.truncated),
-        info=jax.tree.map(seat, joint.info),
-    )
     template = actor.init(jax.random.key(0), jnp.zeros((1, 4)), temperature=0.0)
     learners = [
         MainPlayer(max_rounds=2),
@@ -362,22 +341,11 @@ def _build_sac_league(num_envs: int):
         algorithm,
         TwoAgentSlab(num_envs=num_envs),
         learners=learners,
-        play=lambda carry, params, joint, key, temp: (
-            carry,
-            actor.apply(params, joint.obs[:, 1, :], temperature=0.0).sample(seed=key),
-        ),
-        initialize=lambda key, joint: (
-            actor.init(key, joint.obs[:, 1, :], temperature=0.0),
-            None,
-        ),
         capacity=8,
         lanes=2,
         match_interval=2,
         references=["stationary"],
         load=lambda ckpt: jax.tree.map(jnp.zeros_like, template),
-        seat=seat,
-        join=join,
-        narrow=narrow,
         temperature=0.0,
     )
     jax.set_mesh(mesh(1))
@@ -439,7 +407,11 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
         ),
     )
     state = state.replace(
-        algorithm_state=state.algorithm_state.replace(algorithm_states=diverged)
+        algorithm_state=state.algorithm_state.replace(
+            algorithm_state=state.algorithm_state.algorithm_state.replace(
+                algorithm_states=diverged
+            )
+        )
     )
     state, logs = podracer.train(state, jax.random.key(2), 1)
     assert float(logs["learner_1/num_admitted"][0]) == 1.0

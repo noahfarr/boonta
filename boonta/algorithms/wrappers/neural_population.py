@@ -14,6 +14,47 @@ def condition(obs: PyTree, strategy: Array, opponent: Array) -> dict[str, PyTree
     return {**obs, "strategy": strategy, "opponent": opponent}
 
 
+@dataclass(frozen=True)
+class Conditioned:
+    algorithm: object
+    size: int
+
+    def conditioned(
+        self, strategy: Array, opponent: Array, timestep: Timestep
+    ) -> Timestep:
+        batch, *_ = timestep.terminated.shape
+        return timestep.replace(
+            obs=condition(
+                timestep.obs,
+                jnp.broadcast_to(strategy, (batch, self.size)),
+                jnp.broadcast_to(opponent, (batch, self.size)),
+            )
+        )
+
+    def init(self, key: Key, timestep: Timestep) -> tuple[PyTree, PyTree]:
+        zeros = jnp.zeros((self.size,), jnp.float32)
+        state, carry = self.algorithm.init(key, self.conditioned(zeros, zeros, timestep))
+        return (state, zeros, zeros), carry
+
+    def step(
+        self,
+        state: tuple[PyTree, Array, Array],
+        carry: PyTree,
+        key: Key,
+        timestep: Timestep,
+        temperature: float = 1.0,
+    ) -> tuple[tuple[PyTree, Array, Array], PyTree, Array, PyTree]:
+        algorithm_state, strategy, opponent = state
+        algorithm_state, carry, action, aux = self.algorithm.step(
+            algorithm_state,
+            carry,
+            key,
+            self.conditioned(strategy, opponent, timestep),
+            temperature,
+        )
+        return (algorithm_state, strategy, opponent), carry, action, aux
+
+
 @struct.dataclass
 class NeuralPopulationState(WrapperState):
     strategies: Array
@@ -93,3 +134,16 @@ class NeuralPopulation(Wrapper):
         )
         algorithm_state = self.algorithm.update(state.algorithm_state, key, transitions)
         return state.replace(algorithm_state=algorithm_state)
+
+    def unwrap(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:
+        return {
+            f"policy:{index}": (
+                Conditioned(self.algorithm, self.size),
+                (
+                    state.algorithm_state,
+                    state.strategies[index],
+                    jnp.zeros((self.size,), jnp.float32),
+                ),
+            )
+            for index in range(1, self.size)
+        }

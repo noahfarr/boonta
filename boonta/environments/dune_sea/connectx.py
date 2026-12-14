@@ -30,7 +30,7 @@ class ConnectX(Environment):
         }
 
     def action_space(self) -> Space:
-        return Space((), jnp.int32, 0, self.columns - 1)
+        return Space((2,), jnp.int32, 0, self.columns - 1)
 
     def time_limit(self) -> int:
         return self.rows * self.columns
@@ -147,10 +147,9 @@ class Negamax:
             return jax.lax.map(child, columns)
         return jax.vmap(child)(columns)
 
-    def move(self, board: Array, key: Key) -> Array:
-        values = self.search(self.game.restore(board[0], 0), self.depth)
-        column = jax.random.categorical(key, jnp.where(values == values.max(), 0.0, -jnp.inf))
-        return jnp.full((2,), column, jnp.int32)
+    def move(self, view: Array, key: Key) -> Array:
+        values = self.search(self.game.restore(view, 0), self.depth)
+        return jax.random.categorical(key, jnp.where(values == values.max(), 0.0, -jnp.inf))
 
     def init(self, key: Key, timestep: Timestep) -> tuple[None, None]:
         return None, None

@@ -7,9 +7,8 @@ import lox
 from flax import struct
 
 from boonta.algorithms import Algorithm
-from boonta.algorithms.wrappers.neural_population import NeuralPopulation
-from boonta.environments.wrappers import Opponent, OpponentState
-from boonta.environments.wrappers.opponent import first, stack
+from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
+from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
@@ -132,8 +131,8 @@ class NeuPLState:
 
 @dataclass
 class NeuPL(Pit):
-    population: NeuralPopulation
-    opponent: Opponent
+    algorithm: Versus
+    environment: Environment
     solver: Callable[[Array], Array] = field(default_factory=PSRONash)
     sink: PyTree | None = None
     match_interval: int = 1
@@ -142,6 +141,10 @@ class NeuPL(Pit):
     window: float = 50.0
     tolerance: float = 0.05
     temperature: float = 1.0
+
+    @property
+    def population(self) -> NeuralPopulation:
+        return self.algorithm.algorithm
 
     @property
     def size(self) -> int:
@@ -172,21 +175,18 @@ class NeuPL(Pit):
         )
         return members.astype(jnp.int32), opponents.astype(jnp.int32)
 
-    def rivals(
+    def opponent_states(
         self, sink: PyTree, params: PyTree, strategies: Array, members: Array, opponents: Array
-    ) -> PyTree:
+    ) -> tuple[PyTree, Array, Array]:
         plays_sink = opponents == 0
-        return {
-            "params": jax.tree.map(
-                lambda sink, trained: jnp.where(
-                    plays_sink.reshape(-1, *(1,) * jnp.ndim(trained)), sink, trained
-                ),
-                sink,
-                params,
+        opponent_params = jax.tree.map(
+            lambda sink, trained: jnp.where(
+                plays_sink.reshape(-1, *(1,) * jnp.ndim(trained)), sink, trained
             ),
-            "strategy": strategies[opponents],
-            "opponent": strategies[members],
-        }
+            sink,
+            params,
+        )
+        return opponent_params, strategies[opponents], strategies[members]
 
     def init(self, key: Key, state) -> NeuPLState:
         num_envs, *_ = state.timestep.terminated.shape
@@ -199,10 +199,7 @@ class NeuPL(Pit):
         sink = params if self.sink is None else self.sink
         strategies = self.solver(jnp.zeros((self.size, self.size), jnp.float32))
         members, opponents = self.sample(sample_key, strategies)
-        blank = jnp.zeros((self.groups, self.size), jnp.float32)
-        _, carry = self.population.algorithm.init(
-            carry_key, self.population.conditioned(blank, blank, state.timestep)
-        )
+        _, carry = self.algorithm.init(carry_key, state.timestep)
         return NeuPLState(
             sink=jax.tree.map(lambda leaf, value: jnp.asarray(value, leaf.dtype), params, sink),
             outcomes=jnp.zeros((self.size, self.size), jnp.float32),
@@ -222,31 +219,46 @@ class NeuPL(Pit):
         members = jax.random.randint(member_key, (self.groups,), 1, self.size)
         opponents = jax.random.randint(opponent_key, (self.groups,), 0, self.size - 1)
         opponents = jnp.where(opponents >= members, opponents + 1, opponents)
-        env_state, timestep = self.opponent.init(init_key)
-        rivals = self.rivals(
+        env_state, timestep = self.environment.init(init_key)
+        opponent_states = self.opponent_states(
             state.sink, algorithm_state.params, state.strategies, members, opponents
         )
-        env_state = self.opponent.update(env_state, update_key, opponents=rivals)
-        population = algorithm_state.replace(
+        population = algorithm_state.algorithm_state.replace(
             strategies=state.strategies, members=members, opponents=opponents
+        )
+        eval_state, eval_carry = self.algorithm.set_opponents(
+            algorithm_state.replace(algorithm_state=population),
+            state.carry,
+            update_key,
+            timestep,
+            opponent_states,
         )
 
         def play(carry, key):
             env_state, timestep, rnn = carry
             act_key, env_key = jax.random.split(key)
-            _, rnn, action, _ = self.population.step(
-                population, rnn, act_key, timestep, self.temperature
+            _, rnn, action, _ = self.algorithm.step(
+                eval_state, rnn, act_key, timestep, self.temperature
             )
-            env_state, timestep = self.opponent.step(env_key, env_state, action)
-            return (env_state, timestep, rnn), (timestep.reward, timestep.done)
+            env_state, timestep = self.environment.step(env_key, env_state, action)
+            seat = self.algorithm.seat
+            return (env_state, timestep, rnn), (
+                timestep.reward[:, seat],
+                timestep.done[:, seat],
+            )
 
         _, (rewards, dones) = jax.lax.scan(
             play,
-            (env_state, timestep, state.carry),
+            (env_state, timestep, eval_carry),
             jax.random.split(play_key, self.evaluation_steps),
         )
         state, scores, counts = state.record(members, opponents, rewards, dones, self.window)
-        evaluated = state.evaluated + self.evaluation_steps * self.opponent.num_envs
+        evaluated = (
+            state.evaluated
+            + self.evaluation_steps
+            * self.environment.num_envs
+            * self.environment.num_agents
+        )
         return state.replace(evaluated=evaluated), scores, counts
 
     def update(
@@ -289,30 +301,27 @@ class NeuPL(Pit):
 
     def __call__(self, key, state):
         pit_state: NeuPLState = state.pit_state
-        algorithm_state = state.algorithm_state.replace(
+        population = state.algorithm_state.algorithm_state.replace(
             strategies=pit_state.strategies,
             members=pit_state.members,
             opponents=pit_state.opponents,
         )
-        rivals = self.rivals(
+        algorithm_state = state.algorithm_state.replace(
+            algorithm_state=population,
+        )
+        opponent_states = self.opponent_states(
             pit_state.sink,
             algorithm_state.params,
             pit_state.strategies,
             pit_state.members,
             pit_state.opponents,
         )
-        environment_state = jax.tree.map(
-            lambda node: (
-                self.opponent.update(node, key, opponents=rivals)
-                if isinstance(node, OpponentState)
-                else node
-            ),
-            state.environment_state,
-            is_leaf=lambda node: isinstance(node, OpponentState),
+        algorithm_state, carry = self.algorithm.set_opponents(
+            algorithm_state, state.carry, key, state.timestep, opponent_states
         )
         return state.replace(
             algorithm_state=algorithm_state,
-            environment_state=environment_state,
+            carry=carry,
             step=state.step + pit_state.evaluated,
             pit_state=pit_state.replace(evaluated=jnp.zeros_like(pit_state.evaluated)),
         )
@@ -321,8 +330,7 @@ class NeuPL(Pit):
 def make(
     algorithm: Algorithm,
     environment: Environment,
-    play,
-    initialize,
+    opponent=None,
     size: int = 8,
     groups: int = 16,
     solver: Callable[[Array], Array] | None = None,
@@ -333,31 +341,26 @@ def make(
     evaluation_steps: int = 64,
     window: float = 50.0,
     tolerance: float = 0.05,
-    seat=first,
-    join=stack,
-    narrow=None,
+    seat: int = 0,
     temperature: float = 1.0,
-) -> tuple[NeuralPopulation, Environment, NeuPL, Lap]:
+) -> tuple[Versus, Environment, NeuPL, Lap]:
+    assert environment.num_agents == 2, (
+        f"NeuPL seats learners against opponents, so it needs an environment with two agents, "
+        f"not {environment.num_agents}"
+    )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
-
-    def initialize_rival(key: Key, joint) -> tuple[PyTree, PyTree]:
-        params, carry = initialize(key, joint)
-        blank = jnp.zeros((size,), jnp.float32)
-        return {"params": params, "strategy": blank, "opponent": blank}, carry
-
-    environment = Opponent(
-        environment,
-        play,
-        initialize_rival,
+    if opponent is None:
+        opponent = Conditioned(Opponent(getattr(algorithm, "unwrapped", algorithm)), size)
+    algorithm = Versus(
+        population,
+        opponent,
         groups=groups,
         seat=seat,
-        join=join,
         temperature=temperature,
-        narrow=narrow,
     )
     pit = NeuPL(
-        population=population,
-        opponent=environment,
+        algorithm=algorithm,
+        environment=environment,
         solver=solver or PSRONash(),
         sink=None if sink is None else load(sink),
         match_interval=match_interval,
@@ -367,4 +370,4 @@ def make(
         tolerance=tolerance,
         temperature=temperature,
     )
-    return population, environment, pit, Lap()
+    return algorithm, environment, pit, Lap()

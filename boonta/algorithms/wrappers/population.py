@@ -100,6 +100,15 @@ class Population(Wrapper):
         )
         return state.replace(algorithm_states=algorithm_states)
 
+    def unwrap(self, state: PopulationState) -> dict[str, tuple[object, PyTree]]:
+        return {
+            f"member:{index}": (
+                self.algorithm,
+                jax.tree.map(lambda leaf: leaf[index], state.algorithm_states),
+            )
+            for index in range(self.count)
+        }
+
     def reset(
         self,
         state: PopulationState,
