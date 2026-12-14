@@ -19,6 +19,7 @@ def make(
     curriculum,
     buffer,
     num_steps,
+    dtype, param_dtype,
     learning_rate: float = 0.0005,
     max_grad_norm: float = 10.0,
     exploration_start: float = 1.0,
@@ -43,18 +44,18 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    lambda obs: obs.astype(jnp.float32),
-                    nn.Conv(16, (3, 3), padding="VALID"),
-                    nn.LayerNorm(),
+                    lambda obs: obs.astype(dtype or jnp.float32),
+                    nn.Conv(16, (3, 3), padding="VALID", dtype=dtype, param_dtype=param_dtype),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(128),
-                    nn.LayerNorm(),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=EpsilonGreedy(nn.Dense(num_actions)),
+        head=EpsilonGreedy(nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(

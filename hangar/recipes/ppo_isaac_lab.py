@@ -1,4 +1,5 @@
 import flax.linen as nn
+import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
@@ -16,6 +17,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype, param_dtype,
     learning_rate: float = 0.001,
     max_grad_norm: float = 1.0,
 ):
@@ -29,25 +31,25 @@ def make(
             actor=Gaussian(
                 nn.Sequential(
                     [
-                        nn.Dense(512),
+                        nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
                         nn.elu,
-                        nn.Dense(256),
+                        nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                         nn.elu,
-                        nn.Dense(128),
+                        nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                         nn.elu,
-                        nn.Dense(2 * action_dim),
+                        nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype),
                     ]
                 )
             ),
             critic=nn.Sequential(
                 [
-                    nn.Dense(512),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
                     nn.elu,
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.elu,
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.elu,
-                    nn.Dense(1),
+                    nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
                 ]
             ),
         ),

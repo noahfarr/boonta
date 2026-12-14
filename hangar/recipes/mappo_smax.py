@@ -16,6 +16,7 @@ def make(
     environment,
     algorithm,
     curriculum,
+    dtype, param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -28,9 +29,9 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
@@ -41,7 +42,7 @@ def make(
             out_axes=-2,
             variable_axes={"params": None},
             split_rngs={"params": False},
-        )(num_actions),
+        )(num_actions, dtype=jnp.float32, param_dtype=param_dtype),
     )
 
     critic = Network(
@@ -49,16 +50,16 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     Flatten(start_dim=-2),
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    nn.Dense(128),
+                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
         head=nn.Sequential(
             [
-                nn.Dense(1),
+                nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
                 lambda value: jnp.broadcast_to(
                     value[..., None, :], (*value.shape[:-1], num_agents, 1)
                 ),

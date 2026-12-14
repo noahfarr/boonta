@@ -13,22 +13,24 @@ from boonta.networks.layers import Flatten
 from . import recipe
 
 
-def observation_extractor():
+def observation_extractor(dtype=None, param_dtype=jnp.float32):
     return nn.Sequential(
         [
-            lambda obs: obs.astype(jnp.float32),
-            nn.Conv(16, (3, 3), padding="VALID"),
+            lambda obs: obs.astype(dtype or jnp.float32),
+            nn.Conv(16, (3, 3), padding="VALID", dtype=dtype, param_dtype=param_dtype),
             nn.relu,
             Flatten(start_dim=-3),
-            nn.Dense(128),
+            nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
             nn.relu,
         ]
     )
 
 
-def curiosity_network(head):
+def curiosity_network(head, dtype=None, param_dtype=jnp.float32):
     return Network(
-        feature_extractor=FeatureExtractor(observation_extractor=observation_extractor()),
+        feature_extractor=FeatureExtractor(
+            observation_extractor=observation_extractor(dtype, param_dtype)
+        ),
         head=head,
     )
 
@@ -40,6 +42,7 @@ def make(
     curriculum,
     intrinsic_reward,
     dtype,
+    param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
 ):
@@ -56,10 +59,26 @@ def make(
         head=ActorCritic(
             actor=Categorical(
                 nn.Sequential(
-                    [nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(num_actions, dtype=jnp.float32)]
+                    [
+                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                        nn.relu,
+                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                        nn.relu,
+                        nn.Dense(
+                            num_actions, dtype=jnp.float32, param_dtype=param_dtype
+                        ),
+                    ]
                 )
             ),
-            critic=nn.Sequential([nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(64, dtype=dtype), nn.relu, nn.Dense(1, dtype=jnp.float32)]),
+            critic=nn.Sequential(
+                [
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                    nn.relu,
+                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
+                    nn.relu,
+                    nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
+                ]
+            ),
         ),
     )
 
@@ -76,7 +95,11 @@ def make(
         if intrinsic_reward.func is RND:
             agent = intrinsic_reward(
                 algorithm=agent,
-                random_network=curiosity_network(nn.Dense(64)),
+                random_network=curiosity_network(
+                    nn.Dense(64, dtype=jnp.float32, param_dtype=param_dtype),
+                    dtype,
+                    param_dtype,
+                ),
                 predictor_network=curiosity_network(
                     nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
                 ),

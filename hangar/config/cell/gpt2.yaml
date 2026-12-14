@@ -7,5 +7,6 @@ cell:
   num_heads: 12
   context_length: 1024
   dtype: ${dtype}
+  param_dtype: ${param_dtype}
 
 torso: ${cell}

@@ -2,6 +2,8 @@ num_steps: 5_000_000
 seed: ${trial:}
 num_processes: 1
 checkpoint: null
+dtype: bfloat16
+param_dtype: float32
 
 num_epochs: 10
 
@@ -15,7 +17,6 @@ mesh:
   num_devices: ${device_count:}
 
 defaults:
-  - base
   - _self_
   - algorithm: ppo
   - environment: gymnax/minatar/breakout

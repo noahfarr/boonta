@@ -3,6 +3,8 @@
 cell:
   _target_: boonta.networks.MinGRUCell
   features: 128
+  dtype: ${dtype}
+  param_dtype: ${param_dtype}
 
 torso:
   _target_: boonta.networks.SSM

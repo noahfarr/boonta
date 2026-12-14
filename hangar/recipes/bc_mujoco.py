@@ -1,4 +1,5 @@
 import flax.linen as nn
+import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
@@ -10,7 +11,9 @@ from boonta.networks import FeatureExtractor, Gaussian, Network
 from . import recipe
 
 
-def make(*, environment, algorithm, curriculum, dataset, learning_rate: float = 0.0003):
+def make(
+    *, environment, algorithm, curriculum, dataset, dtype, param_dtype, learning_rate: float = 0.0003
+):
     env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
     if environment.auto_reset is not None:
@@ -20,14 +23,14 @@ def make(*, environment, algorithm, curriculum, dataset, learning_rate: float = 
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    nn.Dense(256),
+                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
         ),
-        head=Gaussian(nn.Dense(2 * action_dim)),
+        head=Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
     )
 
     agent = instantiate(algorithm)(
