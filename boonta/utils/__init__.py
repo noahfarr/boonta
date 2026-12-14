@@ -1,5 +1,3 @@
-from typing import Literal
-
 import jax
 import jax.numpy as jnp
 import lox
@@ -18,7 +16,6 @@ from .axis import (
     take,
 )
 from .ema import EMA
-from .ensemble import ensemble
 from .huggingface import (
     load_config,
     load_gemma,
@@ -30,22 +27,12 @@ from .huggingface import (
     load_vocab,
     load_weights,
 )
-from .quantization import (
-    QuantizedArray,
-    dequantize,
-    materialize_gradients,
-    quantize,
-    quantized_dot_general,
-    quantizing,
-)
 from .checkpoint import filter_tree, load_checkpoint, resolve_checkpoint, save_checkpoint
-from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
 from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
-    "QuantizedArray",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",
@@ -53,14 +40,10 @@ __all__ = [
     "canonicalize_dtype",
     "concatenate",
     "conditional_update",
-    "dequantize",
-    "ensemble",
     "filter_tree",
-    "get_attention_implementation",
     "load_checkpoint",
     "resolve_checkpoint",
     "save_checkpoint",
-    "SystemMonitor",
     "load_config",
     "load_gemma",
     "load_pi0",
@@ -74,9 +57,6 @@ __all__ = [
     "mesh",
     "get_partition_spec",
     "place",
-    "quantize",
-    "quantized_dot_general",
-    "quantizing",
     "remove_batch_axis",
     "remove_feature_axis",
     "remove_time_axis",
@@ -92,28 +72,6 @@ def conditional_update(new_tensors, old_tensors, condition):
     return jax.tree.map(
         lambda new, old: jnp.where(condition, new, old), new_tensors, old_tensors
     )
-
-
-def get_attention_implementation(
-    head_dim, *lengths
-) -> tuple[Literal["xla", "cudnn"], jnp.dtype]:
-    capabilities = [
-        float(device.compute_capability)
-        for device in jax.local_devices()
-        if device.platform == "gpu" and "nvidia" in device.device_kind.lower()
-    ]
-    if not capabilities:
-        return "xla", jnp.float32
-    capability = min(capabilities)
-    limit = 256 if capability >= 9.0 else 128
-    if (
-        capability >= 8.0
-        and head_dim % 8 == 0
-        and head_dim <= limit
-        and all(length % 2 == 0 for length in lengths)
-    ):
-        return "cudnn", jnp.bfloat16
-    return "xla", jnp.float32
 
 
 def log_schedule(schedule, prefix):

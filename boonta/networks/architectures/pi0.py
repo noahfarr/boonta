@@ -5,7 +5,8 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
-from boonta.utils import add_time_axis, get_attention_implementation
+from boonta.utils import add_time_axis
+from ..kernels import get_attention_implementation
 from boonta.utils.typing import Array, Dtype
 
 from ..blocks import (GLU, joint_attention_mask, rotary_positional_embedding,

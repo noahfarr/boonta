@@ -10,7 +10,7 @@ from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
 
 from boonta.utils.checkpoint import load_checkpoint, resolve_checkpoint
-from boonta.utils.wandb import load_artifact
+from hangar.scripts.wandb import load_artifact
 from hangar import recipes
 
 

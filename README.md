@@ -122,7 +122,7 @@ uv sync --no-dev --extra hangar     # the core, plus Hydra to run the configs in
 | `huggingface` | huggingface-hub, tokenizers, safetensors, Jinja2 | loading Qwen3, Gemma, SigLIP and π0 weights |
 | `trueskill` | TrueSkill | the `TrueSkill` artifact |
 | `tensorboard` | tensorboard, tensorboardX | `TensorboardLogger` |
-| `wandb` | wandb, pandas, joblib, tqdm | `WandbLogger` and `boonta.utils.wandb` |
+| `wandb` | wandb, pandas, joblib, tqdm | `WandbLogger` and `hangar/scripts/wandb.py` |
 | `chat` | Textual, plus `huggingface` | the chat scripts in `hangar/scripts` |
 
 Environment suites that need their own packages come as extras too, such as `craftax`. `uv sync` installs exactly the extras it is given, so pass every one you use in one command, for example `uv sync --extra hangar --extra gymnax --extra craftax`. Plain `uv sync` also installs the `dev` group: pytest and the packages the tests import.

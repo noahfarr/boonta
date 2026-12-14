@@ -9,11 +9,19 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
-from boonta.networks import (Categorical, Chunk, Chunked, LoRA, Network, Qwen3,
-                             Unembed)
+from boonta.networks import (
+    Categorical,
+    Chunk,
+    Chunked,
+    LoRA,
+    Network,
+    Qwen3,
+    Unembed,
+    materialize_gradients,
+    quantize,
+)
 from boonta.networks.pretrained import init_fn
-from boonta.utils import (load_config, load_qwen3, load_tokenizer,
-                          load_weights, materialize_gradients, quantize)
+from boonta.utils import load_config, load_qwen3, load_tokenizer, load_weights
 
 from . import recipe
 

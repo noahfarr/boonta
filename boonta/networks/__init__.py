@@ -14,9 +14,17 @@ from .blocks import (FFN, GLU, RNN, SSM, RTUCarry, RTUCell, AdaptiveRMSNorm, Blo
 from . import distributions
 from .feature_extractor import FeatureExtractor
 from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
-from .kernels import get_scan_implementation
+from .kernels import get_attention_implementation, get_scan_implementation
 from .network import Network
 from .pretrained import Pretrained
+from .quantization import (
+    QuantizedArray,
+    dequantize,
+    materialize_gradients,
+    quantize,
+    quantized_dot_general,
+    quantizing,
+)
 from .stacks import llama, repeat
 from .unembed import Unembed
 
@@ -49,6 +57,7 @@ __all__ = [
     "PatchEmbedding",
     "Pretrained",
     "Projection",
+    "QuantizedArray",
     "QueryKeyNorm",
     "Qwen3",
     "RNNCellBase",
@@ -70,10 +79,16 @@ __all__ = [
     "ViT",
     "ViTLayer",
     "causal_attention_mask",
+    "dequantize",
     "distributions",
+    "get_attention_implementation",
     "get_scan_implementation",
     "joint_attention_mask",
     "llama",
+    "materialize_gradients",
+    "quantize",
+    "quantized_dot_general",
+    "quantizing",
     "reset_carry",
     "rotary_positional_embedding",
     "sinusoidal_time_embedding",

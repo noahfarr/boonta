@@ -1114,7 +1114,7 @@ def test_an_artifact_seed_can_be_built_from_a_step_count_beyond_32_bits():
 
 
 def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):
-    from boonta.utils import system_monitor
+    from hangar import system_monitor
 
     clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
@@ -1125,7 +1125,7 @@ def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkey
 
 
 def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monkeypatch):
-    from boonta.utils import system_monitor
+    from hangar import system_monitor
 
     clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
