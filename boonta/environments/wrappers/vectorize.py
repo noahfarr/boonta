@@ -12,9 +12,9 @@ class Vectorize(Wrapper):
         from .batched import Batched
 
         super().__init__(env)
-        assert not self.wraps(
-            Batched
-        ), "Vectorize cannot wrap a Batched environment; it already produces batches"
+        assert not self.wraps(Batched), (
+            "Vectorize cannot wrap a Batched environment; it already produces batches"
+        )
         self.num_envs = num_envs
 
     def init(self, key: Key) -> tuple[PyTree, Any]:

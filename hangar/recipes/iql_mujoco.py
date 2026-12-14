@@ -3,8 +3,7 @@ import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
-from boonta import datasets
-from boonta import environments
+from boonta import datasets, environments
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 from boonta.networks.layers import Identity
@@ -20,7 +19,8 @@ def make(
     curriculum,
     dataset,
     num_steps,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     actor_learning_rate: float = 0.0003,
     critic_learning_rate: float = 0.0003,
     value_learning_rate: float = 0.0003,
@@ -44,7 +44,9 @@ def make(
         head=Gaussian(
             nn.Sequential(
                 [
-                    nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype),
+                    nn.Dense(
+                        2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype
+                    ),
                     lambda x: jnp.concatenate(
                         [jnp.tanh(x[..., :action_dim]), x[..., action_dim:]], axis=-1
                     ),

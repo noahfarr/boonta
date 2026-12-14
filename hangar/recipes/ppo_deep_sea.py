@@ -4,8 +4,11 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import (FlattenObservation,
-                                          RecordEpisodeStatistics, Stagger)
+from boonta.environments.wrappers import (
+    FlattenObservation,
+    RecordEpisodeStatistics,
+    Stagger,
+)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
 
 from . import recipe
@@ -16,7 +19,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 3e-4,
     max_grad_norm: float = 0.5,
 ):
@@ -39,7 +43,9 @@ def make(
             ),
         ),
         head=ActorCritic(
-            actor=Categorical(nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)),
+            actor=Categorical(
+                nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)
+            ),
             critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
         ),
     )

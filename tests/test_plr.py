@@ -2,37 +2,48 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import numpy as np
-
 import zoo
+from dummies import Dial
+
+from boonta import Timestep, Trajectory
 from boonta.algorithms.ppo import PPO
 from boonta.curricula import plr
-from boonta.curricula.plr import (PLR, LevelBuffer, maximum_monte_carlo,
-                                  positive_value_loss)
-from boonta.environments.wrappers import (RecordEpisodeStatistics,
-                                          SameStepAutoReset)
+from boonta.curricula.plr import (
+    PLR,
+    LevelBuffer,
+    maximum_monte_carlo,
+    positive_value_loss,
+)
+from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
 from boonta.networks import ActorCritic, Network
 from boonta.podracers import anakin
-from boonta import Timestep, Trajectory
 from boonta.utils import mesh
-from dummies import Dial
 
 
 def test_rank_weights_are_inverse_ranks_sharpened_by_the_temperature():
     scored = buffer([3.0, 1.0, 2.0, 7.0], [0, 0, 0, 0], 3, 0)
-    np.testing.assert_allclose(pit().rank_weights(scored), np.array([6, 2, 3, 0]) / 11, rtol=1e-6)
     np.testing.assert_allclose(
-        pit(temperature=0.5).rank_weights(scored), np.array([36, 4, 9, 0]) / 49, rtol=1e-6
+        pit().rank_weights(scored), np.array([6, 2, 3, 0]) / 11, rtol=1e-6
+    )
+    np.testing.assert_allclose(
+        pit(temperature=0.5).rank_weights(scored),
+        np.array([36, 4, 9, 0]) / 49,
+        rtol=1e-6,
     )
 
 
 def test_staleness_weights_follow_episodes_since_each_level_was_played():
     played = buffer([0.0] * 4, [2, 5, 0, 9], 3, 6)
-    np.testing.assert_allclose(pit().staleness_weights(played), np.array([4, 1, 6, 0]) / 11, rtol=1e-6)
+    np.testing.assert_allclose(
+        pit().staleness_weights(played), np.array([4, 1, 6, 0]) / 11, rtol=1e-6
+    )
 
 
 def test_staleness_is_uniform_over_the_buffer_when_nothing_is_stale():
     played = buffer([0.0] * 4, [6, 6, 6, 0], 3, 6)
-    np.testing.assert_allclose(pit().staleness_weights(played), [1 / 3, 1 / 3, 1 / 3, 0])
+    np.testing.assert_allclose(
+        pit().staleness_weights(played), [1 / 3, 1 / 3, 1 / 3, 0]
+    )
 
 
 def test_priority_mixes_rank_and_staleness():
@@ -41,15 +52,23 @@ def test_priority_mixes_rank_and_staleness():
 
 
 def test_an_empty_buffer_has_no_weight():
-    np.testing.assert_array_equal(pit().replay_weights(buffer([0.0, 0.0, 0.0], [0, 0, 0], 0, 0)), 0.0)
+    np.testing.assert_array_equal(
+        pit().replay_weights(buffer([0.0, 0.0, 0.0], [0, 0, 0], 0, 0)), 0.0
+    )
 
 
 def rollout():
     theta = jnp.array([[2, 2, -1], [2, 2, 0], [5, 2, 0], [5, 2, 0]])
     done = jnp.array([[0, 0, 1], [1, 0, 0], [0, 1, 0], [1, 0, 0]], bool)
-    reward = jnp.array([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [3.0, 5.0, 0.0]])
-    advantages = jnp.array([[1.0, 0.5, 9.0], [-1.0, 0.5, 0.0], [2.0, -3.0, 0.0], [4.0, 9.0, 0.0]])
-    values = jnp.array([[1.0, 3.0, 9.0], [3.0, 3.0, 0.0], [0.0, 3.0, 0.0], [2.0, 9.0, 0.0]])
+    reward = jnp.array(
+        [[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [3.0, 5.0, 0.0]]
+    )
+    advantages = jnp.array(
+        [[1.0, 0.5, 9.0], [-1.0, 0.5, 0.0], [2.0, -3.0, 0.0], [4.0, 9.0, 0.0]]
+    )
+    values = jnp.array(
+        [[1.0, 3.0, 9.0], [3.0, 3.0, 0.0], [0.0, 3.0, 0.0], [2.0, 9.0, 0.0]]
+    )
     pad = lambda leaf: jnp.concatenate([jnp.zeros_like(leaf[:1]), leaf], axis=0)
     timesteps = Timestep(
         obs=jnp.zeros((5, 3)),
@@ -63,7 +82,9 @@ def rollout():
 
 def test_each_finished_episode_is_scored_on_the_level_it_played():
     transitions, values, advantages = rollout()
-    counted = jax.tree.map(np.asarray, pit().score_episodes(transitions, values, advantages))
+    counted = jax.tree.map(
+        np.asarray, pit().score_episodes(transitions, values, advantages)
+    )
     np.testing.assert_array_equal(counted.episodes, [0, 0, 2, 0, 0, 1])
     np.testing.assert_allclose(counted.regret[[2, 5]], [0.5 + 1 / 3, 3.0], rtol=1e-6)
     np.testing.assert_allclose(counted.value[[2, 5]], [5.0, 1.0], rtol=1e-6)
@@ -122,7 +143,8 @@ def test_a_fresh_level_replaces_the_lowest_weighted_level_only_if_it_scores_high
     scored, counted = fresh([0, 0, 0, 2.0, 0.5, -jnp.inf])
     state, num_admitted = pit().admit(
         buffer([1.0, 5.0, 3.0], [10, 10, 10], 3, 10, levels, admit=True),
-        counted, scored,
+        counted,
+        scored,
     )
     np.testing.assert_array_equal(state.scores, [2.0, 5.0, 3.0])
     np.testing.assert_array_equal(state.levels[:3], [30.0, 10.0, 20.0])
@@ -135,7 +157,8 @@ def test_any_scored_fresh_level_enters_a_buffer_that_is_not_full():
     scored, counted = fresh([0, 0, 0, -5.0, -jnp.inf, -jnp.inf])
     state, num_admitted = pit().admit(
         buffer([7.0, -jnp.inf, -jnp.inf], [0, 0, 0], 1, 3, levels, admit=True),
-        counted, scored,
+        counted,
+        scored,
     )
     assert int(state.num_levels) == 2 and int(num_admitted) == 1
     np.testing.assert_array_equal(state.scores[:2], [7.0, -5.0])
@@ -147,18 +170,29 @@ def test_nothing_is_admitted_after_a_replay_rollout():
     scored, counted = fresh([0, 0, 0, 9.0, 9.0, 9.0])
     state, num_admitted = pit().admit(
         buffer([1.0, -jnp.inf, -jnp.inf], [0, 0, 0], 1, 3, levels),
-        counted, scored,
+        counted,
+        scored,
     )
-    assert int(state.num_levels) == 1 and int(num_admitted) == 0 and int(state.episodes) == 3
+    assert (
+        int(state.num_levels) == 1
+        and int(num_admitted) == 0
+        and int(state.episodes) == 3
+    )
 
 
 def test_a_replayed_level_takes_its_new_score_and_best_return():
-    counted = pit().score_episodes(*rollout()).replace(
-        episodes=jnp.array([0, 2, 0, 0, 0, 0], jnp.float32),
-        returns=jnp.array([0, 4.0, 0, 0, 0, 0]),
+    counted = (
+        pit()
+        .score_episodes(*rollout())
+        .replace(
+            episodes=jnp.array([0, 2, 0, 0, 0, 0], jnp.float32),
+            returns=jnp.array([0, 4.0, 0, 0, 0, 0]),
+        )
     )
     scored = jnp.array([0, 9.0, 0, 0, 0, 0])
-    state = pit().update_scores(buffer([1.0, 5.0, 3.0], [1, 2, 3], 3, 10), counted, scored)
+    state = pit().update_scores(
+        buffer([1.0, 5.0, 3.0], [1, 2, 3], 3, 10), counted, scored
+    )
     np.testing.assert_array_equal(state.scores, [1.0, 9.0, 3.0])
     np.testing.assert_array_equal(state.returns[1], 4.0)
     np.testing.assert_array_equal(state.timestamps, [1, 2, 3])
@@ -175,7 +209,9 @@ def test_each_replay_draw_counts_an_episode_and_marks_its_level_as_just_played()
 
 
 def test_replay_draws_only_from_the_filled_part_of_the_buffer():
-    state = pit(num_envs=8).sample_levels(buffer([1.0, 5.0, 3.0], [0, 0, 0], 1, 0), jax.random.key(0))
+    state = pit(num_envs=8).sample_levels(
+        buffer([1.0, 5.0, 3.0], [0, 0, 0], 1, 0), jax.random.key(0)
+    )
     np.testing.assert_array_equal(state.level_indices, 0)
     assert int(state.timestamps[0]) == 8
 
@@ -258,7 +294,9 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     assert int(state.pit_state.num_levels) == 4
 
     evaluated, _ = podracer.evaluate(state, jax.random.key(2), 4)
-    for kept, held in zip(jax.tree.leaves(state.pit_state), jax.tree.leaves(evaluated.pit_state)):
+    for kept, held in zip(
+        jax.tree.leaves(state.pit_state), jax.tree.leaves(evaluated.pit_state)
+    ):
         np.testing.assert_array_equal(kept, held)
     np.testing.assert_array_equal(
         evaluated.environment_state.env_state.upcoming, state.pit_state.level_indices

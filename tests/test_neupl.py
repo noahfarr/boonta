@@ -11,6 +11,7 @@ from flax import struct
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
+from boonta import Timestep, Trajectory
 from boonta.algorithms.ppo import PPO
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation, condition
 from boonta.curricula import neupl
@@ -19,7 +20,6 @@ from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.podracers import anakin
-from boonta import Timestep, Trajectory
 from boonta.utils import mesh
 
 SIZE = 4
@@ -86,7 +86,9 @@ NETWORK = Network(
 def conditioned(obs, strategy, opponent):
     batch, *_ = obs.shape
     return condition(
-        obs, jnp.broadcast_to(strategy, (batch, SIZE)), jnp.broadcast_to(opponent, (batch, SIZE))
+        obs,
+        jnp.broadcast_to(strategy, (batch, SIZE)),
+        jnp.broadcast_to(opponent, (batch, SIZE)),
     )
 
 
@@ -127,7 +129,9 @@ def build(num_envs=128, groups=16, devices=1, **kwargs):
 
 
 def policy(state, index):
-    obs = conditioned(jnp.zeros((1, 1)), state.pit_state.strategies[index], jnp.zeros((SIZE,)))
+    obs = conditioned(
+        jnp.zeros((1, 1)), state.pit_state.strategies[index], jnp.zeros((SIZE,))
+    )
     dist, _ = NETWORK.apply(state.algorithm_state.params, obs, temperature=1.0)
     return np.asarray(dist.probs[0])
 
@@ -160,7 +164,9 @@ def test_psro_nash_splits_its_weight_evenly_between_duplicate_policies():
         ]
     )
     strategies = np.asarray(PSRONash()(rock_paper_scissors_scissors))
-    np.testing.assert_allclose(strategies[4], [1 / 3, 1 / 3, 1 / 6, 1 / 6, 0.0], atol=2e-3)
+    np.testing.assert_allclose(
+        strategies[4], [1 / 3, 1 / 3, 1 / 6, 1 / 6, 0.0], atol=2e-3
+    )
 
 
 def test_fictitious_play_responds_to_the_uniform_mixture_before_it():
@@ -191,7 +197,11 @@ def test_record_counts_only_finished_episodes_and_keeps_payoffs_antisymmetric():
     rewards = jnp.ones((3, 8))
     dones = jnp.zeros((3, 8), bool).at[1].set(True)
     pit, scores, counts = pit.record(
-        jnp.array([1, 3], jnp.int32), jnp.array([0, 2], jnp.int32), rewards, dones, window=100.0
+        jnp.array([1, 3], jnp.int32),
+        jnp.array([0, 2], jnp.int32),
+        rewards,
+        dones,
+        window=100.0,
     )
     np.testing.assert_allclose(counts, [4.0, 4.0])
     np.testing.assert_allclose(scores, [8.0, 8.0])
@@ -235,8 +245,12 @@ def test_learners_never_play_the_sink_and_only_face_earlier_policies():
         opponents = np.asarray(state.pit_state.opponents)
         assert (members > 0).all()
         assert (opponents < members).all()
-    np.testing.assert_allclose(state.algorithm_state.strategies, state.pit_state.strategies)
-    np.testing.assert_array_equal(state.algorithm_state.opponents, state.pit_state.opponents)
+    np.testing.assert_allclose(
+        state.algorithm_state.strategies, state.pit_state.strategies
+    )
+    np.testing.assert_array_equal(
+        state.algorithm_state.opponents, state.pit_state.opponents
+    )
 
 
 def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
@@ -256,7 +270,9 @@ def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
     state, logs = podracer.train(state, jax.random.key(1), 150)
     assert policy(state, 1)[PAPER] > 0.8
     assert policy(state, 2)[SCISSORS] > 0.8
-    np.testing.assert_allclose(state.pit_state.strategies[1], [1.0, 0.0, 0.0, 0.0], atol=1e-3)
+    np.testing.assert_allclose(
+        state.pit_state.strategies[1], [1.0, 0.0, 0.0, 0.0], atol=1e-3
+    )
     assert float(state.pit_state.strategies[2, PAPER]) > 0.9
 
 
@@ -268,7 +284,9 @@ def test_neupl_runs_sharded_across_devices():
 
 
 def test_neupl_config_instantiates_the_curriculum():
-    config = OmegaConf.load(Path(__file__).parents[1] / "hangar/config/curriculum/neupl.yaml")
+    config = OmegaConf.load(
+        Path(__file__).parents[1] / "hangar/config/curriculum/neupl.yaml"
+    )
     make = instantiate(config)
     assert make.func is neupl.make
     assert isinstance(make.keywords["solver"], PSRONash)

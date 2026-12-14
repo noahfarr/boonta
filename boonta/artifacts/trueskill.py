@@ -201,22 +201,23 @@ class TrueSkill:
             )
         return np.asarray(scores)
 
-    def __call__(self, key: Key, podracer: object, state: PyTree, logs: dict) -> Metrics:
+    def __call__(
+        self, key: Key, podracer: object, state: PyTree, logs: dict
+    ) -> Metrics:
         leaves, _ = jax.tree_util.tree_flatten_with_path(
             {
                 "learner": Agent(podracer.algorithm, state.algorithm_state),
                 **self.opponents,
             },
-            is_leaf=lambda x: isinstance(x, Agent)
-            and not isinstance(x.algorithm, AlgorithmWrapper),
+            is_leaf=lambda x: (
+                isinstance(x, Agent) and not isinstance(x.algorithm, AlgorithmWrapper)
+            ),
         )
         players = {
             "/".join(k.key for k in path if k.key): agent for path, agent in leaves
         }
         learners = {
-            name
-            for name in players
-            if name == "learner" or name.startswith("learner/")
+            name for name in players if name == "learner" or name.startswith("learner/")
         }
         for name in players:
             self.ratings.setdefault(name, RATER.create_rating())
@@ -227,7 +228,11 @@ class TrueSkill:
         data, results = {}, []
         for index, (first, second) in enumerate(pairs):
             scores = self.score(
-                podracer.environment, players, first, second, jax.random.fold_in(key, index)
+                podracer.environment,
+                players,
+                first,
+                second,
+                jax.random.fold_in(key, index),
             )
             results.extend((first, second, float(score)) for score in scores)
             for learner, rival, score in (

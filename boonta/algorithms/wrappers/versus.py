@@ -123,9 +123,7 @@ class Versus(Wrapper):
             (opponent_carry, opponent_action),
         )
         actions = (
-            (action, opponent_action)
-            if self.seat == 0
-            else (opponent_action, action)
+            (action, opponent_action) if self.seat == 0 else (opponent_action, action)
         )
         return (
             state.replace(algorithm_state=algorithm_state),

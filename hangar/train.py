@@ -12,7 +12,11 @@ from omegaconf import OmegaConf
 from hangar import recipes
 
 
-@hydra.main(version_base=None, config_path=str(Path(__file__).parent / "config"), config_name="train")
+@hydra.main(
+    version_base=None,
+    config_path=str(Path(__file__).parent / "config"),
+    config_name="train",
+)
 def main(cfg):
     if cfg.num_processes > 1:
         jax.distributed.initialize(num_processes=cfg.num_processes)
@@ -58,7 +62,9 @@ def main(cfg):
     state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
     params = getattr(state.algorithm_state, "params", None)
     if params is not None:
-        logger.log_summary({"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))})
+        logger.log_summary(
+            {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
+        )
 
     epoch, remainder = divmod(
         int(jax.device_get(state.step)),

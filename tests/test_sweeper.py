@@ -48,7 +48,9 @@ def test_explicit_center_wins():
 )
 def test_round_trip_through_basic(distribution, low, high, value):
     built = space(entry(distribution, low, high))
-    assert math.isclose(built.param_from_basic(built.basic_from_param(value)), value, rel_tol=1e-6)
+    assert math.isclose(
+        built.param_from_basic(built.basic_from_param(value)), value, rel_tol=1e-6
+    )
 
 
 def test_pow2_snaps_to_powers_of_two():
@@ -82,7 +84,9 @@ def test_explicit_params_win():
     assert set(params) == {"x", "y"}
     assert params["y"].distribution == Distribution.uniform
     assert (params["y"].min, params["y"].max) == (0.0, 1.0)
-    replaced = search(overrides=["++hydra.sweeper.params={y:{distribution:uniform,min:0,max:1}}"])
+    replaced = search(
+        overrides=["++hydra.sweeper.params={y:{distribution:uniform,min:0,max:1}}"]
+    )
     assert set(replaced.params) == {"y"}
 
 

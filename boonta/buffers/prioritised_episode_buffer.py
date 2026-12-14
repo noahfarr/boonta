@@ -54,9 +54,7 @@ def sample(
     flat = jax.random.choice(key, size * time, (sample_batch_size,), p=probabilities)
     return PrioritisedTrajectoryBufferSample(
         experience=pack(
-            window(
-                state.experience, flat // time, flat % time, sample_sequence_length
-            )
+            window(state.experience, flat // time, flat % time, sample_sequence_length)
         ),
         indices=flat,
         probabilities=jnp.take(probabilities, flat),

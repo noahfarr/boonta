@@ -11,13 +11,17 @@ from types import SimpleNamespace
 import jax
 import numpy as np
 import pytest
+from dummies import publish
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
-from hydra.errors import ConfigCompositionException, InstantiationException, MissingConfigException
+from hydra.errors import (
+    ConfigCompositionException,
+    InstantiationException,
+    MissingConfigException,
+)
 from hydra.utils import instantiate
 
 from boonta.algorithms.wrappers import RND
-from dummies import publish
 from hangar import recipes
 
 ROOT = Path(__file__).parents[1]
@@ -40,7 +44,11 @@ def rom(path):
 
 def supplied(variable):
     path = os.environ.get(variable)
-    return None if path and Path(path).exists() else f"needs a ROM at ${variable}, which is not committed"
+    return (
+        None
+        if path and Path(path).exists()
+        else f"needs a ROM at ${variable}, which is not committed"
+    )
 
 
 def cached(repo_id):
@@ -112,7 +120,10 @@ def kinetix_dataset(directory):
     }
     records = np.zeros(
         trajectories,
-        [(name, value.dtype, (steps, 1, *value.shape[1:])) for name, value in fields.items()],
+        [
+            (name, value.dtype, (steps, 1, *value.shape[1:]))
+            for name, value in fields.items()
+        ],
     )
     for name, value in fields.items():
         records[name] = value[:, None]
@@ -138,9 +149,15 @@ def fineweb_dataset(directory):
     path = directory / "train.bin"
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
-        f"dataset.dataset_id={path}", "dataset.kwargs.pool_size=4",
-        "dataset.kwargs.length=16", "algorithm.batch_size=4", "recipe.vocab_size=32",
-        "cell.features=16", "cell.num_layers=1", "cell.num_heads=2", "cell.context_length=16",
+        f"dataset.dataset_id={path}",
+        "dataset.kwargs.pool_size=4",
+        "dataset.kwargs.length=16",
+        "algorithm.batch_size=4",
+        "recipe.vocab_size=32",
+        "cell.features=16",
+        "cell.num_layers=1",
+        "cell.num_heads=2",
+        "cell.context_length=16",
         "dtype=float32",
     ]
 
@@ -184,7 +201,12 @@ CASES = [
     ("recurrent_ppo", "jaxued/pendulum", installed("jaxued"), False),
     ("ppo", "jumanji/sokoban", installed("jumanji"), False),
     ("recurrent_ppo", "jumanji/sokoban", installed("jumanji"), False),
-    ("ppo", "mujoco_playground/dm_control_suite/cartpole_balance", installed("mujoco_playground"), False),
+    (
+        "ppo",
+        "mujoco_playground/dm_control_suite/cartpole_balance",
+        installed("mujoco_playground"),
+        False,
+    ),
     ("ppo", "craftax/craftax_classic/symbolic", installed("craftax"), few_resets),
     ("ppo", "jaxtari/pong", installed("jaxtari"), few_resets),
     ("ppo", "xland_minigrid/minigrid/empty_5x5", installed("xminigrid"), False),
@@ -241,7 +263,10 @@ def shrink(cfg):
 
 
 def test_every_recipe_has_a_smoke_case():
-    covered = {configure(algorithm, environment).recipe._target_ for algorithm, environment, *_ in CASES}
+    covered = {
+        configure(algorithm, environment).recipe._target_
+        for algorithm, environment, *_ in CASES
+    }
     served = {
         f"{module.name}.make"
         for module in pkgutil.iter_modules(recipes.__path__, f"{recipes.__name__}.")
@@ -251,7 +276,9 @@ def test_every_recipe_has_a_smoke_case():
 
 
 def test_a_combination_no_recipe_serves_fails_to_compose():
-    with pytest.raises(MissingConfigException, match="recipe/dqn/brax/mujoco/ant/default"):
+    with pytest.raises(
+        MissingConfigException, match="recipe/dqn/brax/mujoco/ant/default"
+    ):
         configure("dqn", "brax/mujoco/ant")
     with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
         configure("dqn", MINATAR, "intrinsic_reward=rnd")
@@ -289,12 +316,20 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     assert default.hydra.runtime.choices.recipe == "ppo/kinetix/kinetix/default"
     assert plr.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/plr"
     assert plr.environment.num_envs == default.environment.num_envs
-    assert plr.curriculum.generate_level._target_ == "boonta.environments.kinetix.level_sampler"
-    with pytest.raises(MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"):
+    assert (
+        plr.curriculum.generate_level._target_
+        == "boonta.environments.kinetix.level_sampler"
+    )
+    with pytest.raises(
+        MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"
+    ):
         configure("ppo", MINATAR, "curriculum=plr")
     maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=plr")
     assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/plr"
-    assert maze.environment.num_envs == configure("recurrent_ppo", "jaxued/maze").environment.num_envs
+    assert (
+        maze.environment.num_envs
+        == configure("recurrent_ppo", "jaxued/maze").environment.num_envs
+    )
     cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=plr")
     assert cartpole.curriculum.replay_probability == 0.8
 
@@ -324,7 +359,11 @@ def test_carbs_reads_the_search_space():
 @pytest.mark.parametrize(
     "algorithm, environment, missing, extra",
     [
-        pytest.param(*case, id=f"{case[0]}-{case[1]}", marks=pytest.mark.skipif(case[2] is not None, reason=str(case[2])))
+        pytest.param(
+            *case,
+            id=f"{case[0]}-{case[1]}",
+            marks=pytest.mark.skipif(case[2] is not None, reason=str(case[2])),
+        )
         for case in CASES
     ],
 )
@@ -363,7 +402,9 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 1)
     assert "rnd/distillation_error" in logs
-    assert np.isfinite(np.asarray(logs["rnd/distillation_error"], dtype=np.float64)).all()
+    assert np.isfinite(
+        np.asarray(logs["rnd/distillation_error"], dtype=np.float64)
+    ).all()
     podracer.close(state)
 
 
@@ -381,7 +422,6 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
     with pytest.raises(InstantiationException, match="someone/else"):
         instantiate(cfg.recipe)
     assert loaded == ["someone/else"]
-
 
 
 @pytest.mark.parametrize(
@@ -427,7 +467,9 @@ def test_kinetix_entities_see_the_previous_action_only_when_asked(prior):
         "mask": jnp.ones((1, 1, len(values)), bool),
     }
     action = jnp.zeros((1, 1, len(values)), jnp.int32)
-    entities = Entities(features=16, num_layers=1, num_heads=2, values=values, prior=prior)
+    entities = Entities(
+        features=16, num_layers=1, num_heads=2, values=values, prior=prior
+    )
     params = entities.init(jax.random.key(0), obs, action)
     assert ("Embed_0" in params["params"]) == prior
 
@@ -437,8 +479,7 @@ def test_kinetix_evaluation_reports_a_success_rate():
     import jax.numpy as jnp
     import lox
 
-    from boonta.environments.wrappers import (RecordEpisodeStatistics,
-                                              SameStepAutoReset)
+    from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
     from hangar.recipes.recurrent_bc_kinetix import Scored, cardinality
 
     static, env = kinetix_environment()
@@ -475,7 +516,9 @@ def test_kinetix_restarts_at_the_level_it_is_given_and_observes_it():
     state = env.update(state, jax.random.key(2), theta=level)
     for started, given in zip(jax.tree.leaves(state), jax.tree.leaves(level)):
         np.testing.assert_array_equal(started, given)
-    for seen, shown in zip(jax.tree.leaves(env.observe(state)), jax.tree.leaves(timestep.obs)):
+    for seen, shown in zip(
+        jax.tree.leaves(env.observe(state)), jax.tree.leaves(timestep.obs)
+    ):
         np.testing.assert_array_equal(seen, shown)
 
 
@@ -486,7 +529,9 @@ def test_kinetix_holdout_draws_distinct_levels():
     names = OmegaConf.load(CONFIG / "environment/kinetix/holdout_m.yaml").env_id
     assert len(names) == 24
     _, env = kinetix_environment(list(names))
-    seen = [np.asarray(env.init(jax.random.key(seed))[1].obs.polygons) for seed in range(12)]
+    seen = [
+        np.asarray(env.init(jax.random.key(seed))[1].obs.polygons) for seed in range(12)
+    ]
     assert any(not np.array_equal(seen[0], other) for other in seen[1:])
 
 
@@ -503,7 +548,9 @@ def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
     _, reference = kinetix_environment()[1].init(jax.random.key(0))
     state = podracer.init(jax.random.key(1))
     polygons = np.asarray(state.timestep.obs["entities"].polygons)
-    np.testing.assert_allclose(polygons, np.broadcast_to(reference.obs.polygons, polygons.shape))
+    np.testing.assert_allclose(
+        polygons, np.broadcast_to(reference.obs.polygons, polygons.shape)
+    )
 
     state, _ = podracer.evaluate(state, jax.random.key(2), 4)
     podracer.close(state)

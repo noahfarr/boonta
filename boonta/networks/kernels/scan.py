@@ -24,16 +24,13 @@ def _forward(a: Array, b: Array, init: Array) -> Array:
         lanes = pl.ds(jax.lax.axis_index("group") * BLOCK, BLOCK)
 
         def body(t, carry):
-            carry = (
-                a_ref[row, t, lanes].astype(jnp.float32) * carry
-                + b_ref[row, t, lanes].astype(jnp.float32)
-            )
+            carry = a_ref[row, t, lanes].astype(jnp.float32) * carry + b_ref[
+                row, t, lanes
+            ].astype(jnp.float32)
             out_ref[row, t, lanes] = carry.astype(out_ref.dtype)
             return carry
 
-        jax.lax.fori_loop(
-            0, steps, body, init_ref[row, lanes].astype(jnp.float32)
-        )
+        jax.lax.fori_loop(0, steps, body, init_ref[row, lanes].astype(jnp.float32))
 
     return kernel(a, b, init)
 
@@ -83,7 +80,11 @@ def _scan_bwd(residual, cotangent):
     db = _backward(a, cotangent)
     shifted = jnp.concatenate([init[:, None], h[:, :-1]], axis=1)
     da = db * shifted
-    return da.astype(a.dtype), db.astype(a.dtype), (db[:, 0] * a[:, 0]).astype(init.dtype)
+    return (
+        da.astype(a.dtype),
+        db.astype(a.dtype),
+        (db[:, 0] * a[:, 0]).astype(init.dtype),
+    )
 
 
 scan.defvjp(_scan_fwd, _scan_bwd)

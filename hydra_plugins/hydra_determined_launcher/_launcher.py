@@ -33,7 +33,9 @@ class DeterminedInfoWatcher(core.InfoWatcher):
             return None
         return ["det", "experiment", "describe", "--json", ",".join(pending)]
 
-    def read_info(self, string: tp.Union[bytes, str]) -> tp.Dict[str, tp.Dict[str, str]]:
+    def read_info(
+        self, string: tp.Union[bytes, str]
+    ) -> tp.Dict[str, tp.Dict[str, str]]:
         if isinstance(string, bytes):
             string = string.decode()
         info: tp.Dict[str, tp.Dict[str, str]] = {}
@@ -89,7 +91,9 @@ class DeterminedExecutor(core.PicklingExecutor):
 
     @classmethod
     def affinity(cls) -> int:
-        return 2 if utils.CommandFunction(["which", "det"], verbose=False).command else -1
+        return (
+            2 if utils.CommandFunction(["which", "det"], verbose=False).command else -1
+        )
 
     @classmethod
     def _equivalence_dict(cls) -> tp.Dict[str, str]:
@@ -145,7 +149,8 @@ class DeterminedExecutor(core.PicklingExecutor):
             "entrypoint": entrypoint,
             "max_restarts": params.get("max_restarts", 0),
             "searcher": params.get(
-                "searcher", {"name": "single", "metric": "submitit", "max_length": {"batches": 1}}
+                "searcher",
+                {"name": "single", "metric": "submitit", "max_length": {"batches": 1}},
             ),
             "resources": {"slots_per_trial": params.get("slots_per_trial", 1)},
         }
@@ -165,7 +170,8 @@ class DeterminedExecutor(core.PicklingExecutor):
             "SUBMITIT_DETERMINED_LOCAL_RANK=0",
         ]
         environment: tp.Dict[str, tp.Any] = {
-            "environment_variables": exported + list(params.get("environment_variables") or [])
+            "environment_variables": exported
+            + list(params.get("environment_variables") or [])
         }
         if params.get("image"):
             environment["image"] = params["image"]
@@ -173,7 +179,9 @@ class DeterminedExecutor(core.PicklingExecutor):
         if params.get("bind_mounts"):
             config["bind_mounts"] = list(params["bind_mounts"])
         merge(config, params.get("extra_config") or {})
-        return yaml.safe_dump(config, sort_keys=False, width=100000, default_flow_style=False)
+        return yaml.safe_dump(
+            config, sort_keys=False, width=100000, default_flow_style=False
+        )
 
     def _make_submission_command(self, submission_file_path: Path) -> tp.List[str]:
         context = self.parameters.get("context_dir") or str(self.folder)
@@ -194,7 +202,9 @@ class DeterminedExecutor(core.PicklingExecutor):
     @property
     def _submitit_command_str(self) -> str:
         python = self.parameters.get("python") or shlex.quote(os.sys.executable)
-        return " ".join([python, "-u -m submitit.core._submit", shlex.quote(str(self.folder))])
+        return " ".join(
+            [python, "-u -m submitit.core._submit", shlex.quote(str(self.folder))]
+        )
 
 
 class DeterminedSubmititLauncher(BaseSubmititLauncher):

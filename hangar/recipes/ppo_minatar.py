@@ -4,7 +4,6 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.algorithms.ppo import PPO
 from boonta.algorithms.wrappers import RND
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
@@ -101,7 +100,9 @@ def make(
                     param_dtype,
                 ),
                 predictor_network=curiosity_network(
-                    nn.Sequential([nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)])
+                    nn.Sequential(
+                        [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)]
+                    )
                 ),
                 critic_network=curiosity_network(nn.Dense(1)),
                 optimizer=optax.adam(1e-4),

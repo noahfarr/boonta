@@ -41,7 +41,9 @@ class Magnet(Wrapper):
         )
         return state.replace(algorithm_state=algorithm_state), carry, action, aux
 
-    def update(self, state: MagnetState, key: Key, trajectory: Trajectory) -> MagnetState:
+    def update(
+        self, state: MagnetState, key: Key, trajectory: Trajectory
+    ) -> MagnetState:
         magnet, _ = self.algorithm.network.apply(
             state.magnet_params, trajectory.observations, temperature=1.0
         )
@@ -63,4 +65,6 @@ class Magnet(Wrapper):
                 algorithm_state.params["params"],
             ),
         }
-        return state.replace(algorithm_state=algorithm_state, magnet_params=magnet_params)
+        return state.replace(
+            algorithm_state=algorithm_state, magnet_params=magnet_params
+        )

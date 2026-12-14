@@ -3,8 +3,7 @@ from functools import partial
 import jax
 import numpy as np
 from jax.sharding import PartitionSpec as P
-from jax.sharding import SingleDeviceSharding
-from jax.sharding import auto_axes
+from jax.sharding import SingleDeviceSharding, auto_axes
 
 from boonta.podracers.sebulba import SebulbaState
 from boonta.utils import load_tokenizer
@@ -13,7 +12,6 @@ from .artifact import Text
 
 
 class Transcript:
-
     def __init__(self, repo_id: str, name: str = "generation", num_examples: int = 4):
         self._tokenizer = load_tokenizer(repo_id)
         self.name = name
@@ -43,10 +41,15 @@ class Transcript:
             actor, *_ = state.actors
             with jax.set_mesh(None):
                 state, key = jax.device_put(
-                    (actor.board(state.algorithm_state, state.pit_state, state.step), key),
+                    (
+                        actor.board(state.algorithm_state, state.pit_state, state.step),
+                        key,
+                    ),
                     SingleDeviceSharding(device),
                 )
-                actions = np.asarray(jax.jit(partial(self.rollout, podracer))(state, key))
+                actions = np.asarray(
+                    jax.jit(partial(self.rollout, podracer))(state, key)
+                )
         else:
             actions = np.asarray(
                 jax.jit(auto_axes(partial(self.rollout, podracer), out_sharding=P()))(

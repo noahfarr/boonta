@@ -11,7 +11,10 @@ from .wrapper import Wrapper
 
 class LogInfo(Wrapper):
     def __init__(
-        self, env, keys: Iterable[str] | None = None, tags: Iterable[str] = ("training",)
+        self,
+        env,
+        keys: Iterable[str] | None = None,
+        tags: Iterable[str] = ("training",),
     ):
         super().__init__(env)
         self.keys = None if keys is None else tuple(keys)

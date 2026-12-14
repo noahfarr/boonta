@@ -5,25 +5,30 @@ import subprocess
 import sys
 import time
 from functools import partial
-from types import SimpleNamespace
-
 from pathlib import Path
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import zoo
+from dummies import corridor
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from omegaconf import OmegaConf
 
-import zoo
 from boonta.algorithms.wrappers.population import Population
 from boonta.artifacts import Checkpoint, Transcript, Video
 from boonta.loggers import FileLogger, OrbaxLogger
 from boonta.podracers import anakin
-from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint, save_checkpoint
-from dummies import corridor
+from boonta.utils import (
+    get_partition_spec,
+    load_checkpoint,
+    mesh,
+    resolve_checkpoint,
+    save_checkpoint,
+)
 from hangar.debrief import debrief
 
 NUM_ENVS, NUM_STEPS = 8, 4
@@ -33,7 +38,10 @@ online = partial(zoo.online, devices=2)
 def pair(environment, num_envs, num_steps, podracer):
     algorithm = zoo.ppo(environment, num_envs=num_envs, num_steps=num_steps).algorithm
     return podracer(
-        Population(algorithm, count=2), zoo.wrap(environment, num_envs), num_envs, num_steps
+        Population(algorithm, count=2),
+        zoo.wrap(environment, num_envs),
+        num_envs,
+        num_steps,
     )
 
 
@@ -159,7 +167,8 @@ def test_unified_filter_works_for_both_storing_and_loading(tmp_path):
     )
     assert_restored(trained.algorithm_state.params, by_exclude.algorithm_state.params)
     assert_restored(
-        fresh.algorithm_state.optimizer_state, by_exclude.algorithm_state.optimizer_state
+        fresh.algorithm_state.optimizer_state,
+        by_exclude.algorithm_state.optimizer_state,
     )
     assert_restored(fresh.environment_state, by_exclude.environment_state)
 
@@ -195,9 +204,9 @@ def test_unified_filter_works_for_both_storing_and_loading(tmp_path):
     mp = tmp_path / "full.msgpack"
     mp.write_bytes(
         serialization.to_bytes(
-            Checkpoint(fields=("algorithm_state", "environment_state", "step"))
-            (None, None, trained, {})
-            .data
+            Checkpoint(fields=("algorithm_state", "environment_state", "step"))(
+                None, None, trained, {}
+            ).data
         )
     )
     mp_loaded = load_checkpoint(mp, fresh, fields=("algorithm_state.params", "step"))
@@ -213,10 +222,20 @@ def test_resume_fails_when_a_saved_parameter_changed_shape(tmp_path):
     podracer = build_podracer(zoo.recurrent_ppo)
     save(tmp_path, podracer.init(jax.random.key(0)))
     fresh = podracer.init(jax.random.key(0))
-    wrong = jax.tree.map(lambda leaf: jnp.zeros((leaf.shape[0] + 1, *leaf.shape[1:]), leaf.dtype) if leaf.ndim else leaf, fresh.algorithm_state.params)
+    wrong = jax.tree.map(
+        lambda leaf: (
+            jnp.zeros((leaf.shape[0] + 1, *leaf.shape[1:]), leaf.dtype)
+            if leaf.ndim
+            else leaf
+        ),
+        fresh.algorithm_state.params,
+    )
 
     with pytest.raises(ValueError, match="stored shape"):
-        load_checkpoint(tmp_path, fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)))
+        load_checkpoint(
+            tmp_path,
+            fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)),
+        )
 
 
 def test_resume_fails_when_a_saved_parameter_structure_differs(tmp_path):
@@ -226,7 +245,10 @@ def test_resume_fails_when_a_saved_parameter_structure_differs(tmp_path):
     wrong = {**fresh.algorithm_state.params, "extra": jnp.zeros((2,))}
 
     with pytest.raises(ValueError):
-        load_checkpoint(tmp_path, fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)))
+        load_checkpoint(
+            tmp_path,
+            fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)),
+        )
 
 
 @struct.dataclass
@@ -235,16 +257,22 @@ class Holding:
 
 
 def test_a_checkpoint_keeps_empty_arrays_in_place(tmp_path):
-    saved = Holding((jnp.arange(3.0), jnp.zeros((0, 4), jnp.int32), {"pool": jnp.ones((5, 0))}))
+    saved = Holding(
+        (jnp.arange(3.0), jnp.zeros((0, 4), jnp.int32), {"pool": jnp.ones((5, 0))})
+    )
     save(tmp_path, saved)
 
-    fresh = Holding((jnp.zeros(3), jnp.ones((0, 4), jnp.int32), {"pool": jnp.zeros((5, 0))}))
+    fresh = Holding(
+        (jnp.zeros(3), jnp.ones((0, 4), jnp.int32), {"pool": jnp.zeros((5, 0))})
+    )
     restored = load_checkpoint(tmp_path, fresh)
 
     assert_restored(saved.algorithm_state, restored.algorithm_state)
 
 
-def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_count(tmp_path):
+def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_count(
+    tmp_path,
+):
     saved = build_podracer(zoo.recurrent_ppo)
     wider = build_podracer(zoo.recurrent_ppo, num_envs=2 * NUM_ENVS)
     trained = train(saved)
@@ -281,8 +309,14 @@ def test_save_and_load_checkpoint_roundtrips_with_hf_uri(tmp_path, monkeypatch):
     import types
 
     hub = tmp_path / "hub"
-    save_checkpoint(hub / "ppo_0/latest/10", {"algorithm_state": {"w": jnp.arange(3.0)}, "step": jnp.int32(10)})
-    save_checkpoint(hub / "ppo_0/best/5", {"algorithm_state": {"w": jnp.full((3,), 9.0)}, "step": jnp.int32(5)})
+    save_checkpoint(
+        hub / "ppo_0/latest/10",
+        {"algorithm_state": {"w": jnp.arange(3.0)}, "step": jnp.int32(10)},
+    )
+    save_checkpoint(
+        hub / "ppo_0/best/5",
+        {"algorithm_state": {"w": jnp.full((3,), 9.0)}, "step": jnp.int32(5)},
+    )
 
     calls = []
 
@@ -299,12 +333,16 @@ def test_save_and_load_checkpoint_roundtrips_with_hf_uri(tmp_path, monkeypatch):
 
     assert int(latest["step"]) == 10
     assert int(best["step"]) == 5
-    np.testing.assert_array_equal(np.asarray(best["algorithm_state"]["w"]), np.full((3,), 9.0))
+    np.testing.assert_array_equal(
+        np.asarray(best["algorithm_state"]["w"]), np.full((3,), 9.0)
+    )
     assert calls[0] == ("user/checkpoints", "model", ["ppo_0/**", "ppo_0"])
     assert calls[1] == ("user/checkpoints", "model", ["ppo_0/best/**", "ppo_0/best"])
 
 
-def test_a_host_and_path_is_recognised_as_a_remote_checkpoint_and_a_local_path_is_not(tmp_path):
+def test_a_host_and_path_is_recognised_as_a_remote_checkpoint_and_a_local_path_is_not(
+    tmp_path,
+):
     from boonta.utils.checkpoint import remote_parts
 
     assert remote_parts("ias:/path/to/checkpoint") == ("ias", "/path/to/checkpoint")
@@ -315,21 +353,34 @@ def test_a_host_and_path_is_recognised_as_a_remote_checkpoint_and_a_local_path_i
     assert remote_parts("a/b:c") is None
 
 
-def test_a_remote_run_directory_is_pulled_once_to_the_cache_at_its_latest_checkpoint(tmp_path, monkeypatch):
+def test_a_remote_run_directory_is_pulled_once_to_the_cache_at_its_latest_checkpoint(
+    tmp_path, monkeypatch
+):
     import shutil
     import subprocess
 
     remote = tmp_path / "remote" / "run"
     for step in (1, 12, 3):
-        (remote / "checkpoints/latest" / str(step) / "algorithm_state").mkdir(parents=True)
-        (remote / "checkpoints/latest" / str(step) / "algorithm_state/data").write_text(str(step))
+        (remote / "checkpoints/latest" / str(step) / "algorithm_state").mkdir(
+            parents=True
+        )
+        (remote / "checkpoints/latest" / str(step) / "algorithm_state/data").write_text(
+            str(step)
+        )
     calls = []
 
     def fake(command, **kwargs):
         calls.append(command[0])
         if command[0] == "ssh":
-            return subprocess.CompletedProcess(command, 0, stdout=str(remote / "checkpoints/latest/12") + "\n", stderr="")
-        shutil.copytree(remote / "checkpoints/latest/12", command[-1], dirs_exist_ok=True)
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout=str(remote / "checkpoints/latest/12") + "\n",
+                stderr="",
+            )
+        shutil.copytree(
+            remote / "checkpoints/latest/12", command[-1], dirs_exist_ok=True
+        )
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setenv("BOONTA_CACHE", str(tmp_path / "cache"))
@@ -349,9 +400,15 @@ def test_resolve_checkpoint_finds_the_latest_checkpoint_of_a_run_directory(tmp_p
     log_scores(tmp_path / "checkpoints", [1.0, 3.0, 2.0])
 
     assert resolve_checkpoint(tmp_path) == str(tmp_path / "checkpoints/latest/3")
-    assert resolve_checkpoint(tmp_path / "checkpoints") == str(tmp_path / "checkpoints/latest/3")
-    assert resolve_checkpoint(tmp_path / "checkpoints/best") == str(tmp_path / "checkpoints/best/2")
-    assert resolve_checkpoint(tmp_path / "checkpoints/best/2") == str(tmp_path / "checkpoints/best/2")
+    assert resolve_checkpoint(tmp_path / "checkpoints") == str(
+        tmp_path / "checkpoints/latest/3"
+    )
+    assert resolve_checkpoint(tmp_path / "checkpoints/best") == str(
+        tmp_path / "checkpoints/best/2"
+    )
+    assert resolve_checkpoint(tmp_path / "checkpoints/best/2") == str(
+        tmp_path / "checkpoints/best/2"
+    )
     assert resolve_checkpoint(None) is None
 
 
@@ -369,10 +426,16 @@ def test_the_checkpointer_saves_exactly_the_fields_it_names():
 
 def test_the_checkpointer_scores_by_mean_episode_return_unless_told_otherwise():
     state = SimpleNamespace(algorithm_state="learned")
-    logs = {"episode_statistics/episode_return": np.array([1.0, np.nan, 5.0]), "bonus": [7.0]}
+    logs = {
+        "episode_statistics/episode_return": np.array([1.0, np.nan, 5.0]),
+        "bonus": [7.0],
+    }
 
     assert Checkpoint()(None, None, state, logs).score == 3.0
-    assert Checkpoint(score=lambda logs: logs["bonus"])(None, None, state, logs).score == 7.0
+    assert (
+        Checkpoint(score=lambda logs: logs["bonus"])(None, None, state, logs).score
+        == 7.0
+    )
     assert Checkpoint()(None, None, state, {}).score == float("-inf")
     assert Checkpoint()(None, None, state, {"loss": [1.0]}).score == float("-inf")
 
@@ -416,16 +479,23 @@ def test_the_file_logger_gives_every_metric_one_row_per_logged_step(tmp_path):
     logger = FileLogger(directory=tmp_path)
     logger.log({"monitor/SPS": np.array([[0.0]])}, steps=np.array([0, 0]))
     logger.log(
-        {"monitor/SPS": np.array([[5.0]]), "training/episode_return": np.array([[1.0, 3.0]])},
+        {
+            "monitor/SPS": np.array([[5.0]]),
+            "training/episode_return": np.array([[1.0, 3.0]]),
+        },
         steps=np.array([0, 100]),
     )
-    logger.log({"training/episode_return": np.array([[4.0]])}, steps=np.array([100, 200]))
+    logger.log(
+        {"training/episode_return": np.array([[4.0]])}, steps=np.array([100, 200])
+    )
     logger.finish()
 
     metrics = np.load(tmp_path / "metrics.npz")
     np.testing.assert_array_equal(metrics["steps"], [0, 100, 200])
     np.testing.assert_array_equal(metrics["monitor/SPS"].ravel(), [0.0, 5.0, np.nan])
-    np.testing.assert_array_equal(metrics["training/episode_return"].ravel(), [np.nan, 2.0, 4.0])
+    np.testing.assert_array_equal(
+        metrics["training/episode_return"].ravel(), [np.nan, 2.0, 4.0]
+    )
 
 
 def test_the_file_logger_writes_each_video_as_an_mp4_and_nothing_else(tmp_path):
@@ -442,7 +512,9 @@ class Count:
 
 
 def race(step, environment):
-    algorithm = SimpleNamespace(step=step, init=lambda key, timestep: (Count(jnp.array(0)), None))
+    algorithm = SimpleNamespace(
+        step=step, init=lambda key, timestep: (Count(jnp.array(0)), None)
+    )
     jax.set_mesh(mesh(1))
     podracer = anakin.Anakin(algorithm, environment, rollout_length=1)
     return podracer, podracer.init(jax.random.key(1))
@@ -490,7 +562,9 @@ def test_the_transcript_artifact_plays_its_own_episode_and_decodes_each_environm
         def decode(self, tokens):
             return " ".join(map(str, tokens))
 
-    monkeypatch.setattr("boonta.artifacts.transcript.load_tokenizer", lambda repo_id: Tokenizer())
+    monkeypatch.setattr(
+        "boonta.artifacts.transcript.load_tokenizer", lambda repo_id: Tokenizer()
+    )
     environment = zoo.wrap(corridor(), NUM_ENVS)
     environment.time_limit = lambda: 3
 
@@ -519,7 +593,9 @@ SHOW_CURSOR = b"\x1b[?25h"
     [(signal.SIGTERM, 128 + signal.SIGTERM), (signal.SIGINT, -signal.SIGINT)],
     ids=["sigterm", "sigint"],
 )
-def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(received, status):
+def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(
+    received, status
+):
     process = subprocess.Popen(
         [sys.executable, "-c", RUN], stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
@@ -533,8 +609,12 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(rece
     assert SHOW_CURSOR in process.stdout.read()
 
 
-@pytest.mark.parametrize("total_timesteps, bar", [(1000, True), (0, False)], ids=["training", "evaluation"])
-def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(total_timesteps, bar):
+@pytest.mark.parametrize(
+    "total_timesteps, bar", [(1000, True), (0, False)], ids=["training", "evaluation"]
+)
+def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(
+    total_timesteps, bar
+):
     from rich.console import Console
 
     from boonta.loggers import DashboardLogger
@@ -600,7 +680,9 @@ class Seat:
 
 
 @pytest.mark.parametrize("root", [P(), P("data")], ids=["replicated", "sharded"])
-def test_get_partition_spec_follows_a_fields_spec_and_inherits_its_parents_otherwise(root):
+def test_get_partition_spec_follows_a_fields_spec_and_inherits_its_parents_otherwise(
+    root,
+):
     seat = Seat(
         carry=jnp.zeros((4, 2)),
         opponents=jnp.zeros((3, 2)),
@@ -637,7 +719,9 @@ def evaluation_command(capsys, run_dir, overrides):
     return " ".join(part.strip() for part in command.split("\\\n"))
 
 
-def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_trains(capsys, tmp_path):
+def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_trains(
+    capsys, tmp_path
+):
     command = evaluation_command(capsys, tmp_path, TRAINED_WITH)
 
     assert command == (
@@ -647,9 +731,14 @@ def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_
 
 
 def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_path):
-    command = evaluation_command(capsys, tmp_path / "with space", ["network.sizes=[1,2]"])
+    command = evaluation_command(
+        capsys, tmp_path / "with space", ["network.sizes=[1,2]"]
+    )
 
-    assert command == f"boonta evaluate 'checkpoint={tmp_path}/with space' 'network.sizes=[1,2]'"
+    assert (
+        command
+        == f"boonta evaluate 'checkpoint={tmp_path}/with space' 'network.sizes=[1,2]'"
+    )
 
 
 def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
@@ -672,7 +761,9 @@ def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
     assert capsys.readouterr().out == ""
 
 
-def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(monkeypatch):
+def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(
+    monkeypatch,
+):
     import sys
     import types
 
@@ -729,9 +820,7 @@ def test_wandb_logger_absorbs_extra_kwargs_and_logs_mixed_summaries(monkeypatch)
     assert "total_timesteps" not in init_calls[0]
     assert init_calls[0]["config"] == {"seed": 3}
 
-    logger.log_summary(
-        {"Params": np.array(42), "NaN": np.nan, "Label": "ppo"}
-    )
+    logger.log_summary({"Params": np.array(42), "NaN": np.nan, "Label": "ppo"})
     assert fake_run.summary == {"Params": 42.0, "Label": "ppo"}
 
     logger.log_artifact(Text("gen", "<bos>a & b<eos>"), step=10)
@@ -823,7 +912,9 @@ def test_trackio_logger_logs_metrics_summaries_and_artifacts(monkeypatch):
         }
     ]
 
-    logger.log_summary({"Params": np.array(128), "NaN": np.nan, "Tag": "ppo", "_skip": 1})
+    logger.log_summary(
+        {"Params": np.array(128), "NaN": np.nan, "Tag": "ppo", "_skip": 1}
+    )
     assert fake_run.config == {"seed": 7, "Params": 128.0, "Tag": "ppo"}
 
     logger.log({"loss": np.array([1.0, 2.0])}, steps=np.array([0, 100]))
@@ -856,7 +947,9 @@ def test_trackio_logger_logs_metrics_summaries_and_artifacts(monkeypatch):
     assert worker.run is None and worker.checkpoint is None
 
 
-def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(tmp_path, monkeypatch):
+def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(
+    tmp_path, monkeypatch
+):
     import shutil
 
     import orbax.checkpoint as ocp
@@ -900,9 +993,18 @@ def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(tmp_path, 
         total_timesteps=1000,
     )
     logger.log_artifact(Metrics("eval", {"return": 1.0}), step=10)
-    for step, score in ((10, float("-inf")), (20, 5.0), (30, 2.0), (40, float("nan")), (50, 8.0)):
+    for step, score in (
+        (10, float("-inf")),
+        (20, 5.0),
+        (30, 2.0),
+        (40, float("nan")),
+        (50, 8.0),
+    ):
         data = {
-            "algorithm_state": {"w": jnp.full((2,), float(step)), "empty": jnp.zeros((0, 2))},
+            "algorithm_state": {
+                "w": jnp.full((2,), float(step)),
+                "empty": jnp.zeros((0, 2)),
+            },
             "step": jnp.int32(step),
         }
         logger.log_artifact(Checkpoint("model", data, score), step=step)
@@ -926,7 +1028,9 @@ def test_huggingface_logger_uploads_latest_and_best_orbax_checkpoints(tmp_path, 
     with ocp.StandardCheckpointer() as checkpointer:
         restored = checkpointer.restore(str(best_dir))
     assert int(restored["step"]) == 50
-    np.testing.assert_array_equal(np.asarray(restored["algorithm_state"]["w"]), np.full((2,), 50.0))
+    np.testing.assert_array_equal(
+        np.asarray(restored["algorithm_state"]["w"]), np.full((2,), 50.0)
+    )
 
 
 def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_path):
@@ -959,7 +1063,10 @@ def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_pat
     assert not (tmp_path / "empty" / "metrics.npz").exists()
 
     nan_file = FileLogger(directory=tmp_path / "nan")
-    nan_file.log({"r": np.array([1.0, np.nan, 3.0]), "all_nan": np.array([np.nan])}, steps=np.array([0, 10]))
+    nan_file.log(
+        {"r": np.array([1.0, np.nan, 3.0]), "all_nan": np.array([np.nan])},
+        steps=np.array([0, 10]),
+    )
     nan_file.finish()
     loaded = np.load(tmp_path / "nan" / "metrics.npz")
     assert loaded["r"].item() == 2.0 and np.isnan(loaded["all_nan"].item())
@@ -1040,7 +1147,9 @@ def test_the_tensorboard_logger_handles_summary_config_and_artifacts(
     logger.log_summary({"Params": 128, "Skipped": np.nan, "Note": "ok"})
     logger.log_artifact(Metrics("trueskill", {"trueskill/rating": 25.0}), step=50)
     logger.log_artifact(Text("generation", "hello"), step=50)
-    logger.log_artifact(Video("episode", np.zeros((3, 8, 8), np.uint8), fps=12), step=50)
+    logger.log_artifact(
+        Video("episode", np.zeros((3, 8, 8), np.uint8), fps=12), step=50
+    )
     logger.log_artifact(Checkpoint("checkpoint", {}), step=50)
     logger.finish()
 
@@ -1110,7 +1219,6 @@ def test_an_artifact_seed_can_be_built_from_a_step_count_beyond_32_bits():
     folded = jax.random.fold_in(key, step & 0xFFFFFFFF)
 
     assert folded.shape == key.shape
-
 
 
 def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):

@@ -14,7 +14,6 @@ class TimeAwareObservationState(WrapperState):
 
 
 class TimeAwareObservation(Wrapper):
-
     def __init__(self, env, time_limit: int):
         super().__init__(env)
         self.max_steps = time_limit
@@ -31,9 +30,7 @@ class TimeAwareObservation(Wrapper):
     def observe(self, state: TimeAwareObservationState) -> Array:
         return self.append_time(self._env.observe(state.env_state), state.time)
 
-    def init(
-        self, key: Key
-    ) -> tuple[TimeAwareObservationState, Timestep]:
+    def init(self, key: Key) -> tuple[TimeAwareObservationState, Timestep]:
         env_state, timestep = self._env.init(key)
         time = jnp.int32(0)
         state = TimeAwareObservationState(env_state, time)

@@ -114,7 +114,9 @@ def make(
         return jnp.concatenate([opening, replies[obs], closing])
 
     prompt = tokenizer.encode(
-        SYSTEM_PROMPT.format(**bounds, guesses=num_guesses, example=(env.low + env.high) // 2)
+        SYSTEM_PROMPT.format(
+            **bounds, guesses=num_guesses, example=(env.low + env.high) // 2
+        )
     ).ids
     env = MCP(
         env,
@@ -129,7 +131,9 @@ def make(
         action_shape=(),
         prompt=prompt,
     )
-    game_length = len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
+    game_length = (
+        len(prompt) + env.time_limit() + (num_guesses + 1) * observation_length
+    )
     env = instantiate(environment.auto_reset, env)
     env = Group(
         env,

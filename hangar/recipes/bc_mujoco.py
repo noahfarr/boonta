@@ -3,8 +3,7 @@ import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
-from boonta import datasets
-from boonta import environments
+from boonta import datasets, environments
 from boonta.environments.wrappers import ClipAction, RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Gaussian, Network
 
@@ -12,7 +11,14 @@ from . import recipe
 
 
 def make(
-    *, environment, algorithm, curriculum, dataset, dtype, param_dtype, learning_rate: float = 0.0003
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    dataset,
+    dtype,
+    param_dtype,
+    learning_rate: float = 0.0003,
 ):
     env = ClipAction(environments.make(**environment))
     action_dim, *_ = env.action_space().shape
@@ -30,7 +36,9 @@ def make(
                 ]
             ),
         ),
-        head=Gaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
+        head=Gaussian(
+            nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)
+        ),
     )
 
     agent = instantiate(algorithm)(

@@ -13,7 +13,9 @@ def mesh(num_devices: int, offset: int = 0, model: int = 1) -> Mesh:
         f"requested devices [{offset}:{offset + num_devices}) but only "
         f"{jax.device_count()} exist"
     )
-    assert num_devices % model == 0, f"{num_devices} devices do not split into model={model}"
+    assert num_devices % model == 0, (
+        f"{num_devices} devices do not split into model={model}"
+    )
     return jax.make_mesh(
         (num_devices // model, model),
         ("data", "model"),
@@ -29,20 +31,32 @@ def get_partition_spec(tree, spec: P = P()):
         if isinstance(node, nn.Partitioned):
             return node.get_partition_spec()
         if dataclasses.is_dataclass(node) and not isinstance(node, type):
-            paths, _ = jax.tree_util.tree_flatten_with_path(node, is_leaf=lambda child: child is not node)
-            children = {key.name for (key, *_), _ in paths if isinstance(key, jax.tree_util.GetAttrKey)}
+            paths, _ = jax.tree_util.tree_flatten_with_path(
+                node, is_leaf=lambda child: child is not node
+            )
+            children = {
+                key.name
+                for (key, *_), _ in paths
+                if isinstance(key, jax.tree_util.GetAttrKey)
+            }
             children = children or {field.name for field in dataclasses.fields(node)}
             values = vars(node)
-            return type(node)(**{
-                field.name: get_partition_spec(values[field.name], field.metadata.get("partition_spec", spec))
-                if field.name in children
-                else values[field.name]
-                for field in dataclasses.fields(node)
-            })
+            return type(node)(
+                **{
+                    field.name: get_partition_spec(
+                        values[field.name], field.metadata.get("partition_spec", spec)
+                    )
+                    if field.name in children
+                    else values[field.name]
+                    for field in dataclasses.fields(node)
+                }
+            )
         return spec if jnp.ndim(node) else P()
 
     return jax.tree.map(
         visit,
         tree,
-        is_leaf=lambda node: isinstance(node, nn.Partitioned) or dataclasses.is_dataclass(node),
+        is_leaf=lambda node: (
+            isinstance(node, nn.Partitioned) or dataclasses.is_dataclass(node)
+        ),
     )

@@ -53,9 +53,7 @@ class IsaacLab(Environment):
         )
         self._horizon = int(env.max_episode_length)
 
-    def init(
-        self, key: Key
-    ) -> tuple[EnvState, Timestep]:
+    def init(self, key: Key) -> tuple[EnvState, Timestep]:
         def _reset(seed):
             obs, _ = self._env.reset(seed=int(seed))
             return np.asarray(obs["policy"].detach().cpu(), dtype=self._obs_space.dtype)

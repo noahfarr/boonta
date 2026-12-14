@@ -48,7 +48,6 @@ class Pit(Lap):
 
 
 class Podracer(Protocol[State]):
-
     @property
     def batch_size(self) -> int: ...
 

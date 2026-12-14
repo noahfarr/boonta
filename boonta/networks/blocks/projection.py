@@ -9,7 +9,6 @@ from .block import Block
 
 
 class Projection(Block):
-
     features: int
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32

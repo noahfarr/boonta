@@ -36,8 +36,6 @@ class Tower(Block):
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
         carry = self.block.initialize_carry(key, input_shape)
         return jax.tree.map(
-            lambda leaf: jnp.repeat(
-                jnp.expand_dims(leaf, 1), self.num_layers, axis=1
-            ),
+            lambda leaf: jnp.repeat(jnp.expand_dims(leaf, 1), self.num_layers, axis=1),
             carry,
         )

@@ -97,7 +97,9 @@ class UED(Wrapper):
         timestep = timestep.replace(obs=obs, truncated=truncated)
         return env_state, timestep, jnp.where(chosen, index, state.playing)
 
-    def step(self, key: Key, state: UEDState, action: Array) -> tuple[UEDState, Timestep]:
+    def step(
+        self, key: Key, state: UEDState, action: Array
+    ) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.step(key, state.env_state, action)
         if state.theta is not None:
             env_state, timestep = jax.lax.cond(
@@ -155,7 +157,7 @@ class UED(Wrapper):
             num_slots, *_ = state.weights.shape
             for leaf in jax.tree.leaves(state.theta):
                 leaf_slots, *_ = leaf.shape
-                assert (
-                    leaf_slots == num_slots
-                ), "theta and weights must hold one entry per slot"
+                assert leaf_slots == num_slots, (
+                    "theta and weights must hold one entry per slot"
+                )
         return state

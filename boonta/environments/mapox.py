@@ -8,7 +8,6 @@ from .spaces import Space
 
 
 class Mapox(Environment):
-
     def __init__(self, env, length):
         self._env = env
         self._length = length

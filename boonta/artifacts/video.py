@@ -6,8 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.sharding import PartitionSpec as P
-from jax.sharding import SingleDeviceSharding
-from jax.sharding import auto_axes
+from jax.sharding import SingleDeviceSharding, auto_axes
 
 from boonta.podracers.sebulba import SebulbaState
 
@@ -34,7 +33,9 @@ class Video(Artifact):
         def step(state, key):
             state, _ = podracer.rollout(state, key, temperature=0.0)
             return state, (
-                jax.tree.map(lambda leaf: jnp.take(leaf, 0, axis=0), state.environment_state),
+                jax.tree.map(
+                    lambda leaf: jnp.take(leaf, 0, axis=0), state.environment_state
+                ),
                 jnp.all(jnp.take(state.timestep.done, 0, axis=0)),
             )
 
@@ -50,7 +51,10 @@ class Video(Artifact):
             actor, *_ = state.actors
             with jax.set_mesh(None):
                 state, key = jax.device_put(
-                    (actor.board(state.algorithm_state, state.pit_state, state.step), key),
+                    (
+                        actor.board(state.algorithm_state, state.pit_state, state.step),
+                        key,
+                    ),
                     SingleDeviceSharding(device),
                 )
                 trajectory, done = jax.device_get(
@@ -83,13 +87,17 @@ class Video(Artifact):
             frames = np.repeat(frames[..., None], 3, axis=-1)
         _, height, width, _ = frames.shape
         frames = np.pad(
-            frames[..., :3], ((0, 0), (0, height % 2), (0, width % 2), (0, 0)), mode="edge"
+            frames[..., :3],
+            ((0, 0), (0, height % 2), (0, width % 2), (0, 0)),
+            mode="edge",
         )
         with av.open(str(path), "w") as container:
             stream = container.add_stream("libx264", rate=max(self.fps, 1))
             stream.height, stream.width = frames.shape[1:3]
             stream.pix_fmt = "yuv420p"
             for frame in frames:
-                container.mux(stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")))
+                container.mux(
+                    stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24"))
+                )
             container.mux(stream.encode())
         return str(path)

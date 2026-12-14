@@ -6,11 +6,11 @@ import jax.numpy as jnp
 import lox
 from flax import struct
 
+from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
 from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
-from boonta import Trajectory
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 
@@ -31,7 +31,9 @@ def max_entropy_nash(
     decay = (final_temperature / initial_temperature) ** (1.0 / max(iterations - 1, 1))
 
     def move(logits, strategy, temperature):
-        logits = (1.0 - step_size * temperature) * logits + step_size * (payoffs @ strategy)
+        logits = (1.0 - step_size * temperature) * logits + step_size * (
+            payoffs @ strategy
+        )
         return jnp.where(support > 0, logits, MASKED)
 
     def play(logits, step):
@@ -39,7 +41,9 @@ def max_entropy_nash(
         ahead = move(logits, jax.nn.softmax(logits), temperature)
         return move(logits, jax.nn.softmax(ahead), temperature), None
 
-    logits, _ = jax.lax.scan(play, jnp.where(support > 0, 0.0, MASKED), jnp.arange(iterations))
+    logits, _ = jax.lax.scan(
+        play, jnp.where(support > 0, 0.0, MASKED), jnp.arange(iterations)
+    )
     return jnp.where(support > 0, jax.nn.softmax(logits), 0.0)
 
 
@@ -108,7 +112,9 @@ class NeuPLState:
         def accumulate(total_return, step):
             reward, done = step
             total_return = total_return + reward
-            return jnp.where(done, 0.0, total_return), jnp.where(done, total_return, jnp.nan)
+            return jnp.where(done, 0.0, total_return), jnp.where(
+                done, total_return, jnp.nan
+            )
 
         _, completed = jax.lax.scan(
             accumulate,
@@ -118,8 +124,12 @@ class NeuPLState:
         scores = jnp.nansum(completed, axis=(0, 1))
         counts = jnp.isfinite(completed).sum(axis=(0, 1)).astype(jnp.float32)
 
-        score_sum = jnp.zeros((size, size), jnp.float32).at[members, opponents].add(scores)
-        num_episodes = jnp.zeros((size, size), jnp.float32).at[members, opponents].add(counts)
+        score_sum = (
+            jnp.zeros((size, size), jnp.float32).at[members, opponents].add(scores)
+        )
+        num_episodes = (
+            jnp.zeros((size, size), jnp.float32).at[members, opponents].add(counts)
+        )
         num_games = jnp.minimum(self.num_games + num_episodes, window)
         step_size = jnp.minimum(num_episodes / jnp.maximum(num_games, 1e-8), 1.0)
         batch_outcomes = score_sum / jnp.maximum(num_episodes, 1.0)
@@ -159,7 +169,9 @@ class NeuPL(Pit):
         if self.size < 2:
             raise ValueError(f"size ({self.size}) must hold the sink and one policy")
         if min(self.match_interval, self.solve_interval, self.evaluation_steps) < 1:
-            raise ValueError("match_interval, solve_interval and evaluation_steps must be >= 1")
+            raise ValueError(
+                "match_interval, solve_interval and evaluation_steps must be >= 1"
+            )
 
     def distinct(self, strategies: Array) -> Array:
         gaps = jnp.abs(strategies[:, None] - strategies[None]).sum(axis=-1)
@@ -177,7 +189,12 @@ class NeuPL(Pit):
         return members.astype(jnp.int32), opponents.astype(jnp.int32)
 
     def opponent_states(
-        self, sink: PyTree, params: PyTree, strategies: Array, members: Array, opponents: Array
+        self,
+        sink: PyTree,
+        params: PyTree,
+        strategies: Array,
+        members: Array,
+        opponents: Array,
     ) -> tuple[PyTree, Array, Array]:
         plays_sink = opponents == 0
         opponent_params = jax.tree.map(
@@ -202,7 +219,9 @@ class NeuPL(Pit):
         members, opponents = self.sample(sample_key, strategies)
         _, carry = self.algorithm.init(carry_key, state.timestep)
         return NeuPLState(
-            sink=jax.tree.map(lambda leaf, value: jnp.asarray(value, leaf.dtype), params, sink),
+            sink=jax.tree.map(
+                lambda leaf, value: jnp.asarray(value, leaf.dtype), params, sink
+            ),
             outcomes=jnp.zeros((self.size, self.size), jnp.float32),
             num_games=jnp.zeros((self.size, self.size), jnp.float32),
             strategies=strategies,
@@ -216,7 +235,9 @@ class NeuPL(Pit):
     def evaluate(
         self, state: NeuPLState, key: Key, algorithm_state
     ) -> tuple[NeuPLState, Array, Array]:
-        member_key, opponent_key, init_key, update_key, play_key = jax.random.split(key, 5)
+        member_key, opponent_key, init_key, update_key, play_key = jax.random.split(
+            key, 5
+        )
         members = jax.random.randint(member_key, (self.groups,), 1, self.size)
         opponents = jax.random.randint(opponent_key, (self.groups,), 0, self.size - 1)
         opponents = jnp.where(opponents >= members, opponents + 1, opponents)
@@ -253,7 +274,9 @@ class NeuPL(Pit):
             (env_state, timestep, eval_carry),
             jax.random.split(play_key, self.evaluation_steps),
         )
-        state, scores, counts = state.record(members, opponents, rewards, dones, self.window)
+        state, scores, counts = state.record(
+            members, opponents, rewards, dones, self.window
+        )
         evaluated = (
             state.evaluated
             + self.evaluation_steps
@@ -266,12 +289,20 @@ class NeuPL(Pit):
         self, state: NeuPLState, key: Key, trajectory: Trajectory, algorithm_state
     ) -> NeuPLState:
         evaluation_key, sample_key = jax.random.split(key)
+
         def solve(state):
-            state, scores, counts = self.evaluate(state, evaluation_key, algorithm_state)
+            state, scores, counts = self.evaluate(
+                state, evaluation_key, algorithm_state
+            )
             return state, self.solver(state.payoffs), scores, counts
 
         def keep(state):
-            return state, state.strategies, jnp.zeros(self.groups), jnp.zeros(self.groups)
+            return (
+                state,
+                state.strategies,
+                jnp.zeros(self.groups),
+                jnp.zeros(self.groups),
+            )
 
         solving = jnp.mod(state.iteration + 1, self.solve_interval) == 0
         state, strategies, scores, counts = jax.lax.cond(solving, solve, keep, state)
@@ -291,7 +322,9 @@ class NeuPL(Pit):
             "neupl/num_policies": 1.0 + self.distinct(strategies).sum(),
             "neupl/evaluation_episodes": num_episodes,
             "neupl/evaluation_return": jnp.where(
-                num_episodes > 0.0, scores.sum() / jnp.maximum(num_episodes, 1.0), jnp.nan
+                num_episodes > 0.0,
+                scores.sum() / jnp.maximum(num_episodes, 1.0),
+                jnp.nan,
             ),
         }
         for index in range(1, self.size):
@@ -351,7 +384,9 @@ def make(
     )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
     if opponent is None:
-        opponent = Conditioned(Opponent(getattr(algorithm, "unwrapped", algorithm)), size)
+        opponent = Conditioned(
+            Opponent(getattr(algorithm, "unwrapped", algorithm)), size
+        )
     algorithm = Versus(
         population,
         opponent,

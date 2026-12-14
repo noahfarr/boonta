@@ -4,6 +4,7 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
+
 from boonta import Timestep, Trajectory
 from boonta.utils import Array, Key, PyTree, get_partition_spec
 from boonta.utils.typing import BufferState
@@ -30,7 +31,9 @@ class PopulationState:
     def partition_spec(self, spec: P) -> "PopulationState":
         return self.replace(
             algorithm_states=jax.tree.map(
-                lambda leaf_spec, leaf: P(None, *leaf_spec) if jnp.ndim(leaf) > 1 else P(),
+                lambda leaf_spec, leaf: (
+                    P(None, *leaf_spec) if jnp.ndim(leaf) > 1 else P()
+                ),
                 get_partition_spec(self.algorithm_states, spec),
                 self.algorithm_states,
             ),
@@ -53,7 +56,9 @@ class Population(Wrapper):
             self.algorithm.init, in_axes=(0, 1), out_axes=(0, 1)
         )(jax.random.split(key, self.count), timestep)
         state = PopulationState(algorithm_states=algorithm_states)
-        return state, jax.tree.map(lambda leaf: leaf.reshape(-1, *leaf.shape[2:]), carry)
+        return state, jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]), carry
+        )
 
     def step(
         self,
@@ -64,7 +69,8 @@ class Population(Wrapper):
         temperature=1.0,
     ) -> tuple[PopulationState, PyTree, Array, PyTree]:
         carry, timestep = jax.tree.map(
-            lambda leaf: leaf.reshape(-1, self.count, *leaf.shape[1:]), (carry, timestep)
+            lambda leaf: leaf.reshape(-1, self.count, *leaf.shape[1:]),
+            (carry, timestep),
         )
         algorithm_states, *outputs = jax.vmap(
             self.algorithm.step,

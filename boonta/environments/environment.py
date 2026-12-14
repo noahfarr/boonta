@@ -12,7 +12,6 @@ State = TypeVar("State", bound=PyTree)
 
 
 class Environment(ABC, Generic[State]):
-
     num_agents: int = 1
 
     @abstractmethod

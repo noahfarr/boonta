@@ -8,6 +8,7 @@ import lox
 import optax
 from flax import struct
 
+from boonta import Timestep, Trajectory
 from boonta.networks.perturbations import (
     Layer,
     Path,
@@ -18,7 +19,6 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta import Timestep, Trajectory
 from boonta.utils import Array, Key, PyTree
 
 
@@ -63,8 +63,12 @@ class EGGROLL:
         params_key, noise_key = jax.random.split(key)
         params = self.params
         if params is None:
-            params = self.network.init(params_key, timestep.obs, temperature=1.0)["params"]
-        layers = discover(self.network, {"params": params}, timestep.obs, temperature=1.0)
+            params = self.network.init(params_key, timestep.obs, temperature=1.0)[
+                "params"
+            ]
+        layers = discover(
+            self.network, {"params": params}, timestep.obs, temperature=1.0
+        )
         vectors = vector_paths(params)
         if not layers and not vectors:
             raise ValueError("EGGROLL found no parameter to perturb")
@@ -108,7 +112,9 @@ class EGGROLL:
                 )
             return dist.sample(seed=key)
 
-        obs = jax.tree.map(lambda x: x.reshape(self.pairs, 2, -1, *x.shape[1:]), timestep.obs)
+        obs = jax.tree.map(
+            lambda x: x.reshape(self.pairs, 2, -1, *x.shape[1:]), timestep.obs
+        )
         keys = jax.random.split(key, (self.pairs, 2))
         signs = jnp.array([1.0, -1.0])
         actions = jax.vmap(
@@ -136,7 +142,10 @@ class EGGROLL:
             gradients, state.optimizer_state, state.params
         )
         lox.log(
-            {"eggroll/fitness_mean": fitness.mean(), "eggroll/fitness_max": fitness.max()}
+            {
+                "eggroll/fitness_mean": fitness.mean(),
+                "eggroll/fitness_max": fitness.max(),
+            }
         )
         return state.replace(
             generation=state.generation + 1,

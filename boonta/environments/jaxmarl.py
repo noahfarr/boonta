@@ -41,9 +41,7 @@ class JaxMARL(Environment):
         )
         return state, timestep
 
-    def step(
-        self, key: Key, state: Any, action: Array
-    ) -> tuple[Any, Timestep]:
+    def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         actions = dict(zip(self._env.agents, action, strict=True))
         obs, state, reward, done, info = self._env.step_env(key, state, actions)
         obs, reward = (

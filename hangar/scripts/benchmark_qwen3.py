@@ -80,9 +80,9 @@ def main(
     prompt_ids = tokenizer.encode(prompt).ids
     if context_length is None:
         context_length = 1 << (len(prompt_ids) + budget - 1).bit_length()
-    assert (
-        len(prompt_ids) <= context_length
-    ), f"prompt length {len(prompt_ids)} exceeds context length {context_length}"
+    assert len(prompt_ids) <= context_length, (
+        f"prompt length {len(prompt_ids)} exceeds context length {context_length}"
+    )
 
     context = (
         quantizing(activations=activation_bits)

@@ -25,9 +25,9 @@ class Table(nn.Module):
         state = obs["observation"]
         for _ in range(self.layers):
             state = nn.relu(
-                nn.Dense(
-                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
-                )(state)
+                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
+                    state
+                )
             )
         return {"state": state, "mask": obs["mask"]}
 

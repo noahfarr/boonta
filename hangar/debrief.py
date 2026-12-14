@@ -26,6 +26,8 @@ def debrief(run_dir, overrides) -> None:
         for override in overrides
         if re.split(r"[./=]", override.lstrip("+~"))[0] not in DROPPED_OVERRIDES
     ]
-    arguments = [shlex.quote(argument) for argument in [f"checkpoint={run_dir}", *overrides]]
+    arguments = [
+        shlex.quote(argument) for argument in [f"checkpoint={run_dir}", *overrides]
+    ]
     command = " \\\n    ".join(["boonta evaluate", *arguments])
     print(f"\nEvaluate this run with:\n\n  {command}\n", flush=True)

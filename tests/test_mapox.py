@@ -11,7 +11,9 @@ AGENTS, LENGTH = 2, 32
 
 @pytest.fixture(scope="module")
 def env():
-    return environments.make("mapox", "find_return", kwargs={"num_agents": AGENTS, "length": LENGTH})
+    return environments.make(
+        "mapox", "find_return", kwargs={"num_agents": AGENTS, "length": LENGTH}
+    )
 
 
 def test_observations_rewards_and_masks_follow_the_declared_spaces(env):
@@ -26,7 +28,9 @@ def test_observations_rewards_and_masks_follow_the_declared_spaces(env):
             assert timestep.obs[name].shape == space.shape
             assert timestep.obs[name].dtype == space.dtype
         assert timestep.obs["mask"].any(axis=-1).all()
-        assert timestep.reward.shape == (AGENTS,) and timestep.reward.dtype == jnp.float32
+        assert (
+            timestep.reward.shape == (AGENTS,) and timestep.reward.dtype == jnp.float32
+        )
         key = jax.random.key(index)
         state, timestep = step(key, state, action_space.sample(key))
 
@@ -37,7 +41,9 @@ def test_an_episode_ends_exactly_at_the_declared_horizon_and_a_new_one_starts(en
     ends = []
 
     for index in range(env.time_limit() + 1):
-        state, timestep = step(jax.random.key(index), state, jnp.zeros((AGENTS,), jnp.int32))
+        state, timestep = step(
+            jax.random.key(index), state, jnp.zeros((AGENTS,), jnp.int32)
+        )
         assert not timestep.truncated.any()
         ends.append(bool(timestep.terminated.all()))
 

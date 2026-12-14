@@ -30,9 +30,7 @@ class Brax(Environment):
         )
         return state, timestep
 
-    def step(
-        self, key: Key, state: Any, action: Array
-    ) -> tuple[Any, Timestep]:
+    def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         state = self._env.step(state, action)
         truncated = state.info["truncation"].astype(jnp.bool)
         done = state.done.astype(jnp.bool)

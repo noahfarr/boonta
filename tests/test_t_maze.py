@@ -21,7 +21,9 @@ def play(env, key, policy):
 def test_remembering_the_cue_always_pays_and_takes_length_plus_one_steps(length):
     env = TMaze(length=length)
     for seed in range(8):
-        total, steps = play(env, jax.random.key(seed), lambda first, obs: first[:2].argmax())
+        total, steps = play(
+            env, jax.random.key(seed), lambda first, obs: first[:2].argmax()
+        )
         assert total == 1.0
         assert steps == length + 1 == env.time_limit()
 
@@ -43,5 +45,7 @@ def test_the_corridor_hides_the_cue():
 
 def test_a_memoryless_policy_wins_half_the_time():
     env = TMaze(length=3)
-    wins = sum(play(env, jax.random.key(seed), lambda first, obs: 0)[0] for seed in range(200))
+    wins = sum(
+        play(env, jax.random.key(seed), lambda first, obs: 0)[0] for seed in range(200)
+    )
     assert 70 < wins < 130

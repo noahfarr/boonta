@@ -88,7 +88,9 @@ class SuperMarioBros(Environment):
             "score": ending(done, smb.score(ram)),
         }
         frames = jnp.concatenate([state.frames[1:], frame[None]], axis=0)
-        state = SuperMarioBrosState(emulator=emulator, frames=frames, ram=ram, cleared=cleared)
+        state = SuperMarioBrosState(
+            emulator=emulator, frames=frames, ram=ram, cleared=cleared
+        )
         return state, Timestep(
             obs=self.observe(state),
             reward=reward,

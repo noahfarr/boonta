@@ -5,13 +5,13 @@ import jax
 import jax.numpy as jnp
 import optax
 import pytest
+import zoo
+from dummies import corridor
 from flax import struct
 
-import zoo
-from boonta.target_estimators import generalized_advantage_estimator
-from boonta.algorithms.wrappers import RND
 from boonta import Timestep, Trajectory
-from dummies import corridor
+from boonta.algorithms.wrappers import RND
+from boonta.target_estimators import generalized_advantage_estimator
 
 GAMMA = 0.99
 LAMBDA = 0.95
@@ -375,4 +375,7 @@ def test_a_real_ppo_trains_under_the_wrapper():
     before = jax.tree.map(jnp.copy, state.algorithm_state.predictor_params)
     state, _ = podracer.train(state, jax.random.key(1), 3)
     assert moved(before, state.algorithm_state.predictor_params)
-    assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(state.algorithm_state.params))
+    assert all(
+        bool(jnp.all(jnp.isfinite(leaf)))
+        for leaf in jax.tree.leaves(state.algorithm_state.params)
+    )

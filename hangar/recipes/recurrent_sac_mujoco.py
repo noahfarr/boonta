@@ -18,7 +18,8 @@ def make(
     curriculum,
     buffer,
     stack,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     actor_learning_rate: float = 0.0006,
     critic_learning_rate: float = 0.0006,
     alpha_learning_rate: float = 0.0006,
@@ -39,7 +40,9 @@ def make(
             ),
         ),
         torso=instantiate(stack),
-        head=SquashedGaussian(nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)),
+        head=SquashedGaussian(
+            nn.Dense(2 * action_dim, dtype=jnp.float32, param_dtype=param_dtype)
+        ),
     )
 
     critic = Network(

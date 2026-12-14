@@ -34,9 +34,7 @@ class TrackioLogger:
         self._logged = False
         if jax.process_index() != 0:
             return
-        config = {
-            k: v for k, v in (cfg or {}).items() if not str(k).startswith("_")
-        }
+        config = {k: v for k, v in (cfg or {}).items() if not str(k).startswith("_")}
         options = {
             key: value
             for key, value in (

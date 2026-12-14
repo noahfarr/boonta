@@ -18,7 +18,9 @@ CONTINUOUS = ("uniform", "log_normal", "logit_normal")
 
 
 def typed(entry: Any) -> DictConfig:
-    plain = OmegaConf.to_container(OmegaConf.create(entry), resolve=True, enum_to_str=True)
+    plain = OmegaConf.to_container(
+        OmegaConf.create(entry), resolve=True, enum_to_str=True
+    )
     return OmegaConf.merge(OmegaConf.structured(ParamConfig), plain)
 
 
@@ -61,10 +63,14 @@ def perturb(
         elif kind(entry) in CONTINUOUS:
             perturbed[name] = float(np.clip(value * rng.choice(factors), low, high))
         elif kind(entry) == "int_uniform":
-            perturbed[name] = int(np.clip(round(value * rng.choice(factors)), low, high))
+            perturbed[name] = int(
+                np.clip(round(value * rng.choice(factors)), low, high)
+            )
         else:
             exponent = round(math.log2(value)) + rng.choice([-1, 1])
-            perturbed[name] = int(2 ** np.clip(exponent, round(math.log2(low)), round(math.log2(high))))
+            perturbed[name] = int(
+                2 ** np.clip(exponent, round(math.log2(low)), round(math.log2(high)))
+            )
     return perturbed
 
 
@@ -119,7 +125,9 @@ class Population(Sweeper):
         params: Optional[Dict[str, Any]],
     ) -> None:
         self.metric = metric
-        self.budget_variable = {name: int(value) for name, value in budget_variable.items()}
+        self.budget_variable = {
+            name: int(value) for name, value in budget_variable.items()
+        }
         self.checkpoint = checkpoint
         self.overrides = list(overrides)
         self.members = members
@@ -154,23 +162,36 @@ class Population(Sweeper):
         assert self.params, "PbtSweeper requires a non-empty `params` search space"
 
     def span(self) -> Dict[str, int]:
-        indivisible = {name: value for name, value in self.budget_variable.items() if value % self.generations}
+        indivisible = {
+            name: value
+            for name, value in self.budget_variable.items()
+            if value % self.generations
+        }
         if indivisible:
             raise ValueError(
                 f"PbtSweeper gives each generation an equal share of the budget, so "
                 f"generations ({self.generations}) must divide {indivisible}"
             )
-        return {name: value // self.generations for name, value in self.budget_variable.items()}
+        return {
+            name: value // self.generations
+            for name, value in self.budget_variable.items()
+        }
 
     def launch(self, arguments, generation, values, parents, sweep_dir, span):
-        kept = [argument for argument in arguments if key(argument) not in self.reserved]
+        kept = [
+            argument for argument in arguments if key(argument) not in self.reserved
+        ]
         overrides = []
         for member in range(self.members):
             for seed in range(self.seeds):
                 run = run_dir(generation, member, seed)
-                override = kept + [f"{name}={value}" for name, value in values[member].items()]
+                override = kept + [
+                    f"{name}={value}" for name, value in values[member].items()
+                ]
                 override += self.overrides
-                override += [f"{name}={(generation + 1) * share}" for name, share in span.items()]
+                override += [
+                    f"{name}={(generation + 1) * share}" for name, share in span.items()
+                ]
                 override.append(f"hydra.sweep.subdir={run}")
                 if generation > 0:
                     parent = sweep_dir / run_dir(generation - 1, parents[member], seed)
@@ -221,7 +242,9 @@ class Population(Sweeper):
         rows = []
 
         for generation in range(self.generations):
-            fitness = self.launch(arguments, generation, values, parents, sweep_dir, span)
+            fitness = self.launch(
+                arguments, generation, values, parents, sweep_dir, span
+            )
             for member in range(self.members):
                 rows.append(
                     {
@@ -229,7 +252,10 @@ class Population(Sweeper):
                         "member": member,
                         "parent": parents[member] if generation > 0 else "",
                         "score": float(fitness[member].mean()),
-                        **{f"score_{seed}": float(fitness[member, seed]) for seed in range(self.seeds)},
+                        **{
+                            f"score_{seed}": float(fitness[member, seed])
+                            for seed in range(self.seeds)
+                        },
                         **values[member],
                     }
                 )
@@ -245,7 +271,13 @@ class Population(Sweeper):
                 values = [
                     values[member]
                     if source == member
-                    else perturb(values[source], self.params, rng, self.factors, self.resample_probability)
+                    else perturb(
+                        values[source],
+                        self.params,
+                        rng,
+                        self.factors,
+                        self.resample_probability,
+                    )
                     for member, source in enumerate(sources.tolist())
                 ]
                 parents = sources.tolist()
@@ -254,7 +286,9 @@ class Population(Sweeper):
                         log.info("member %d copies member %d", member, source)
 
         results = self.summarize(rows, sweep_dir)
-        OmegaConf.save(OmegaConf.create(results), sweep_dir / "optimization_results.yaml")
+        OmegaConf.save(
+            OmegaConf.create(results), sweep_dir / "optimization_results.yaml"
+        )
         log.info("best value: %s", results["best_value"])
         log.info("best params: %s", results["best_params"])
         return results
@@ -289,6 +323,8 @@ class Population(Sweeper):
             "best_value": best["score"],
             "best_member": best["member"],
             "best_params": {name: best[name] for name in self.params},
-            "best_checkpoint": str(sweep_dir / f"generation_{last}/member_{best['member']}"),
+            "best_checkpoint": str(
+                sweep_dir / f"generation_{last}/member_{best['member']}"
+            ),
             "schedule": schedule[::-1],
         }

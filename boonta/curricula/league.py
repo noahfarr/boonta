@@ -6,11 +6,11 @@ import lox
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
+from boonta import Trajectory
 from boonta.algorithms import Algorithm
-from boonta.algorithms.wrappers.population import Population, PopulationState
+from boonta.algorithms.wrappers.population import Population
 from boonta.algorithms.wrappers.versus import Opponent, Versus, VersusState
 from boonta.podracers.podracer import Lap, Pit
-from boonta import Trajectory
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import BufferState, Environment
 
@@ -256,9 +256,11 @@ class League(Pit):
                 f"num_envs ({num_envs}) must be divisible by learners*lanes ({num_groups})"
             )
         params = jax.tree.map(
-            lambda leaf: jnp.zeros((self.capacity, *leaf.shape[1:]), leaf.dtype)
-            .at[:num_learners]
-            .set(leaf),
+            lambda leaf: (
+                jnp.zeros((self.capacity, *leaf.shape[1:]), leaf.dtype)
+                .at[:num_learners]
+                .set(leaf)
+            ),
             state.algorithm_state.params,
         )
         for offset, reference in enumerate(self.references):

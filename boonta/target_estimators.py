@@ -102,9 +102,7 @@ def q_lambda(
     return target_q_value
 
 
-def soft_td_lambda(
-    trajectory: Trajectory, gamma: float, td_lambda: float
-) -> Array:
+def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
     soft_reward = trajectory.aux["soft_reward"]
     value = trajectory.aux["value"]
     terminated = trajectory.terminations

@@ -7,9 +7,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import (Group,
-                                          RecordEpisodeStatistics,
-                                          Vectorize)
+from boonta.environments.wrappers import Group, RecordEpisodeStatistics, Vectorize
 from boonta.networks import ActorCritic, Categorical, Network
 from boonta.networks.layers import Flatten
 
@@ -29,7 +27,9 @@ class View(nn.Module):
         view = obs["view"].astype(jnp.int32)
         planes = jnp.concatenate(
             [
-                jax.nn.one_hot(view[..., channel], size, dtype=self.dtype or jnp.float32)
+                jax.nn.one_hot(
+                    view[..., channel], size, dtype=self.dtype or jnp.float32
+                )
                 for channel, size in enumerate(self.sizes)
             ],
             axis=-1,
@@ -37,13 +37,9 @@ class View(nn.Module):
         state = nn.Sequential(
             [
                 Flatten(start_dim=-3),
-                nn.Dense(
-                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
-                ),
+                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype),
                 nn.relu,
-                nn.Dense(
-                    self.features, dtype=self.dtype, param_dtype=self.param_dtype
-                ),
+                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype),
                 nn.relu,
             ]
         )(planes)

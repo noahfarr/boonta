@@ -21,9 +21,7 @@ class RecordEpisodeStatistics(Wrapper):
         super().__init__(env)
         self._gamma = gamma
 
-    def init(
-        self, key: Key
-    ) -> tuple[RecordEpisodeStatisticsState, Timestep]:
+    def init(self, key: Key) -> tuple[RecordEpisodeStatisticsState, Timestep]:
         env_state, timestep = self._env.init(key)
         returns = jnp.zeros_like(timestep.reward)
         batch_shape = (
@@ -50,9 +48,7 @@ class RecordEpisodeStatistics(Wrapper):
         multi_agent = self._env.num_agents > 1
         done = timestep.done.all(axis=-1) if multi_agent else timestep.done
         discount = (
-            state.episode_discount[..., None]
-            if multi_agent
-            else state.episode_discount
+            state.episode_discount[..., None] if multi_agent else state.episode_discount
         )
         done_mask = done[..., None] if multi_agent else done
 
@@ -65,15 +61,12 @@ class RecordEpisodeStatistics(Wrapper):
         state = RecordEpisodeStatisticsState(
             env_state=env_state,
             episode_returns=new_episode_return * (1 - done_mask),
-            discounted_episode_returns=new_discounted_episode_return
-            * (1 - done_mask),
+            discounted_episode_returns=new_discounted_episode_return * (1 - done_mask),
             episode_discount=new_episode_discount * (1 - done) + done,
             episode_lengths=new_episode_length * (1 - done),
         )
         mean_return = (
-            new_episode_return.mean(axis=-1)
-            if multi_agent
-            else new_episode_return
+            new_episode_return.mean(axis=-1) if multi_agent else new_episode_return
         )
         mean_discounted = (
             new_discounted_episode_return.mean(axis=-1)
@@ -81,9 +74,7 @@ class RecordEpisodeStatistics(Wrapper):
             else new_discounted_episode_return
         )
         logs = {
-            "episode_statistics/episode_return": jnp.where(
-                done, mean_return, jnp.nan
-            ),
+            "episode_statistics/episode_return": jnp.where(done, mean_return, jnp.nan),
             "episode_statistics/discounted_episode_return": jnp.where(
                 done, mean_discounted, jnp.nan
             ),
@@ -96,10 +87,8 @@ class RecordEpisodeStatistics(Wrapper):
                 logs[f"episode_statistics/agent_{agent}/episode_return"] = jnp.where(
                     done, new_episode_return[..., agent], jnp.nan
                 )
-                logs[
-                    f"episode_statistics/agent_{agent}/discounted_episode_return"
-                ] = jnp.where(
-                    done, new_discounted_episode_return[..., agent], jnp.nan
+                logs[f"episode_statistics/agent_{agent}/discounted_episode_return"] = (
+                    jnp.where(done, new_discounted_episode_return[..., agent], jnp.nan)
                 )
         lox.log(logs)
         return state, timestep

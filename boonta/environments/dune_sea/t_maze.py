@@ -2,9 +2,9 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
+from boonta import Timestep
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep
 from boonta.utils import Array, Key
 
 CORRIDOR, JUNCTION = 2, 3
@@ -47,7 +47,9 @@ class TMaze(Environment):
             truncated=jnp.bool_(False),
         )
 
-    def step(self, key: Key, state: TMazeState, action: Array) -> tuple[TMazeState, Timestep]:
+    def step(
+        self, key: Key, state: TMazeState, action: Array
+    ) -> tuple[TMazeState, Timestep]:
         turned = state.position == self.length
         reward = jnp.where(turned & (action == state.cue), 1.0, 0.0)
         state = state.replace(position=jnp.minimum(state.position + 1, self.length))

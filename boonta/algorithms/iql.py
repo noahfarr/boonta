@@ -41,7 +41,6 @@ class IQL:
     reward_scale: float = 1.0
     auxiliary_losses: tuple[Callable, ...] = ()
 
-
     @property
     def network(self) -> nn.Module:
         return self.actor
@@ -121,9 +120,7 @@ class IQL:
             value = remove_feature_axis(value)
 
             advantage = q_value - value
-            weight = jnp.where(
-                advantage > 0.0, self.expectile, 1.0 - self.expectile
-            )
+            weight = jnp.where(advantage > 0.0, self.expectile, 1.0 - self.expectile)
             loss = (weight * advantage**2).mean()
             return loss, (variables, value)
 

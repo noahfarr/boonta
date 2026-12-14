@@ -9,7 +9,6 @@ from .vectorize import Vectorize
 
 
 class SameStepAutoReset(Vectorize):
-
     def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         def restart(key, state, action):
             step_key, reset_key = jax.random.split(key)

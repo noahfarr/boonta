@@ -34,7 +34,9 @@ class Conditioned:
 
     def init(self, key: Key, timestep: Timestep) -> tuple[PyTree, PyTree]:
         zeros = jnp.zeros((self.size,), jnp.float32)
-        state, carry = self.algorithm.init(key, self.conditioned(zeros, zeros, timestep))
+        state, carry = self.algorithm.init(
+            key, self.conditioned(zeros, zeros, timestep)
+        )
         return (state, zeros, zeros), carry
 
     def step(
@@ -80,7 +82,9 @@ class NeuralPopulation(Wrapper):
     size: int = 8
     groups: int = 1
 
-    def conditioned(self, strategy: Array, opponent: Array, timestep: Timestep) -> Timestep:
+    def conditioned(
+        self, strategy: Array, opponent: Array, timestep: Timestep
+    ) -> Timestep:
         *time, num_envs = timestep.terminated.shape
         groups, _ = strategy.shape
 
@@ -88,9 +92,13 @@ class NeuralPopulation(Wrapper):
             rows = jnp.tile(rows, (num_envs // groups, 1))
             return jnp.broadcast_to(rows, (*time, *rows.shape))
 
-        return timestep.replace(obs=condition(timestep.obs, spread(strategy), spread(opponent)))
+        return timestep.replace(
+            obs=condition(timestep.obs, spread(strategy), spread(opponent))
+        )
 
-    def init(self, key: Key, timestep: Timestep) -> tuple[NeuralPopulationState, PyTree]:
+    def init(
+        self, key: Key, timestep: Timestep
+    ) -> tuple[NeuralPopulationState, PyTree]:
         num_envs, *_ = timestep.terminated.shape
         assert num_envs % self.groups == 0, (
             f"num_envs ({num_envs}) must be divisible by groups ({self.groups})"
@@ -115,7 +123,10 @@ class NeuralPopulation(Wrapper):
         timestep: Timestep,
         temperature: float = 1.0,
     ) -> tuple[NeuralPopulationState, PyTree, Array, PyTree]:
-        strategy, opponent = state.strategies[state.members], state.strategies[state.opponents]
+        strategy, opponent = (
+            state.strategies[state.members],
+            state.strategies[state.opponents],
+        )
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state,
             carry,
@@ -128,7 +139,10 @@ class NeuralPopulation(Wrapper):
     def update(
         self, state: NeuralPopulationState, key: Key, trajectory: Trajectory
     ) -> NeuralPopulationState:
-        strategy, opponent = state.strategies[state.members], state.strategies[state.opponents]
+        strategy, opponent = (
+            state.strategies[state.members],
+            state.strategies[state.opponents],
+        )
         trajectory = trajectory.replace(
             timesteps=self.conditioned(strategy, opponent, trajectory.timesteps),
         )

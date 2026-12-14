@@ -2,8 +2,8 @@ import argparse
 import json
 from pathlib import Path
 
-from datasets import load_dataset
 import numpy as np
+from datasets import load_dataset
 from tokenizers import Tokenizer
 
 DATASET_ID = "HuggingFaceFW/fineweb-edu"
@@ -49,10 +49,16 @@ def main():
     tokenizer = Tokenizer.from_pretrained(TOKENIZER_ID)
     end_of_text_id = tokenizer.token_to_id(END_OF_TEXT)
     rows = load_dataset(
-        DATASET_ID, DATASET_CONFIG, split="train", streaming=True, revision=args.revision
+        DATASET_ID,
+        DATASET_CONFIG,
+        split="train",
+        streaming=True,
+        revision=args.revision,
     )
     documents = encoded_documents(rows, tokenizer, end_of_text_id)
-    validation_tokens = write_tokens(args.output / "val.bin", documents, args.validation_tokens)
+    validation_tokens = write_tokens(
+        args.output / "val.bin", documents, args.validation_tokens
+    )
     print(f"wrote {validation_tokens} validation tokens", flush=True)
     train_tokens = write_tokens(args.output / "train.bin", documents, args.train_tokens)
     print(f"wrote {train_tokens} train tokens", flush=True)

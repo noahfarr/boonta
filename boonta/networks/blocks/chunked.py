@@ -26,7 +26,9 @@ class Chunked(Block):
     budget: int | None = None
 
     @nn.compact
-    def __call__(self, carry: Carry, x: Array | Chunk, done: Array) -> tuple[Carry, Array]:
+    def __call__(
+        self, carry: Carry, x: Array | Chunk, done: Array
+    ) -> tuple[Carry, Array]:
         if not isinstance(x, Chunk):
             batch_size, sequence_length, num_tokens, features = x.shape
             starts = jnp.zeros((batch_size, sequence_length, num_tokens), done.dtype)
@@ -61,8 +63,15 @@ class Chunked(Block):
             jnp.arange(budget) < count[:, None], 1 + jnp.cumsum(starts, axis=1), 0
         )
         carry, y = self.block(carry, pack(features), starts, segments=segments)
-        last = jnp.cumsum(valid.reshape(batch_size, sequence_length, num_tokens).sum(-1), axis=-1) - 1
-        return carry, jnp.take_along_axis(y, jnp.clip(last, 0, budget - 1)[..., None], axis=1)
+        last = (
+            jnp.cumsum(
+                valid.reshape(batch_size, sequence_length, num_tokens).sum(-1), axis=-1
+            )
+            - 1
+        )
+        return carry, jnp.take_along_axis(
+            y, jnp.clip(last, 0, budget - 1)[..., None], axis=1
+        )
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:

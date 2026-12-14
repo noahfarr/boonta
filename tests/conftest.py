@@ -31,7 +31,9 @@ def shards():
 @pytest.fixture
 def assert_sharded():
     def check(leaf, mesh):
-        assert shards_as(leaf, P("data")), f"expected P('data'), got {leaf.sharding.spec}"
+        assert shards_as(leaf, P("data")), (
+            f"expected P('data'), got {leaf.sharding.spec}"
+        )
         assert len(leaf.addressable_shards) == mesh.size
         rows, *rest = leaf.shape
         for shard in leaf.addressable_shards:

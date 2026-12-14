@@ -2,9 +2,9 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
+from boonta import Timestep
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
-from boonta import Timestep
 from boonta.utils import Array, Key
 
 HIGHER, LOWER, CORRECT, INVALID, START = 0, 1, 2, 3, 4
@@ -38,12 +38,16 @@ class GuessNumber(Environment):
         )
         return state, timestep
 
-    def step(self, key: Key, state: GuessNumberState, action: Array) -> tuple[GuessNumberState, Timestep]:
+    def step(
+        self, key: Key, state: GuessNumberState, action: Array
+    ) -> tuple[GuessNumberState, Timestep]:
         guess = jnp.asarray(action, jnp.int32)
         valid = (guess >= self.low) & (guess <= self.high)
         won = valid & (guess == state.secret)
         feedback = jnp.where(
-            ~valid, INVALID, jnp.where(won, CORRECT, jnp.where(guess < state.secret, HIGHER, LOWER))
+            ~valid,
+            INVALID,
+            jnp.where(won, CORRECT, jnp.where(guess < state.secret, HIGHER, LOWER)),
         )
         guesses = state.guesses + 1
         state = state.replace(guesses=guesses, feedback=feedback.astype(jnp.int32))
@@ -52,7 +56,10 @@ class GuessNumber(Environment):
             reward=won.astype(jnp.float32),
             terminated=won | (guesses >= self.num_guesses),
             truncated=jnp.bool_(False),
-            info={"won": won.astype(jnp.float32), "guesses": guesses.astype(jnp.float32)},
+            info={
+                "won": won.astype(jnp.float32),
+                "guesses": guesses.astype(jnp.float32),
+            },
         )
         return state, timestep
 

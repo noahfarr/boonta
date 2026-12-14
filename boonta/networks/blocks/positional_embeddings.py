@@ -2,8 +2,12 @@ import jax
 import jax.numpy as jnp
 from flax import linen as nn
 
-from boonta.utils import (add_batch_axis, add_feature_axis, add_time_axis,
-                          remove_time_axis)
+from boonta.utils import (
+    add_batch_axis,
+    add_feature_axis,
+    add_time_axis,
+    remove_time_axis,
+)
 from boonta.utils.typing import Array, Dtype, Key
 
 from .block import Block
@@ -20,9 +24,9 @@ def _episode_positions(position: Array, done: Array) -> tuple[Array, Array]:
 
 
 def _rotate(x: Array, positions: Array, max_wavelength: float) -> Array:
-    assert (
-        x.shape[-1] % 2 == 0
-    ), f"features must be even, but was features: {x.shape[-1]}"
+    assert x.shape[-1] % 2 == 0, (
+        f"features must be even, but was features: {x.shape[-1]}"
+    )
 
     half = x.shape[-1] // 2
     frequencies = max_wavelength ** (-jnp.arange(half) / half)
@@ -65,9 +69,9 @@ class SinusoidalPositionalEmbedding(Block):
 
     @nn.compact
     def __call__(self, carry: Array, x: Array, done: Array) -> tuple[Array, Array]:
-        assert (
-            self.features % 2 == 0
-        ), f"features must be even, but was features: {self.features}"
+        assert self.features % 2 == 0, (
+            f"features must be even, but was features: {self.features}"
+        )
 
         carry, positions = _episode_positions(carry, done)
 

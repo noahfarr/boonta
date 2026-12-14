@@ -58,7 +58,9 @@ def _contracted_ndim(module: nn.Module, x: Array) -> int:
     axis = module.axis if isinstance(module.axis, tuple) else (module.axis,)
     axis = tuple(sorted(a % x.ndim for a in axis))
     if axis != tuple(range(x.ndim - len(axis), x.ndim)):
-        raise ValueError(f"Cannot perturb {module.path}: it contracts non-trailing axes {axis}")
+        raise ValueError(
+            f"Cannot perturb {module.path}: it contracts non-trailing axes {axis}"
+        )
     return len(axis)
 
 
@@ -95,7 +97,9 @@ def discover(
     found = {}
 
     def trace(variables, *args):
-        paths = {id(leaf): path for path, leaf in flatten_dict(variables["params"]).items()}
+        paths = {
+            id(leaf): path for path, leaf in flatten_dict(variables["params"]).items()
+        }
 
         def record(next_fun, call_args, call_kwargs, context):
             outputs = next_fun(*call_args, **call_kwargs)
@@ -108,7 +112,9 @@ def discover(
                         "by a lifted transform such as nn.scan or nn.vmap"
                     )
                 found[kernel[:-1]] = Layer(
-                    kernel[:-1], module.scope.path, _contracted_ndim(module, call_args[0])
+                    kernel[:-1],
+                    module.scope.path,
+                    _contracted_ndim(module, call_args[0]),
                 )
             return outputs
 
@@ -117,7 +123,9 @@ def discover(
 
     jax.eval_shape(trace, variables, *args)
     return tuple(
-        layer for _, layer in sorted(found.items()) if _selected(layer.path, include, exclude)
+        layer
+        for _, layer in sorted(found.items())
+        if _selected(layer.path, include, exclude)
     )
 
 
@@ -154,7 +162,9 @@ def sample(
     def draw(path, shape, dtype):
         epoch_key = jax.random.fold_in(leaf_keys[path], epoch)
         return jax.vmap(
-            lambda pair: jax.random.normal(jax.random.fold_in(epoch_key, pair), shape, dtype)
+            lambda pair: jax.random.normal(
+                jax.random.fold_in(epoch_key, pair), shape, dtype
+            )
         )(jnp.arange(pairs))
 
     inputs, outputs = {}, {}
@@ -169,7 +179,9 @@ def sample(
     return Directions(
         inputs=inputs,
         outputs=outputs,
-        vectors={path: draw(path, flat[path].shape, flat[path].dtype) for path in vectors},
+        vectors={
+            path: draw(path, flat[path].shape, flat[path].dtype) for path in vectors
+        },
     )
 
 
@@ -185,7 +197,9 @@ def perturb(layers: tuple[Layer, ...], directions: Directions, sigma: float | Ar
 
     def intercept(next_fun, args, kwargs, context):
         outputs = next_fun(*args, **kwargs)
-        factors = by_scope.get(context.module.scope.path) if _is_dense_call(context) else None
+        factors = (
+            by_scope.get(context.module.scope.path) if _is_dense_call(context) else None
+        )
         if factors is None:
             return outputs
         a, b = factors

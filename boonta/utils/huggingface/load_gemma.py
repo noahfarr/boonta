@@ -58,9 +58,15 @@ def load_gemma(stack, state: dict[str, jax.Array], prefix: str = "model") -> dic
         source, transform = sources[keys]
         value = nn.unbox(target)
         weight = transform(jnp.asarray(state[source]), value.shape).astype(value.dtype)
-        return target.replace_boxed(weight) if isinstance(target, nn.meta.AxisMetadata) else weight
+        return (
+            target.replace_boxed(weight)
+            if isinstance(target, nn.meta.AxisMetadata)
+            else weight
+        )
 
     params = jax.tree_util.tree_map_with_path(
-        leaf, template(stack), is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata)
+        leaf,
+        template(stack),
+        is_leaf=lambda node: isinstance(node, nn.meta.AxisMetadata),
     )
     return {"params": params}

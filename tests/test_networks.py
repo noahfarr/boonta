@@ -5,22 +5,39 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-
 import zoo
-from boonta.networks import (RNN, ActorCritic, Categorical, Chunk, Chunked, EpsilonGreedy,
-                             FeatureExtractor, Gaussian, Highway, Network,
-                             Qwen3, RTUCell, SquashedGaussian, Tower, distributions,
-                             llama, repeat)
+
+from boonta.networks import (
+    RNN,
+    ActorCritic,
+    Categorical,
+    Chunk,
+    Chunked,
+    EpsilonGreedy,
+    FeatureExtractor,
+    Gaussian,
+    Highway,
+    Network,
+    Qwen3,
+    RTUCell,
+    SquashedGaussian,
+    Tower,
+    distributions,
+    get_attention_implementation,
+    llama,
+    repeat,
+)
 from boonta.networks.blocks.ssm import binary_operator
 from boonta.networks.kernels import get_scan_implementation
-from boonta.networks import get_attention_implementation
 
 BATCH, LENGTH, CHUNK = 3, 8, 4
 KEY = jax.random.key(0)
 
 
 def sequence(dtype=jnp.float32):
-    return jax.random.normal(jax.random.key(1), (BATCH, LENGTH, zoo.WIDTH)).astype(dtype)
+    return jax.random.normal(jax.random.key(1), (BATCH, LENGTH, zoo.WIDTH)).astype(
+        dtype
+    )
 
 
 def starts(*steps):
@@ -127,7 +144,9 @@ def test_every_layer_of_a_stack_owns_its_weights(stack):
 
 
 def reference(a, b, init):
-    cumulative_a, cumulative_b = jax.lax.associative_scan(binary_operator, (a, b), axis=1)
+    cumulative_a, cumulative_b = jax.lax.associative_scan(
+        binary_operator, (a, b), axis=1
+    )
     return cumulative_b + cumulative_a * init[:, None]
 
 
@@ -149,7 +168,9 @@ def test_every_scan_matches_the_reference(name):
     np.testing.assert_allclose(scan(a, b, init), reference(a, b, init), atol=1e-5)
     weight = jax.random.normal(jax.random.key(4), a.shape)
     mine = jax.grad(lambda *x: (scan(*x) * weight).sum(), argnums=(0, 1, 2))(a, b, init)
-    want = jax.grad(lambda *x: (reference(*x) * weight).sum(), argnums=(0, 1, 2))(a, b, init)
+    want = jax.grad(lambda *x: (reference(*x) * weight).sum(), argnums=(0, 1, 2))(
+        a, b, init
+    )
     for got, expected in zip(mine, want):
         np.testing.assert_allclose(got, expected, atol=1e-4)
 
@@ -180,16 +201,22 @@ def accumulated_in_half(a, b, init):
         carry = decay * carry + value
         return carry, carry
 
-    _, outputs = jax.lax.scan(step, init, (jnp.moveaxis(a, 1, 0), jnp.moveaxis(b, 1, 0)))
+    _, outputs = jax.lax.scan(
+        step, init, (jnp.moveaxis(a, 1, 0), jnp.moveaxis(b, 1, 0))
+    )
     return jnp.moveaxis(outputs, 0, 1)
 
 
-@pytest.mark.skipif(jax.default_backend() != "gpu", reason="the pallas scan needs a gpu")
+@pytest.mark.skipif(
+    jax.default_backend() != "gpu", reason="the pallas scan needs a gpu"
+)
 def test_the_pallas_scan_stores_half_but_accumulates_in_single_precision():
     half, exact = half_problem()
     pallas = get_scan_implementation("pallas")(*half).astype(jnp.float32)
     drifted = accumulated_in_half(*half).astype(jnp.float32)
-    assert np.max(np.abs(pallas - exact) / np.abs(exact)) <= float(jnp.finfo(jnp.bfloat16).eps)
+    assert np.max(np.abs(pallas - exact) / np.abs(exact)) <= float(
+        jnp.finfo(jnp.bfloat16).eps
+    )
     assert np.abs(pallas - exact).max() < np.abs(drifted - exact).max()
 
 
@@ -239,7 +266,9 @@ def test_categorical_keeps_the_raw_output_as_preferences():
 
 def test_categorical_accepts_a_traced_temperature():
     raw = logits()
-    sample = jax.jit(lambda temperature: distributions.categorical(raw, temperature).sample(seed=KEY))
+    sample = jax.jit(
+        lambda temperature: distributions.categorical(raw, temperature).sample(seed=KEY)
+    )
     np.testing.assert_array_equal(sample(0.0), jnp.argmax(raw, axis=-1))
 
 
@@ -255,7 +284,9 @@ def test_independent_categoricals_sum_over_the_reinterpreted_axis():
     action = distribution.sample(seed=KEY)
     assert action.shape == (64, 4)
     expected = jnp.take_along_axis(jax.nn.log_softmax(raw), action[..., None], -1)
-    np.testing.assert_allclose(distribution.log_prob(action), expected[..., 0].sum(-1), rtol=1e-6)
+    np.testing.assert_allclose(
+        distribution.log_prob(action), expected[..., 0].sum(-1), rtol=1e-6
+    )
 
 
 def test_epsilon_greedy_temperature_is_epsilon():
@@ -274,13 +305,17 @@ def test_gaussian_temperature_scales_the_deviation():
     np.testing.assert_allclose(
         distributions.gaussian(outputs, 0.5).scale_diag, 0.5 * distribution.scale_diag
     )
-    np.testing.assert_array_equal(distributions.gaussian(outputs, 0.0).sample(seed=KEY), mean)
+    np.testing.assert_array_equal(
+        distributions.gaussian(outputs, 0.0).sample(seed=KEY), mean
+    )
 
 
 def test_squashed_gaussian_is_bounded_and_greedy_at_zero():
     outputs = jax.random.normal(jax.random.key(3), (32, 6))
     mean, _ = jnp.split(outputs, 2, axis=-1)
-    assert jnp.all(jnp.abs(distributions.squashed_gaussian(outputs).sample(seed=KEY)) < 1.0)
+    assert jnp.all(
+        jnp.abs(distributions.squashed_gaussian(outputs).sample(seed=KEY)) < 1.0
+    )
     np.testing.assert_array_equal(
         distributions.squashed_gaussian(outputs, 0.0).sample(seed=KEY), jnp.tanh(mean)
     )
@@ -294,17 +329,23 @@ def test_squashed_gaussian_is_bounded_and_greedy_at_zero():
 def test_a_head_keeps_its_layer_parameters(head, width):
     x = jax.random.normal(jax.random.key(5), (3, 8))
     plain = Network(head=nn.Dense(width)).init(jax.random.key(4), x)
-    wrapped = Network(head=head(nn.Dense(width))).init(jax.random.key(4), x, temperature=1.0)
+    wrapped = Network(head=head(nn.Dense(width))).init(
+        jax.random.key(4), x, temperature=1.0
+    )
     jax.tree.map(np.testing.assert_array_equal, plain, wrapped)
 
 
 def test_actor_critic_tempers_only_the_actor():
     x = jax.random.normal(jax.random.key(6), (3, 8))
-    network = Network(head=ActorCritic(actor=Categorical(nn.Dense(5)), critic=nn.Dense(1)))
+    network = Network(
+        head=ActorCritic(actor=Categorical(nn.Dense(5)), critic=nn.Dense(1))
+    )
     params = network.init(jax.random.key(4), x, temperature=1.0)
     distribution, value = network.apply(params, x, temperature=1.0)
     greedy, greedy_value = network.apply(params, x, temperature=0.0)
-    np.testing.assert_array_equal(greedy.sample(seed=KEY), jnp.argmax(distribution.logits, axis=-1))
+    np.testing.assert_array_equal(
+        greedy.sample(seed=KEY), jnp.argmax(distribution.logits, axis=-1)
+    )
     np.testing.assert_array_equal(value, greedy_value)
 
 
@@ -350,7 +391,9 @@ def test_the_forward_pass_sows_the_features_the_head_sees():
     output, intermediates = network.apply(variables, obs, mutable="intermediates")
     features = intermediates["intermediates"]["features"]
     head = variables["params"]["head"]
-    np.testing.assert_allclose(output, features @ head["kernel"] + head["bias"], rtol=1e-6)
+    np.testing.assert_allclose(
+        output, features @ head["kernel"] + head["bias"], rtol=1e-6
+    )
     np.testing.assert_array_equal(network.apply(variables, obs), output)
 
 
@@ -381,11 +424,12 @@ def test_attention_runs_on_xla_off_nvidia():
         ("7.5", 64, (16, 16), "xla"),
     ],
 )
-def test_attention_picks_cudnn_only_where_it_runs(gpu, capability, head_dim, lengths, expected):
+def test_attention_picks_cudnn_only_where_it_runs(
+    gpu, capability, head_dim, lengths, expected
+):
     gpu(capability)
     implementation, _ = get_attention_implementation(head_dim, *lengths)
     assert implementation == expected
-
 
 
 def language_model():
@@ -413,7 +457,9 @@ class ChunkedLanguageModel(nn.Module):
         return self.torso(carry, Chunk(self.embed(tokens), valid), done)
 
     def stream(self, carry, tokens):
-        _, y = self.language_model(carry, self.embed(tokens), jnp.zeros(tokens.shape, bool))
+        _, y = self.language_model(
+            carry, self.embed(tokens), jnp.zeros(tokens.shape, bool)
+        )
         return y
 
 
@@ -421,7 +467,13 @@ TOKENS = jax.random.randint(jax.random.key(0), (2, 5, 8), 10, 50)
 VALID = jnp.asarray(
     [
         [[1] * 8, [1] + [0] * 7, [1] + [0] * 7, [0] + [1] * 7, [1] + [0] * 7],
-        [[0] + [1] * 7, [1] + [0] * 7, [1, 1, 1, 0, 0, 0, 0, 0], [1] + [0] * 7, [1] + [0] * 7],
+        [
+            [0] + [1] * 7,
+            [1] + [0] * 7,
+            [1, 1, 1, 0, 0, 0, 0, 0],
+            [1] + [0] * 7,
+            [1] + [0] * 7,
+        ],
     ],
     bool,
 )
@@ -469,7 +521,9 @@ def test_chunked_masked_tokens_match_the_token_stream(budget):
 def test_chunked_refuses_more_tokens_than_its_budget():
     model = ChunkedLanguageModel(budget=8)
     carry = language_model().initialize_carry(None, (2, 1))
-    params = model.init(jax.random.key(1), carry, TOKENS[:, :1], VALID[:, :1], DONE[:, :1])
+    params = model.init(
+        jax.random.key(1), carry, TOKENS[:, :1], VALID[:, :1], DONE[:, :1]
+    )
     with pytest.raises(Exception, match="budget"):
         jax.block_until_ready(model.apply(params, carry, TOKENS, VALID, DONE))
 
@@ -483,25 +537,41 @@ class Tokens(nn.Module):
 
 
 @pytest.mark.parametrize("model", [1, 2], ids=["fsdp", "fsdp-and-tensor"])
-def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactly(model):
+def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactly(
+    model,
+):
     from jax.sharding import PartitionSpec as P
     from jax.sharding import auto_axes
-    from boonta.networks import LoRA, Network, Qwen3, Unembed
+
+    from boonta import Timestep
+    from boonta.networks import LoRA, Network, Qwen3, Unembed, quantize
     from boonta.networks.pretrained import init_fn
     from boonta.podracers.anakin import AnakinState
-    from boonta import Timestep
-    from boonta.networks import quantize
     from boonta.utils import get_partition_spec, mesh
 
-    qwen3 = Qwen3(features=32, num_layers=2, num_heads=4, num_groups=2, head_dim=8,
-                  hidden_dim=48, max_wavelength=10000.0, context_length=16)
+    qwen3 = Qwen3(
+        features=32,
+        num_layers=2,
+        num_heads=4,
+        num_groups=2,
+        head_dim=8,
+        hidden_dim=48,
+        max_wavelength=10000.0,
+        context_length=16,
+    )
     x, done = jnp.zeros((2, 3, 32)), jnp.zeros((2, 3), bool)
-    base = nn.unbox(qwen3.init(jax.random.key(0), qwen3.initialize_carry(None, x.shape), x, done))["params"]
+    base = nn.unbox(
+        qwen3.init(jax.random.key(0), qwen3.initialize_carry(None, x.shape), x, done)
+    )["params"]
     table = np.asarray(jax.random.normal(jax.random.key(1), (64, 32)))
-    embed = nn.Embed(64, 32, embedding_init=nn.with_partitioning(init_fn(table), ("model", "data")))
+    embed = nn.Embed(
+        64, 32, embedding_init=nn.with_partitioning(init_fn(table), ("model", "data"))
+    )
     network = Network(
         feature_extractor=Tokens(embed=embed),
-        torso=LoRA(block=qwen3, params=jax.tree.map(np.asarray, quantize(base)), rank=2),
+        torso=LoRA(
+            block=qwen3, params=jax.tree.map(np.asarray, quantize(base)), rank=2
+        ),
         head=Categorical(Unembed(embed=embed)),
     )
     obs = jax.random.randint(jax.random.key(2), (8, 3), 1, 64)
@@ -510,26 +580,47 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
     def build(key):
         carry = network.initialize_carry(key, (8, 3, 1))
         params = network.init(key, obs, done=done, carry=carry, temperature=1.0)
-        return AnakinState(timestep=Timestep(obs=obs), environment_state=None, carry=carry, algorithm_state=params)
+        return AnakinState(
+            timestep=Timestep(obs=obs),
+            environment_state=None,
+            carry=carry,
+            algorithm_state=params,
+            step=jnp.array(0),
+        )
 
     def logits(state):
-        _, dist = network.apply(state.algorithm_state, obs, done=done, carry=state.carry, temperature=1.0)
+        _, dist = network.apply(
+            state.algorithm_state, obs, done=done, carry=state.carry, temperature=1.0
+        )
         return dist.logits
 
     replicated = jax.jit(lambda key: logits(nn.unbox(build(key))))(jax.random.key(3))
     with jax.set_mesh(mesh(4, model=model)):
         shapes = jax.eval_shape(auto_axes(build, out_sharding=P()), jax.random.key(3))
         partition_spec = get_partition_spec(shapes)
-        state = jax.jit(auto_axes(lambda key: nn.unbox(build(key)), out_sharding=partition_spec))(jax.random.key(3))
+        state = jax.jit(
+            auto_axes(lambda key: nn.unbox(build(key)), out_sharding=partition_spec)
+        )(jax.random.key(3))
         sharded = jax.jit(auto_axes(logits, out_sharding=P()))(state)
     data = 4 // model
 
-    query = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"]["attention"]["query"]["kernel"]
+    query = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"][
+        "attention"
+    ]["query"]["kernel"]
     assert query.values.addressable_shards[0].data.shape == (32 // data, 4 // model, 8)
     assert query.scale.addressable_shards[0].data.shape == (1, 1, 8)
-    down = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"]["swi_glu"]["down"]["kernel"]
+    down = state.algorithm_state["frozen_params"]["torso"]["base"]["layers_0"][
+        "swi_glu"
+    ]["down"]["kernel"]
     assert down.values.addressable_shards[0].data.shape == (48 // model, 32 // data)
-    embedding = state.algorithm_state["params"]["feature_extractor"]["embed"]["embedding"]
+    embedding = state.algorithm_state["params"]["feature_extractor"]["embed"][
+        "embedding"
+    ]
     assert embedding.addressable_shards[0].data.shape == (64 // model, 32 // data)
-    assert state.carry[0].key.addressable_shards[0].data.shape == (8 // data, 16, 2 // model, 8)
+    assert state.carry[0].key.addressable_shards[0].data.shape == (
+        8 // data,
+        16,
+        2 // model,
+        8,
+    )
     np.testing.assert_allclose(sharded, replicated, rtol=1e-5, atol=1e-5)

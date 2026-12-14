@@ -8,6 +8,7 @@ import numpy as np
 import optax
 import pytest
 
+from boonta import Timestep, Trajectory
 from boonta.algorithms.eggroll import EGGROLL
 from boonta.networks import Categorical, SquashedGaussian
 from boonta.networks.perturbations import (
@@ -18,7 +19,6 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta import Timestep, Trajectory
 from hangar.recipes.eggroll_gymnax import mlp
 
 
@@ -59,7 +59,9 @@ def _setup(network, x, pairs, rank, key=2, epoch=0):
     params = network.init(jax.random.key(1), x)["params"]
     layers = discover(network, {"params": params}, x)
     vectors = vector_paths(params)
-    directions = sample(jax.random.key(key), params, layers, vectors, pairs, rank, epoch)
+    directions = sample(
+        jax.random.key(key), params, layers, vectors, pairs, rank, epoch
+    )
     return params, layers, directions
 
 
@@ -103,7 +105,9 @@ def _official(params, noise_key, in_ndims, pairs, rank, sigma, epoch=0):
                 noise = (sigma / math.sqrt(rank)) * a @ b.T
                 moved.append(leaf + sign * noise.reshape(leaf.shape))
             elif leaf.ndim <= 1:
-                moved.append(leaf + sign * sigma * jax.random.normal(key, leaf.shape, leaf.dtype))
+                moved.append(
+                    leaf + sign * sigma * jax.random.normal(key, leaf.shape, leaf.dtype)
+                )
             else:
                 moved.append(leaf)
         members.append(jax.tree.unflatten(jax.tree.structure(params), moved))
@@ -148,21 +152,27 @@ def test_update_matches_the_official_eggroll_update():
         truncated=jnp.zeros_like(done),
     )
     updated, _ = jax.jit(lox.spool(algorithm.update))(
-        state, jax.random.key(1), Trajectory(timesteps=timesteps, actions=None, aux=None)
+        state,
+        jax.random.key(1),
+        Trajectory(timesteps=timesteps, actions=None, aux=None),
     )
 
     # official: scores centred and divided by sqrt(var + 1e-5);
     # gradient -sqrt(N) * mean_i(z_i * noise_i)
     z = (raw - raw.mean()) / jnp.sqrt(raw.var() + 1e-5)
     in_ndims = {layer.path: layer.in_ndim for layer in state.layers}
-    members = _official(state.params, state.noise_key, in_ndims, 2, algorithm.rank, algorithm.sigma)
+    members = _official(
+        state.params, state.noise_key, in_ndims, 2, algorithm.rank, algorithm.sigma
+    )
     noises = [jax.tree.map(jnp.subtract, m, state.params) for m in members]
     gradient = jax.tree.map(
         lambda *n: -math.sqrt(4) * jnp.tensordot(z, jnp.stack(n), axes=1) / 4, *noises
     )
     expected = jax.tree.map(lambda p, g: p - 0.5 * g, state.params, gradient)
     jax.tree.map(
-        lambda a, b: np.testing.assert_allclose(a, b, atol=1e-6), updated.params, expected
+        lambda a, b: np.testing.assert_allclose(a, b, atol=1e-6),
+        updated.params,
+        expected,
     )
     assert updated.generation == 1
 
@@ -170,13 +180,18 @@ def test_update_matches_the_official_eggroll_update():
 @pytest.mark.parametrize("noise_reuse, same", [(0, True), (2, True), (1, False)])
 def test_noise_reuse_holds_directions_for_that_many_generations(noise_reuse, same):
     algorithm = EGGROLL(
-        Categorical(mlp((2,))), optax.sgd(1.0), population_size=2, noise_reuse=noise_reuse
+        Categorical(mlp((2,))),
+        optax.sgd(1.0),
+        population_size=2,
+        noise_reuse=noise_reuse,
     )
     timestep = Timestep(obs=jnp.ones((2, 3)), reward=jnp.zeros(2))
     state, _ = algorithm.init(jax.random.key(0), timestep)
     first = algorithm.directions(state)
     second = algorithm.directions(state.replace(generation=state.generation + 1))
-    assert np.allclose(first.outputs[("layers_1",)], second.outputs[("layers_1",)]) == same
+    assert (
+        np.allclose(first.outputs[("layers_1",)], second.outputs[("layers_1",)]) == same
+    )
 
 
 def test_discover_finds_every_dense_layer_and_filters_by_path():
@@ -193,7 +208,9 @@ def test_discover_finds_every_dense_layer_and_filters_by_path():
     ]
     included = discover(network, variables, x, include="query|out", exclude="out")
     assert ["/".join(layer.path) for layer in included] == ["layers_1/query"]
-    in_ndims = [layer.in_ndim for layer in discover(network, variables, x, include="^layers_1/")]
+    in_ndims = [
+        layer.in_ndim for layer in discover(network, variables, x, include="^layers_1/")
+    ]
     assert in_ndims == [2, 1]
     assert vector_paths(variables["params"], include="norm") == (
         ("layers_1", "norm", "bias"),
@@ -234,7 +251,9 @@ def test_mirrored_estimate_is_unbiased_for_a_linear_objective():
     params, layers, directions = _setup(network, x, pairs, 1)
 
     batch = jnp.broadcast_to(x, (pairs, 2, *x.shape))
-    fitness = (_members(network, params, layers, directions, sigma, batch) @ readout).sum(-1)
+    fitness = (
+        _members(network, params, layers, directions, sigma, batch) @ readout
+    ).sum(-1)
     weights = (fitness[:, 0] - fitness[:, 1]) / (2 * sigma * pairs)
     gradient = estimate(params, directions, weights)
 
@@ -242,7 +261,9 @@ def test_mirrored_estimate_is_unbiased_for_a_linear_objective():
     np.testing.assert_allclose(gradient["bias"], readout, atol=0.05)
 
 
-@pytest.mark.parametrize("head", [Categorical, SquashedGaussian], ids=["discrete", "continuous"])
+@pytest.mark.parametrize(
+    "head", [Categorical, SquashedGaussian], ids=["discrete", "continuous"]
+)
 def test_at_temperature_zero_eggroll_plays_the_unperturbed_greedy_policy(head):
     network = mlp((5, 4))
     algorithm = EGGROLL(

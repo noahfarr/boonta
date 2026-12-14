@@ -43,18 +43,16 @@ class NormalizeObservation(Wrapper):
         m2 = jax.tree.map(lambda s, d, o, m: s + d * (o - m), m2, delta, obs, mean)
         return mean, m2, count
 
-    def moments(
-        self, mean: PyTree, m2: PyTree, count: Array
-    ) -> tuple[PyTree, PyTree]:
+    def moments(self, mean: PyTree, m2: PyTree, count: Array) -> tuple[PyTree, PyTree]:
         batch_count = count.sum()
         batch_mean = jax.tree.map(
             lambda m: (broadcast(count, m) * m).sum(axis=0) / batch_count, mean
         )
         variance = jax.tree.map(
             lambda s, m, b: (
-                s.sum(axis=0) + (broadcast(count, m) * (m - b) ** 2).sum(axis=0)
-            )
-            / batch_count,
+                (s.sum(axis=0) + (broadcast(count, m) * (m - b) ** 2).sum(axis=0))
+                / batch_count
+            ),
             m2,
             mean,
             batch_mean,
@@ -77,9 +75,7 @@ class NormalizeObservation(Wrapper):
         obs = self._env.observe(state.env_state)
         return self.normalize(obs, state.mean, state.m2, state.count)
 
-    def init(
-        self, key: Key
-    ) -> tuple[NormalizeObservationState, Timestep]:
+    def init(self, key: Key) -> tuple[NormalizeObservationState, Timestep]:
         env_state, timestep = self._env.init(key)
         obs = timestep.obs
         zeros = jax.tree.map(

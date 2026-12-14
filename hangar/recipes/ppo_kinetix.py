@@ -15,7 +15,8 @@ def make(
     environment,
     algorithm,
     curriculum,
-    dtype, param_dtype,
+    dtype,
+    param_dtype,
     learning_rate: float = 5e-5,
     max_grad_norm: float = 1.0,
 ):
@@ -32,7 +33,9 @@ def make(
                         nn.tanh,
                         nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
                         nn.tanh,
-                        nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype),
+                        nn.Dense(
+                            num_actions, dtype=jnp.float32, param_dtype=param_dtype
+                        ),
                     ]
                 )
             ),

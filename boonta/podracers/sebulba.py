@@ -5,16 +5,16 @@ from functools import cached_property, partial
 
 import flax.linen as nn
 import jax
-import lox
 import jax.numpy as jnp
+import lox
+from flax import struct
+from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding, auto_axes
+from jax.sharding import PartitionSpec as P
+
+from boonta import Timestep, Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population
 from boonta.algorithms.wrappers.wrapper import Wrapper
-from flax import struct
-from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding
-from jax.sharding import PartitionSpec as P
-from jax.sharding import auto_axes
-from boonta import Timestep, Trajectory
 from boonta.utils import (
     Array,
     Key,
@@ -89,7 +89,9 @@ class Sebulba:
     def __post_init__(self):
         assert not (
             isinstance(self.algorithm, Population)
-            or (isinstance(self.algorithm, Wrapper) and self.algorithm.wraps(Population))
+            or (
+                isinstance(self.algorithm, Wrapper) and self.algorithm.wraps(Population)
+            )
         ), (
             f"{type(self.algorithm).__name__} runs a population, which sebulba does not support: "
             f"their step counts never reach the learner, and the league would credit each rollout to "
@@ -99,9 +101,13 @@ class Sebulba:
     @cached_property
     def actor_mesh(self) -> Mesh:
         learner_mesh = jax.sharding.get_mesh()
-        assert not learner_mesh.empty, "sebulba places its actors around the run's mesh, so set it first"
+        assert not learner_mesh.empty, (
+            "sebulba places its actors around the run's mesh, so set it first"
+        )
         learner_devices = set(learner_mesh.devices.flat)
-        devices = [device for device in jax.devices() if device not in learner_devices] or list(learner_devices)
+        devices = [
+            device for device in jax.devices() if device not in learner_devices
+        ] or list(learner_devices)
         return jax.make_mesh(
             (len(devices), 1),
             ("data", "model"),
@@ -113,7 +119,11 @@ class Sebulba:
         algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
-            state.algorithm_state, state.carry, algorithm_key, state.timestep, temperature
+            state.algorithm_state,
+            state.carry,
+            algorithm_key,
+            state.timestep,
+            temperature,
         )
         environment_state, timestep = self.environment.step(
             environment_key, state.environment_state, action
@@ -169,7 +179,9 @@ class Sebulba:
     ):
         def update_fn(algorithm_state, pit_state, key, trajectory):
             algorithm_key, pit_key = jax.random.split(key)
-            algorithm_state = self.algorithm.update(algorithm_state, algorithm_key, trajectory)
+            algorithm_state = self.algorithm.update(
+                algorithm_state, algorithm_key, trajectory
+            )
             pit_state = self.pit.update(pit_state, pit_key, trajectory, algorithm_state)
             return algorithm_state, pit_state
 
@@ -203,8 +215,12 @@ class Sebulba:
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
         devices = list(self.actor_mesh.devices.flat)
         num_devices = len(devices)
-        environment_keys = [jax.random.fold_in(environment_key, index) for index in range(num_devices)]
-        hook_keys = [jax.random.fold_in(hook_key, index) for index in range(num_devices)]
+        environment_keys = [
+            jax.random.fold_in(environment_key, index) for index in range(num_devices)
+        ]
+        hook_keys = [
+            jax.random.fold_in(hook_key, index) for index in range(num_devices)
+        ]
 
         with jax.set_mesh(None):
             environments = [
@@ -220,10 +236,14 @@ class Sebulba:
                 for _, actor_timestep in environments
             ]
         )
-        shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), algorithm_key, pit_key, timestep)
+        shapes = jax.eval_shape(
+            auto_axes(init_fn, out_sharding=P()), algorithm_key, pit_key, timestep
+        )
         partition_spec = get_partition_spec(shapes)
         algorithm_state, carry, pit_state, step = jax.jit(
-            auto_axes(lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec)
+            auto_axes(
+                lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec
+            )
         )(algorithm_key, pit_key, timestep)
         start = jax.device_get(step)
         carries = [take(carry, index, num_devices) for index in range(num_devices)]
@@ -319,7 +339,11 @@ class Sebulba:
             ) in enumerate(zip(devices, state.actors, parameter_queues, rollout_queues))
         ]
 
-        algorithm_state, pit_state, step = state.algorithm_state, state.pit_state, state.step
+        algorithm_state, pit_state, step = (
+            state.algorithm_state,
+            state.pit_state,
+            state.step,
+        )
         logs = []
         try:
             for update in range(num_updates):
@@ -382,7 +406,9 @@ class Sebulba:
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
-        rollout_state = actor_state.board(state.algorithm_state, state.pit_state, state.step)
+        rollout_state = actor_state.board(
+            state.algorithm_state, state.pit_state, state.step
+        )
         with jax.set_mesh(None):
             rollout_state, key = jax.device_put(
                 (rollout_state, key), SingleDeviceSharding(device)
@@ -419,4 +445,3 @@ class Sebulba:
             for actor_state in getattr(state, "actors", (state,)):
                 self.environment.close(actor_state.environment_state)
         return state
-

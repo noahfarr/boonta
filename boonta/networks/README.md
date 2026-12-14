@@ -30,10 +30,12 @@ A head wraps one layer, for example `Categorical(nn.Dense(num_actions))`, and sh
 [`ActorCritic`](actor_critic.py) pairs an actor head with a critic and returns `(distribution, value)`. The value is cast to fp32. From [`hangar/recipes/ppo_minatar.py`](../../hangar/recipes/ppo_minatar.py):
 
 ```python
-head=ActorCritic(
-    actor=Categorical(nn.Dense(num_actions)),
-    critic=nn.Dense(1),
-),
+head = (
+    ActorCritic(
+        actor=Categorical(nn.Dense(num_actions)),
+        critic=nn.Dense(1),
+    ),
+)
 ```
 
 Load-bearing details:

@@ -101,9 +101,9 @@ class DQN:
             next_q_values = self.network.apply(
                 state.target_params, next_observations, temperature=1.0
             ).preferences
-            target_q_value = rewards + self.gamma * (
-                1.0 - terminations
-            ) * jnp.max(next_q_values, axis=-1)
+            target_q_value = rewards + self.gamma * (1.0 - terminations) * jnp.max(
+                next_q_values, axis=-1
+            )
 
             dist, variables = self.network.apply(
                 params,
@@ -113,17 +113,13 @@ class DQN:
             )
             q_values = dist.preferences
             q_value = remove_feature_axis(
-                jnp.take_along_axis(
-                    q_values, add_feature_axis(actions), axis=-1
-                )
+                jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
             )
             td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
 
             def apply(params: PyTree) -> PyTree:
-                return self.network.apply(
-                    params, observations, temperature=1.0
-                )
+                return self.network.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(

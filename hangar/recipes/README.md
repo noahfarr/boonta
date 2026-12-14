@@ -15,7 +15,12 @@ recipe(
     "gymnax/minatar",
     groups={"intrinsic_reward": "none"},
     search_space={
-        "recipe.learning_rate": {"distribution": "log_normal", "min": 2.5e-5, "max": 2.5e-3, "center": 2.5e-4},
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 2.5e-5,
+            "max": 2.5e-3,
+            "center": 2.5e-4,
+        },
     },
     hyperparameters={
         "gymnax/minatar": {"num_steps": 20_000_000},
@@ -64,9 +69,24 @@ hydra-zen turns the knobs into typed fields of the `recipe` node, so `recipe.sti
 The optimizer is part of the recipe, like the network: each recipe writes its optax chain in Python, with its schedule and clipping. Only the numbers worth tuning are knobs, such as `learning_rate` and `max_grad_norm`, and the recipe says what each means. Recurrent PPO on Sokoban decays `learning_rate` with a cosine over the run, so there it is the starting rate:
 
 ```python
-def make(*, environment, algorithm, curriculum, podracer, num_steps, dtype, learning_rate: float = 0.005, max_grad_norm: float = 1.5):
+def make(
+    *,
+    environment,
+    algorithm,
+    curriculum,
+    podracer,
+    num_steps,
+    dtype,
+    learning_rate: float = 0.005,
+    max_grad_norm: float = 1.5,
+):
     ...
-    gradient_steps = num_steps // (environment.num_envs * podracer.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
+    gradient_steps = (
+        num_steps
+        // (environment.num_envs * podracer.rollout_length)
+        * algorithm.update_epochs
+        * algorithm.num_minibatches
+    )
     schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
 ```
 
@@ -138,7 +158,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 2. Add a smoke case to `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py):
 
    ```python
-   ("ppo", "gymnax/minatar/breakout", None, False),
+   (("ppo", "gymnax/minatar/breakout", None, False),)
    ```
 
    The third field is a skip reason, such as `installed("brax")`, and the fourth builds a dataset for offline recipes. `test_every_recipe_builds_and_runs_one_update` builds the recipe with 32 environments and runs one update. `test_every_recipe_has_a_smoke_case` fails if a recipe has no case.
@@ -150,13 +170,19 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 `curricula` does the same for a curriculum other than `default`, on top of `hyperparameters`, and the curriculum is offered only on the environments it covers. [`ppo_kinetix.py`](ppo_kinetix.py) gives PLR its level sampler on Kinetix:
 
 ```python
-curricula={
-    "plr": {
-        "kinetix": {
-            "curriculum": {"generate_level": {"_target_": "boonta.environments.kinetix.level_sampler"}},
+curricula = (
+    {
+        "plr": {
+            "kinetix": {
+                "curriculum": {
+                    "generate_level": {
+                        "_target_": "boonta.environments.kinetix.level_sampler"
+                    }
+                },
+            },
         },
     },
-},
+)
 ```
 
 so `curriculum=plr` works on Kinetix and fails to compose on MinAtar. A recipe never passes curriculum arguments: it calls `instantiate(curriculum)(agent, env)`, and Hydra builds the factories when the curriculum is instantiated.

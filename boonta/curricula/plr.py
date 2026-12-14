@@ -6,12 +6,12 @@ import jax.numpy as jnp
 import lox
 from flax import struct
 
+from boonta import Trajectory
 from boonta.algorithms import Algorithm
-from boonta.target_estimators import generalized_advantage_estimator
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
 from boonta.podracers.podracer import Lap, Pit
-from boonta import Trajectory
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 

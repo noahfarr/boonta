@@ -16,15 +16,30 @@ def tower(outputs, dtype, param_dtype):
         [
             lambda obs: jnp.moveaxis(obs, -3, -1).astype(dtype or jnp.float32) / 255.0,
             nn.Conv(
-                32, (8, 8), strides=(4, 4), padding="VALID", dtype=dtype, param_dtype=param_dtype
+                32,
+                (8, 8),
+                strides=(4, 4),
+                padding="VALID",
+                dtype=dtype,
+                param_dtype=param_dtype,
             ),
             nn.relu,
             nn.Conv(
-                64, (4, 4), strides=(2, 2), padding="VALID", dtype=dtype, param_dtype=param_dtype
+                64,
+                (4, 4),
+                strides=(2, 2),
+                padding="VALID",
+                dtype=dtype,
+                param_dtype=param_dtype,
             ),
             nn.relu,
             nn.Conv(
-                64, (3, 3), strides=(1, 1), padding="VALID", dtype=dtype, param_dtype=param_dtype
+                64,
+                (3, 3),
+                strides=(1, 1),
+                padding="VALID",
+                dtype=dtype,
+                param_dtype=param_dtype,
             ),
             nn.relu,
             Flatten(start_dim=-3),

@@ -9,10 +9,9 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.target_estimators import group_relative_advantage_estimator
 from boonta.utils import permute
 from boonta.utils.typing import Array, Key, PyTree
-
-from boonta.target_estimators import group_relative_advantage_estimator
 
 
 @struct.dataclass(frozen=True)
@@ -221,9 +220,7 @@ class FlowGRPO:
         advantages, episode_mask = self.advantage_estimator(
             trajectory, self.gamma, self.group_size
         )
-        advantages = jnp.clip(
-            advantages, -self.advantage_clip, self.advantage_clip
-        )
+        advantages = jnp.clip(advantages, -self.advantage_clip, self.advantage_clip)
         batch = jax.tree.map(
             lambda x: jnp.swapaxes(x, 0, 1).reshape(
                 -1, self.num_minibatches, *x.shape[2:]
@@ -247,9 +244,9 @@ class FlowGRPO:
             )
             advantages = aux["advantages"]
             episode_mask = aux["episode_mask"]
-            (_, outputs), grads = jax.value_and_grad(loss_fn, has_aux=True, allow_int=True)(
-                state.params, observations, aux
-            )
+            (_, outputs), grads = jax.value_and_grad(
+                loss_fn, has_aux=True, allow_int=True
+            )(state.params, observations, aux)
             actor_loss, reference_kl, approximate_kl, clip_fraction = outputs
             lox.log(
                 {

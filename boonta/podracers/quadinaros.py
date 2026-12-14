@@ -6,12 +6,13 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import lox
-from boonta.algorithms import Algorithm
-from boonta.datasets import Dataset, DatasetState
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
+
 from boonta import Timestep
+from boonta.algorithms import Algorithm
+from boonta.datasets import Dataset, DatasetState
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
@@ -64,10 +65,14 @@ class Quadinaros:
             return self.pit(call_key, self.lap(step_key, state))
 
         dataset_state = jax.device_get(self.dataset.init())
-        shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, dataset_state)
+        shapes = jax.eval_shape(
+            auto_axes(init_fn, out_sharding=P()), key, dataset_state
+        )
         partition_spec = get_partition_spec(shapes)
         return jax.jit(
-            auto_axes(lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec),
+            auto_axes(
+                lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec
+            ),
             in_shardings=(P(), partition_spec.dataset_state),
         )(key, dataset_state)
 
@@ -75,7 +80,11 @@ class Quadinaros:
         algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
-            state.algorithm_state, state.carry, algorithm_key, state.timestep, temperature
+            state.algorithm_state,
+            state.carry,
+            algorithm_key,
+            state.timestep,
+            temperature,
         )
         environment_state, timestep = self.environment.step(
             environment_key, state.environment_state, action
@@ -123,10 +132,15 @@ class Quadinaros:
             )
             return self.pit(call_key, state)
 
-        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        partition_spec = jax.tree.map(
+            lambda leaf: jax.typeof(leaf).sharding.spec, state
+        )
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
-            lambda state, key: (auto_axes(step, out_sharding=partition_spec)(state, key), None),
+            lambda state, key: (
+                auto_axes(step, out_sharding=partition_spec)(state, key),
+                None,
+            ),
             state,
             keys,
         )
@@ -165,11 +179,12 @@ class Quadinaros:
             self.environment.close(state.environment_state)
             return state
 
-        partition_spec = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        partition_spec = jax.tree.map(
+            lambda leaf: jax.typeof(leaf).sharding.spec, state
+        )
         return auto_axes(evaluate_fn, out_sharding=partition_spec)(state, key)
 
     def close(self, state: QuadinarosState) -> QuadinarosState:
         self.environment.close(state.environment_state)
         self.dataset.close()
         return state
-

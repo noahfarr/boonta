@@ -8,12 +8,18 @@ from .axis import (
     add_time_axis,
     broadcast,
     concatenate,
+    flatten,
+    place,
     remove_batch_axis,
     remove_feature_axis,
     remove_time_axis,
-    flatten,
-    place,
     take,
+)
+from .checkpoint import (
+    filter_tree,
+    load_checkpoint,
+    resolve_checkpoint,
+    save_checkpoint,
 )
 from .ema import EMA
 from .huggingface import (
@@ -27,7 +33,6 @@ from .huggingface import (
     load_vocab,
     load_weights,
 )
-from .checkpoint import filter_tree, load_checkpoint, resolve_checkpoint, save_checkpoint
 from .sharding import get_partition_spec, mesh
 from .typing import Array, Key, PyTree
 

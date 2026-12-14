@@ -46,7 +46,6 @@ class RecurrentSAC:
     target_entropy: float
     auxiliary_losses: tuple[Callable, ...] = ()
 
-
     @property
     def network(self) -> nn.Module:
         return self.actor
@@ -76,9 +75,7 @@ class RecurrentSAC:
             sequence.obs,
             action,
             done=sequence.done,
-            carry=self.critic.initialize_carry(
-                carry_key, (*timestep.reward.shape, 1)
-            ),
+            carry=self.critic.initialize_carry(carry_key, (*timestep.reward.shape, 1)),
         )
         alpha_params = self.alpha.init(alpha_key)
 
@@ -91,7 +88,9 @@ class RecurrentSAC:
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
             alpha_optimizer_state=self.alpha_optimizer.init(alpha_params["params"]),
             buffer_state=self.buffer.init(
-                jax.tree.map(remove_batch_axis, (timestep, remove_time_axis(action), {}))
+                jax.tree.map(
+                    remove_batch_axis, (timestep, remove_time_axis(action), {})
+                )
             ),
         )
 
@@ -174,9 +173,9 @@ class RecurrentSAC:
                 carry=carry,
             )
             next_q_value = remove_feature_axis(next_q_value)
-            target_q_value = rewards + self.gamma * (
-                1.0 - terminations
-            ) * (jnp.min(next_q_value, axis=0) - alpha * next_log_prob)
+            target_q_value = rewards + self.gamma * (1.0 - terminations) * (
+                jnp.min(next_q_value, axis=0) - alpha * next_log_prob
+            )
 
             carry = self.critic.initialize_carry(
                 critic_key, (batch_size, *num_agents, 1)

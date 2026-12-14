@@ -7,20 +7,30 @@ import jax.numpy as jnp
 import numpy as np
 import optax
 import pytest
+import zoo
+from dummies import (
+    Team,
+    corridor,
+    demonstrations,
+    match,
+    reach,
+    recall,
+    recall_continuous,
+    tallied,
+)
 from jax.sharding import PartitionSpec as P
 
-import zoo
-from boonta.target_estimators import generalized_advantage_estimator
+from boonta import Timestep, Trajectory
 from boonta.algorithms.wrappers.population import Population
 from boonta.environments.wrappers import ChunkAction
-from boonta import Timestep, Trajectory
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import remove_feature_axis
-from dummies import (Team, corridor, demonstrations, match, reach, recall,
-                     recall_continuous, tallied)
 
 LEARNERS = [
     pytest.param(zoo.ppo, corridor, 100, id="ppo-corridor"),
-    pytest.param(zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"),
+    pytest.param(
+        zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"
+    ),
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
     pytest.param(zoo.magnet, corridor, 100, id="magnet-corridor"),
     pytest.param(zoo.magnet, reach, 150, id="magnet-reach"),
@@ -53,7 +63,9 @@ TEAMS = [
 
 
 @pytest.mark.parametrize("build, environment, num_updates", TEAMS)
-def test_learns_with_several_agents_and_counts_each_of_their_steps(build, environment, num_updates):
+def test_learns_with_several_agents_and_counts_each_of_their_steps(
+    build, environment, num_updates
+):
     environment = environment()
     podracer = build(environment)
 
@@ -107,7 +119,9 @@ def reference_advantages(reward, values, bootstrap, terminated, truncated, rho, 
     for index in reversed(range(len(values))):
         alive = (1.0 - terminated[index]) * (1.0 - truncated[index])
         delta = rho[index] * (
-            reward[index] + gamma * (1.0 - terminated[index]) * next_value - values[index]
+            reward[index]
+            + gamma * (1.0 - terminated[index]) * next_value
+            - values[index]
         )
         delta = delta * (1.0 - truncated[index])
         advantage = delta + gamma * gae_lambda * c[index] * alive * advantage
@@ -198,7 +212,12 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
     leaf, *_ = jax.tree.leaves(experience)
     _, time, *_ = leaf.shape
 
-    text = type(podracer).train.lower(podracer, state, jax.random.key(1), 4).compile().as_text()
+    text = (
+        type(podracer)
+        .train.lower(podracer, state, jax.random.key(1), 4)
+        .compile()
+        .as_text()
+    )
     moved = [
         dimensions.split(",")
         for line in text.splitlines()
@@ -237,7 +256,11 @@ def test_every_device_learns_from_its_share_of_the_batch(
             environment(), num_envs=32, podracer=partial(zoo.online, devices=devices)
         )
         state = podracer.init(jax.random.key(0))
-        train = type(podracer).train.lower(podracer, state, jax.random.key(1), num_updates).compile()
+        train = (
+            type(podracer)
+            .train.lower(podracer, state, jax.random.key(1), num_updates)
+            .compile()
+        )
         cost = train.cost_analysis()
         work.append((cost[0] if isinstance(cost, list) else cost)["flops"])
         state, _ = train(state, jax.random.key(1))
@@ -324,7 +347,9 @@ def test_targets_never_look_past_an_episode_boundary(build, environment, key, bo
     np.testing.assert_allclose(calm, shifted, rtol=1e-6)
 
 
-@pytest.mark.parametrize("weight, moves", [(0.0, False), (1.0, True)], ids=["zero", "one"])
+@pytest.mark.parametrize(
+    "weight, moves", [(0.0, False), (1.0, True)], ids=["zero", "one"]
+)
 def test_recurrent_bc_learns_only_from_weighted_steps(weight, moves):
     environment = recall()
     algorithm = zoo.recurrent_bc(environment).algorithm
@@ -340,7 +365,9 @@ def test_recurrent_bc_learns_only_from_weighted_steps(weight, moves):
 
     changed = [
         not np.array_equal(before, after)
-        for before, after in zip(jax.tree.leaves(state.params), jax.tree.leaves(updated.params))
+        for before, after in zip(
+            jax.tree.leaves(state.params), jax.tree.leaves(updated.params)
+        )
     ]
     assert any(changed) == moves
 
@@ -394,7 +421,11 @@ REPLAYERS = [
 def replay(gaps, build, **kwargs):
     recorded, record = gaps
     podracer = build(
-        num_envs=8, num_steps=4, optimizer=optax.sgd(0.0), auxiliary_losses=(record,), **kwargs
+        num_envs=8,
+        num_steps=4,
+        optimizer=optax.sgd(0.0),
+        auxiliary_losses=(record,),
+        **kwargs,
     )
     state = podracer.init(jax.random.key(0))
     for epoch in range(2):
@@ -452,7 +483,9 @@ STATEFUL = [
     pytest.param(zoo.recurrent_bc, recall, id="recurrent_bc"),
     pytest.param(partial(zoo.ppo, podracer=populated), corridor, id="population-ppo"),
     pytest.param(
-        partial(zoo.recurrent_ppo, podracer=populated), recall, id="population-recurrent_ppo"
+        partial(zoo.recurrent_ppo, podracer=populated),
+        recall,
+        id="population-recurrent_ppo",
     ),
 ]
 
@@ -461,7 +494,9 @@ def trained(algorithm_state):
     if hasattr(algorithm_state, "algorithm_states"):
         yield from trained(algorithm_state.algorithm_states)
         return
-    if "algorithm_state" in {field.name for field in dataclasses.fields(algorithm_state)}:
+    if "algorithm_state" in {
+        field.name for field in dataclasses.fields(algorithm_state)
+    }:
         yield from trained(algorithm_state.algorithm_state)
         return
     names = {field.name for field in dataclasses.fields(algorithm_state)}
@@ -481,7 +516,10 @@ def counts(algorithm_state):
 
 
 def paths(tree):
-    return [jax.tree_util.keystr(path) for path, _ in jax.tree_util.tree_leaves_with_path(tree)]
+    return [
+        jax.tree_util.keystr(path)
+        for path, _ in jax.tree_util.tree_leaves_with_path(tree)
+    ]
 
 
 @pytest.mark.parametrize("build, environment", STATEFUL)
@@ -498,7 +536,9 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
     advanced = counts(state.algorithm_state)
     assert advanced
     assert all(int(count) > 0 for count in advanced)
-    assert not [path for path in paths(state.algorithm_state) if "intermediates" in path]
+    assert not [
+        path for path in paths(state.algorithm_state) if "intermediates" in path
+    ]
     assert jax.tree.structure(state.algorithm_state) == jax.tree.structure(
         initial.algorithm_state
     )

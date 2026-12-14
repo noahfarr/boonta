@@ -4,13 +4,11 @@ import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
-from boonta import datasets
+from boonta import Timestep, datasets
 from boonta.networks import Categorical, Network, Unembed
-from boonta import Timestep
 from boonta.utils import log_schedule
 
 from . import recipe
-
 
 END_OF_TEXT_ID = 50256
 EMBEDDING_STD = 0.02
@@ -22,7 +20,6 @@ class TiedTokenEmbedding(nn.Module):
     @nn.compact
     def __call__(self, obs, action=None):
         return self.embed(obs)
-
 
 
 class TokenInitialization:
@@ -44,6 +41,7 @@ class TokenInitialization:
 
     def close(self, state):
         pass
+
 
 def make_network(vocab_size, features, torso, dtype, param_dtype):
     embed = nn.Embed(

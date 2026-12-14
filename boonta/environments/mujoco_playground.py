@@ -32,9 +32,7 @@ class MuJoCoPlayground(Environment):
         )
         return state, timestep
 
-    def step(
-        self, key: Key, state: Any, action: Array
-    ) -> tuple[Any, Timestep]:
+    def step(self, key: Key, state: Any, action: Array) -> tuple[Any, Timestep]:
         state = self._env.step(state, action)
         steps = state.info["steps"] + 1
         terminated = state.done.astype(jnp.bool)

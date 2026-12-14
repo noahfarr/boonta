@@ -8,7 +8,6 @@ from .vectorize import Vectorize
 
 
 class OptimisticAutoReset(Vectorize):
-
     def __init__(self, env, num_envs: int, ratio: int):
         super().__init__(env, num_envs=num_envs)
         assert num_envs % ratio == 0
