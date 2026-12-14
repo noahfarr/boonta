@@ -1,0 +1,3 @@
+# @package loggers.tensorboard
+_target_: boonta.loggers.TensorboardLogger
+directory: ${hydra:runtime.output_dir}/tensorboard
