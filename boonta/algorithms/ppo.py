@@ -16,7 +16,6 @@ from .advantage_estimators import generalized_advantage_estimator
 
 @struct.dataclass(frozen=True)
 class PPOState:
-    step: Array
     params: PyTree
     optimizer_state: optax.OptState
 
@@ -42,7 +41,6 @@ class PPO:
         optimizer_state = self.optimizer.init(params["params"])
 
         state = PPOState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             optimizer_state=optimizer_state,
         )

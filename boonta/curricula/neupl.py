@@ -211,7 +211,7 @@ class NeuPL(Pit):
             members=members,
             opponents=opponents,
             iteration=jnp.int32(0),
-            evaluated=jnp.zeros((), state.algorithm_state.step.dtype),
+            evaluated=jnp.zeros((), state.step.dtype),
             carry=carry,
         )
 
@@ -290,7 +290,6 @@ class NeuPL(Pit):
     def __call__(self, key, state):
         pit_state: NeuPLState = state.pit_state
         algorithm_state = state.algorithm_state.replace(
-            step=state.algorithm_state.step + pit_state.evaluated,
             strategies=pit_state.strategies,
             members=pit_state.members,
             opponents=pit_state.opponents,
@@ -314,6 +313,7 @@ class NeuPL(Pit):
         return state.replace(
             algorithm_state=algorithm_state,
             environment_state=environment_state,
+            step=state.step + pit_state.evaluated,
             pit_state=pit_state.replace(evaluated=jnp.zeros_like(pit_state.evaluated)),
         )
 

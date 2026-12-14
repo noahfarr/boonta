@@ -14,7 +14,6 @@ from boonta.utils.typing import Array, Key, PyTree
 
 @struct.dataclass(frozen=True)
 class BCState:
-    step: Array
     params: PyTree
     optimizer_state: optax.OptState
 
@@ -30,7 +29,6 @@ class BC:
     def init(self, key: Key, timestep: Timestep) -> tuple[BCState, PyTree]:
         params = self.network.init(key, timestep.obs, temperature=1.0)
         state = BCState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             optimizer_state=self.optimizer.init(params["params"]),
         )

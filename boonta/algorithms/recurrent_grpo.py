@@ -19,7 +19,6 @@ from .advantage_estimators import group_relative_advantage_estimator
 
 @struct.dataclass(frozen=True)
 class RecurrentGRPOState:
-    step: Array
     params: PyTree
     reference_params: PyTree
     optimizer_state: optax.OptState
@@ -54,7 +53,6 @@ class RecurrentGRPO:
         )
 
         state = RecurrentGRPOState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             reference_params=params,
             optimizer_state=self.optimizer.init(params["params"]),

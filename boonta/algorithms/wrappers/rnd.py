@@ -18,7 +18,6 @@ from .wrapper import Wrapper, WrapperState
 
 @struct.dataclass
 class RNDState(WrapperState):
-    step: Array
     random_network_params: PyTree
     predictor_params: PyTree
     critic_params: PyTree
@@ -106,15 +105,9 @@ class RND(Wrapper):
             self.intrinsic_lambda,
         )
 
-    def synchronize(self, state: RNDState) -> RNDState:
-        return state.replace(
-            algorithm_state=state.algorithm_state.replace(step=state.step)
-        )
-
     def step(
         self, state: RNDState, carry: PyTree, key: Key, timestep: Timestep, temperature: float = 1.0
     ) -> tuple[RNDState, PyTree, Array, PyTree]:
-        state = self.synchronize(state)
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state, carry, key, timestep, temperature
         )
@@ -129,7 +122,6 @@ class RND(Wrapper):
         critic_params = self.critic_network.init(critic_key, sample_obs)
         state = RNDState(
             algorithm_state=algorithm_state,
-            step=algorithm_state.step,
             random_network_params=random_network_params,
             predictor_params=predictor_params,
             critic_params=critic_params,
@@ -147,7 +139,6 @@ class RND(Wrapper):
         return state, carry
 
     def update(self, state: RNDState, key: Key, transitions: Transition) -> RNDState:
-        state = self.synchronize(state)
         num_steps, num_envs = transitions.second.reward.shape
         assert num_envs % self.num_minibatches == 0, (
             f"the {num_envs} environments do not divide into "

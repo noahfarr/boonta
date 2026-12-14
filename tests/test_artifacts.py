@@ -88,9 +88,9 @@ def test_resume_restores_the_whole_algorithm_state(tmp_path, build):
 
     assert moved(fresh.algorithm_state.params, trained.algorithm_state.params)
     assert_restored(trained.algorithm_state, restored.algorithm_state)
-    steps = int(restored.algorithm_state.step)
+    steps = int(restored.step)
     resumed, _ = podracer.train(restored, jax.random.key(2), 1)
-    assert int(resumed.algorithm_state.step) == steps + podracer.batch_size
+    assert int(resumed.step) == steps + podracer.batch_size
 
 
 @pytest.mark.parametrize(
@@ -150,7 +150,7 @@ def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_co
 
     assert not any("carry" in name for name in stored)
     assert_restored(trained.algorithm_state.params, loaded.algorithm_state.params)
-    assert int(loaded.algorithm_state.step) == int(trained.algorithm_state.step)
+    assert int(loaded.step) == int(trained.step)
     assert loaded.carry.shape[0] == 2 * NUM_ENVS
 
 

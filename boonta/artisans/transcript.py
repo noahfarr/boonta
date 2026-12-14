@@ -43,7 +43,7 @@ class Transcript:
             actor, *_ = state.actors
             with jax.set_mesh(None):
                 state, key = jax.device_put(
-                    (actor.board(state.algorithm_state, state.pit_state), key),
+                    (actor.board(state.algorithm_state, state.pit_state, state.step), key),
                     SingleDeviceSharding(device),
                 )
                 actions = np.asarray(jax.jit(partial(self.rollout, podracer))(state, key))

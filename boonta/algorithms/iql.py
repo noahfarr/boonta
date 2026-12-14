@@ -14,7 +14,6 @@ from boonta.utils.typing import Array, Key, PyTree
 
 @struct.dataclass(frozen=True)
 class IQLState:
-    step: Array
     params: PyTree
     critic_params: PyTree
     target_critic_params: PyTree
@@ -54,7 +53,6 @@ class IQL:
         value_params = self.value.init(value_key, timestep.obs)
 
         state = IQLState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=actor_params,
             critic_params=critic_params,
             target_critic_params=critic_params,

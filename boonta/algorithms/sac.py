@@ -22,7 +22,6 @@ from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
 
 @struct.dataclass(frozen=True)
 class SACState:
-    step: Array
     params: PyTree
     critic_params: PyTree
     target_critic_params: PyTree
@@ -61,7 +60,6 @@ class SAC:
         alpha_params = self.alpha.init(alpha_key)
 
         state = SACState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=actor_params,
             critic_params=critic_params,
             target_critic_params=critic_params,

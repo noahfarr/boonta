@@ -222,7 +222,7 @@ def test_evaluation_games_feed_the_payoffs_and_count_their_steps():
     assert float(state.pit_state.num_games.sum()) > 0
     rollout_steps = 2 * 4 * 64
     evaluation_steps = 2 * 3 * 64
-    assert int(state.algorithm_state.step) == rollout_steps + evaluation_steps
+    assert int(state.step) == rollout_steps + evaluation_steps
 
 
 def test_a_policy_whose_strategy_moves_forgets_its_games():

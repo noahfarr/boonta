@@ -4,8 +4,6 @@ from boonta.utils import Array, Key, PyTree, Timestep, Transition
 
 
 class AlgorithmState(Protocol):
-    step: Array
-
     def replace(self, **changes) -> Self: ...
 
 

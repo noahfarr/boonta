@@ -71,11 +71,7 @@ class Turn(Pit):
 
 class Tick(Lap):
     def __call__(self, key, state):
-        return state.replace(
-            algorithm_state=state.algorithm_state.replace(
-                step=state.algorithm_state.step + 1000
-            )
-        )
+        return state.replace(step=state.step + 1000)
 
 
 @pytest.mark.parametrize("build", EVERY)
@@ -93,7 +89,7 @@ def test_step_counts_the_samples_every_update_trains_on(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 3)
-    assert int(state.algorithm_state.step) == 3 * podracer.batch_size
+    assert int(state.step) == 3 * podracer.batch_size
 
 
 @pytest.mark.parametrize("build", EVERY)
@@ -105,14 +101,14 @@ def test_lap_fires_after_every_environment_step(build):
     steps = 2 * podracer.batch_size
 
     state = podracer.init(jax.random.key(0))
-    assert int(state.algorithm_state.step) == actors * 1000
+    assert int(state.step) == actors * 1000
 
     state, _ = podracer.train(state, jax.random.key(1), 2)
-    assert int(state.algorithm_state.step) == actors * 1000 + laps * 1000 + steps
+    assert int(state.step) == actors * 1000 + laps * 1000 + steps
 
-    trained = int(state.algorithm_state.step)
+    trained = int(state.step)
     state, _ = podracer.evaluate(state, jax.random.key(2), 5)
-    assert int(state.algorithm_state.step) == trained + 1000 + 5 * (NUM_ENVS + 1000)
+    assert int(state.step) == trained + 1000 + 5 * (NUM_ENVS + 1000)
 
 
 @pytest.mark.parametrize("build", ONLINE)

@@ -119,7 +119,8 @@ class DQN:
 
         transitions = jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), transitions)
         state = state.replace(
-            buffer_state=self.buffer.add(state.buffer_state, transitions)
+            buffer_state=self.buffer.add(state.buffer_state, transitions),
+            step=state.step + transitions.second.reward.size,
         )
 
         def minibatch_fn(state: DQNState, batch, key: Key) -> DQNState:

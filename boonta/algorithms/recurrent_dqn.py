@@ -173,7 +173,10 @@ class RecurrentDQN:
             state.buffer_state,
             transitions,
         )
-        state = state.replace(buffer_state=buffer_state)
+        state = state.replace(
+            buffer_state=buffer_state,
+            step=state.step + transitions.second.reward.size,
+        )
 
         def minibatch_fn(
             state: RecurrentDQNState, batch, key: Key

@@ -16,7 +16,6 @@ from .advantage_estimators import group_relative_advantage_estimator
 
 @struct.dataclass(frozen=True)
 class GRPOState:
-    step: Array
     params: PyTree
     reference_params: PyTree
     optimizer_state: optax.OptState
@@ -38,7 +37,6 @@ class GRPO:
     def init(self, key: Key, timestep: Timestep) -> tuple[GRPOState, PyTree]:
         params = self.network.init(key, timestep.obs, temperature=1.0)
         state = GRPOState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             reference_params=params,
             optimizer_state=self.optimizer.init(params["params"]),

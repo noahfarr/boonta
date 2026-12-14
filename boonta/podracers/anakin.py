@@ -9,7 +9,15 @@ from boonta.algorithms import Algorithm
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
-from boonta.utils import Key, PyTree, Timestep, Transition, get_partition_spec
+from boonta.utils import (
+    Array,
+    Key,
+    PyTree,
+    Timestep,
+    Transition,
+    canonicalize_dtype,
+    get_partition_spec,
+)
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Lap, Pit
@@ -21,6 +29,7 @@ class AnakinState:
     environment_state: EnvState = struct.field(metadata={"partition_spec": P("data")})
     carry: PyTree = struct.field(metadata={"partition_spec": P("data")})
     algorithm_state: PyTree
+    step: Array = struct.field(metadata={"partition_spec": P()})
     pit_state: PyTree = None
     lap_state: PyTree = None
 
@@ -49,10 +58,6 @@ class Anakin:
             aux=aux,
         )
 
-        algorithm_state = algorithm_state.replace(
-            step=algorithm_state.step
-            + self.environment.num_envs * self.environment.num_agents
-        )
         state = self.lap(
             lap_key,
             state.replace(
@@ -60,6 +65,8 @@ class Anakin:
                 carry=carry,
                 timestep=timestep,
                 environment_state=environment_state,
+                step=state.step
+                + self.environment.num_envs * self.environment.num_agents,
             ),
         )
         return state, transition
@@ -77,6 +84,7 @@ class Anakin:
                 environment_state=environment_state,
                 carry=carry,
                 algorithm_state=algorithm_state,
+                step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             )
             state = state.replace(
                 pit_state=self.pit.init(pit_key, state),
