@@ -107,6 +107,10 @@ slurm = [
     "slurmpilot",
     "hydra-slurmpilot-launcher",
 ]
+tensorboard = [
+    "tensorboard>=2.14",
+    "tensorboardx>=2.6",
+]
 trackio = [
     "trackio>=0.47.0",
 ]

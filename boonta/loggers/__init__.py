@@ -10,6 +10,7 @@ __all__ = [
     "Logger",
     "MultiLogger",
     "OrbaxLogger",
+    "TensorboardLogger",
     "TrackioLogger",
     "WandbLogger",
     "XdgLogger",
@@ -25,6 +26,10 @@ def __getattr__(name):
         from .huggingface import HuggingFaceLogger
 
         return HuggingFaceLogger
+    if name == "TensorboardLogger":
+        from .tensorboard import TensorboardLogger
+
+        return TensorboardLogger
     if name == "TrackioLogger":
         from .trackio import TrackioLogger
 

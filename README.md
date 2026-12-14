@@ -121,6 +121,7 @@ uv sync --no-dev --extra hangar     # the core, plus Hydra to run the configs in
 | `minari` | Minari | the `minari` datasets of BC and IQL |
 | `huggingface` | huggingface-hub, tokenizers, safetensors, Jinja2 | loading Qwen3, Gemma, SigLIP and π0 weights |
 | `trueskill` | TrueSkill | the `TrueSkill` artifact |
+| `tensorboard` | tensorboard, tensorboardX | `TensorboardLogger` |
 | `wandb` | wandb, pandas, joblib, tqdm | `WandbLogger` and `boonta.utils.wandb` |
 | `chat` | Textual, plus `huggingface` | the chat scripts in `hangar/scripts` |
 

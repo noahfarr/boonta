@@ -965,6 +965,142 @@ def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_pat
     assert loaded["r"].item() == 2.0 and np.isnan(loaded["all_nan"].item())
 
 
+def fake_tensorboard(monkeypatch):
+    import types
+
+    writers = []
+
+    class SummaryWriter:
+        def __init__(self, logdir=".", flush_secs=30):
+            self.logdir = logdir
+            self.flush_secs = flush_secs
+            self.scalars = []
+            self.texts = []
+            self.videos = []
+            self.flushed = False
+            self.closed = False
+            writers.append(self)
+
+        def add_scalar(self, tag, value, global_step=None):
+            self.scalars.append((tag, value, global_step))
+
+        def add_text(self, tag, text, global_step=None):
+            self.texts.append((tag, text, global_step))
+
+        def add_video(self, tag, video, global_step=None, fps=4):
+            self.videos.append((tag, video, global_step, fps))
+
+        def flush(self):
+            self.flushed = True
+
+        def close(self):
+            self.closed = True
+
+    module = types.ModuleType("tensorboardX")
+    module.SummaryWriter = SummaryWriter
+    monkeypatch.setitem(sys.modules, "tensorboardX", module)
+    monkeypatch.delitem(sys.modules, "boonta.loggers.tensorboard", raising=False)
+    return writers
+
+
+def test_the_tensorboard_logger_writes_scalars_and_skips_non_finite_values(
+    tmp_path, monkeypatch
+):
+    writers = fake_tensorboard(monkeypatch)
+    from boonta.loggers import TensorboardLogger
+
+    logger = TensorboardLogger(directory=tmp_path / "tb")
+    logger.log(
+        {
+            "training/episode_return": np.array([1.0, np.nan, 3.0, np.inf]),
+            "monitor/SPS": np.array(50.0),
+        },
+        steps=np.array([0, 100]),
+    )
+    logger.finish()
+
+    writer, *_ = writers
+    assert writer.logdir == str(tmp_path / "tb")
+    assert writer.scalars == [
+        ("monitor/SPS", 50.0, 100),
+        ("training/episode_return", 1.0, 25),
+        ("training/episode_return", 3.0, 75),
+    ]
+    assert writer.flushed and writer.closed
+
+
+def test_the_tensorboard_logger_handles_summary_config_and_artifacts(
+    tmp_path, monkeypatch
+):
+    writers = fake_tensorboard(monkeypatch)
+    from boonta.artifacts import Metrics, Text
+    from boonta.loggers import TensorboardLogger
+
+    logger = TensorboardLogger(directory=tmp_path / "tb", cfg={"seed": 3})
+    logger.log_summary({"Params": 128, "Skipped": np.nan, "Note": "ok"})
+    logger.log_artifact(Metrics("trueskill", {"trueskill/rating": 25.0}), step=50)
+    logger.log_artifact(Text("generation", "hello"), step=50)
+    logger.log_artifact(Video("episode", np.zeros((3, 8, 8), np.uint8), fps=12), step=50)
+    logger.log_artifact(Checkpoint("checkpoint", {}), step=50)
+    logger.finish()
+
+    writer, *_ = writers
+    assert writer.scalars == [("Params", 128.0, 0), ("trueskill/rating", 25.0, 50)]
+    assert [tag for tag, _, _ in writer.texts] == ["config", "Note", "generation"]
+    assert '"seed": 3' in writer.texts[0][1]
+    assert writer.texts[1] == ("Note", "ok", 0)
+    assert writer.texts[2] == ("generation", "hello", 50)
+    (tag, video, step, fps), *_ = writer.videos
+    assert (tag, video.shape, video.dtype, step, fps) == (
+        "episode",
+        (1, 3, 3, 8, 8),
+        np.uint8,
+        50,
+        12,
+    )
+
+
+def test_the_tensorboard_logger_does_nothing_on_non_zero_processes(
+    tmp_path, monkeypatch
+):
+    writers = fake_tensorboard(monkeypatch)
+    monkeypatch.setattr(jax, "process_index", lambda: 1)
+    from boonta.loggers import TensorboardLogger
+
+    logger = TensorboardLogger(directory=tmp_path / "tb", cfg={"seed": 0})
+    logger.log({"loss": np.array(1.0)}, steps=np.array([0, 10]))
+    logger.log_summary({"Params": 10})
+    logger.log_artifact(Video("episode", np.zeros((2, 4, 4, 3), np.uint8)), step=10)
+    logger.finish()
+
+    assert writers == []
+
+
+def test_the_tensorboard_logger_config_instantiates_through_hydra(
+    tmp_path, monkeypatch
+):
+    from hydra.utils import instantiate
+
+    writers = fake_tensorboard(monkeypatch)
+    cfg = OmegaConf.load(
+        Path(__file__).parents[1] / "hangar/config/logger/tensorboard.yaml"
+    )
+    cfg.directory = str(tmp_path / "tensorboard")
+
+    logger = instantiate(
+        cfg,
+        cfg={"seed": 0},
+        total_timesteps=1000,
+        _recursive_=False,
+        _convert_="all",
+    )
+    logger.finish()
+
+    writer, *_ = writers
+    assert writer.logdir == str(tmp_path / "tensorboard")
+    assert writer.closed
+
+
 def test_an_artifact_seed_can_be_built_from_a_step_count_beyond_32_bits():
     import jax
 
