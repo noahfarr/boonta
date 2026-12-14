@@ -9,7 +9,12 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
-from boonta.utils import add_feature_axis, canonicalize_dtype, remove_feature_axis
+from boonta.utils import (
+    add_feature_axis,
+    canonicalize_dtype,
+    permute,
+    remove_feature_axis,
+)
 from boonta.utils.typing import Array, Key, PyTree
 
 from boonta.target_estimators import q_lambda
@@ -163,10 +168,9 @@ class PQN:
             return state, None
 
         def epoch_fn(state, key):
-            minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.num_minibatches),
-                self.num_minibatches,
-            ).T
+            minibatch_indices = permute(
+                key, batch_size // self.num_minibatches, self.num_minibatches
+            )
 
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 

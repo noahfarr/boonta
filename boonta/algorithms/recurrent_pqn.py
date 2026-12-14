@@ -12,6 +12,7 @@ from boonta import Timestep, Trajectory
 from boonta.utils import (
     add_feature_axis,
     canonicalize_dtype,
+    permute,
     remove_feature_axis,
     remove_time_axis,
 )
@@ -218,10 +219,9 @@ class RecurrentPQN:
             return state, None
 
         def epoch_fn(state, key):
-            minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, num_envs // self.num_minibatches),
-                self.num_minibatches,
-            ).T
+            minibatch_indices = permute(
+                key, num_envs // self.num_minibatches, self.num_minibatches
+            )
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None

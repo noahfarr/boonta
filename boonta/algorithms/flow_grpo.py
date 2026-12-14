@@ -9,6 +9,7 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.utils import permute
 from boonta.utils.typing import Array, Key, PyTree
 
 from boonta.target_estimators import group_relative_advantage_estimator
@@ -270,10 +271,9 @@ class FlowGRPO:
             return state.replace(params=params, optimizer_state=optimizer_state), None
 
         def epoch_fn(state: FlowGRPOState, key: Key) -> tuple[FlowGRPOState, None]:
-            minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, batch_size // self.num_minibatches),
-                self.num_minibatches,
-            ).T
+            minibatch_indices = permute(
+                key, batch_size // self.num_minibatches, self.num_minibatches
+            )
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
             return state, None
 

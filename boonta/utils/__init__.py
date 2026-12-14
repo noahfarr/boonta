@@ -56,6 +56,7 @@ __all__ = [
     "log_schedule",
     "mesh",
     "get_partition_spec",
+    "permute",
     "place",
     "remove_batch_axis",
     "remove_feature_axis",
@@ -81,3 +82,21 @@ def log_schedule(schedule, prefix):
         return value
 
     return wrapped
+
+
+def permute(key: Key, num_blocks: int, num_minibatches: int) -> Array:
+    indices = jnp.broadcast_to(
+        jnp.arange(num_minibatches, dtype=jnp.int32), (num_blocks, num_minibatches)
+    )
+    if num_minibatches <= 1:
+        return indices.T
+    draws = jax.random.uniform(key, (num_blocks, num_minibatches - 1))
+    positions = jnp.arange(num_minibatches, dtype=jnp.int32)
+    for i in range(num_minibatches - 1, 0, -1):
+        j = jnp.minimum((draws[:, i - 1 : i] * (i + 1)).astype(jnp.int32), i)
+        current = indices[:, i : i + 1]
+        picked = jnp.take_along_axis(indices, j, axis=1)
+        indices = jnp.where(
+            positions == i, picked, jnp.where(positions == j, current, indices)
+        )
+    return indices.T
