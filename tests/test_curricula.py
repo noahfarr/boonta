@@ -671,6 +671,7 @@ def build_sac_league(num_envs: int):
     return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
 
 
+@pytest.mark.slow
 def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
     train_podracer = build_sac_league(num_envs=16)
     state = train_podracer.init(jax.random.key(0))

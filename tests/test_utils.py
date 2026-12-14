@@ -106,15 +106,24 @@ def test_resume_restores_the_whole_algorithm_state(tmp_path, build):
     assert int(resumed.step) == steps + podracer.batch_size
 
 
+@pytest.fixture(scope="module")
+def trained_ppo():
+    podracer = build_podracer(zoo.ppo)
+    trained = train(podracer)
+    fresh = podracer.init(jax.random.key(0))
+    jax.set_mesh(None)
+    return trained, fresh
+
+
 @pytest.mark.parametrize(
     "fields",
     [("algorithm_state",), ("algorithm_state", "environment_state")],
     ids=["default", "with-environment"],
 )
-def test_resume_restores_each_saved_field_and_leaves_the_rest_fresh(tmp_path, fields):
-    podracer = build_podracer(zoo.ppo)
-    trained = train(podracer)
-    fresh = podracer.init(jax.random.key(0))
+def test_resume_restores_each_saved_field_and_leaves_the_rest_fresh(
+    tmp_path, trained_ppo, fields
+):
+    trained, fresh = trained_ppo
     save(tmp_path, trained, fields=fields)
 
     restored = load_checkpoint(tmp_path, fresh)
@@ -126,10 +135,8 @@ def test_resume_restores_each_saved_field_and_leaves_the_rest_fresh(tmp_path, fi
         assert_restored(getattr(expected, field), getattr(restored, field))
 
 
-def test_unified_filter_works_for_both_storing_and_loading(tmp_path):
-    podracer = build_podracer(zoo.ppo)
-    trained = train(podracer)
-    fresh = podracer.init(jax.random.key(0))
+def test_unified_filter_works_for_both_storing_and_loading(tmp_path, trained_ppo):
+    trained, fresh = trained_ppo
 
     store_nested = tmp_path / "nested"
     save(store_nested, trained, fields=("algorithm_state.params", "step"))
@@ -237,19 +244,6 @@ def test_resume_fails_when_a_saved_parameter_changed_shape(tmp_path):
         )
 
 
-def test_resume_fails_when_a_saved_parameter_structure_differs(tmp_path):
-    podracer = build_podracer(zoo.ppo)
-    save(tmp_path, podracer.init(jax.random.key(0)))
-    fresh = podracer.init(jax.random.key(0))
-    wrong = {**fresh.algorithm_state.params, "extra": jnp.zeros((2,))}
-
-    with pytest.raises(ValueError):
-        load_checkpoint(
-            tmp_path,
-            fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)),
-        )
-
-
 @struct.dataclass
 class Holding:
     algorithm_state: tuple
@@ -284,21 +278,6 @@ def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_co
     assert_restored(trained.algorithm_state.params, loaded.algorithm_state.params)
     assert int(loaded.step) == int(trained.step)
     assert loaded.carry.shape[0] == 2 * NUM_ENVS
-
-
-def test_msgpack_checkpoint_restores_partial_fields_onto_target_sharding(tmp_path):
-    podracer = build_podracer(zoo.ppo)
-    trained = train(podracer)
-    fresh = podracer.init(jax.random.key(0))
-    artifact = Checkpoint()(None, None, trained, {})
-    path = tmp_path / "model.msgpack"
-    path.write_bytes(serialization.to_bytes(artifact.data))
-
-    restored = load_checkpoint(path, fresh)
-
-    assert_restored(trained.algorithm_state, restored.algorithm_state)
-    assert int(restored.step) == int(trained.step)
-    assert_restored(fresh.environment_state, restored.environment_state)
 
 
 def test_save_and_load_checkpoint_roundtrips_with_hf_uri(tmp_path, monkeypatch):

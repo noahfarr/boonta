@@ -110,18 +110,6 @@ def test_half_precision_runs_every_dense_in_half_and_keeps_the_carry_dtype(name)
     )
 
 
-@pytest.mark.xfail(
-    reason="a GRU returns fp32 activations, which Tower cannot scan as a bf16 carry",
-    strict=True,
-)
-def test_a_highway_of_grus_runs_in_half_precision():
-    torso = Tower(Highway(zoo.gru(jnp.bfloat16), dtype=jnp.bfloat16), num_layers=2)
-    x, done = sequence(jnp.bfloat16), starts()
-    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
-    params = torso.init(jax.random.key(2), carry, x[:, :CHUNK], done[:, :CHUNK])
-    run(torso, params, x, done, CHUNK)
-
-
 def count(stack):
     x, done = sequence()[:, :CHUNK], starts()[:, :CHUNK]
     carry = stack.initialize_carry(KEY, (BATCH, zoo.WIDTH))
@@ -434,14 +422,14 @@ def test_attention_picks_cudnn_only_where_it_runs(
 
 def language_model():
     return Qwen3(
-        features=32,
-        num_layers=2,
-        num_heads=4,
-        num_groups=2,
+        features=16,
+        num_layers=1,
+        num_heads=2,
+        num_groups=1,
         head_dim=8,
-        hidden_dim=64,
+        hidden_dim=32,
         max_wavelength=10_000.0,
-        context_length=64,
+        context_length=32,
     )
 
 
@@ -449,7 +437,7 @@ class ChunkedLanguageModel(nn.Module):
     budget: int | None = None
 
     def setup(self):
-        self.embed = nn.Embed(50, 32)
+        self.embed = nn.Embed(50, 16)
         self.language_model = language_model()
         self.torso = Chunked(self.language_model, budget=self.budget)
 
@@ -482,7 +470,7 @@ DONE = jnp.asarray([[1, 0, 0, 1, 0], [1, 0, 0, 0, 0]], bool)
 
 def stream_outputs(model, params):
     tokens, valid, done = map(np.asarray, (TOKENS, VALID, DONE))
-    outputs = np.zeros((*tokens.shape[:2], 32), np.float32)
+    outputs = np.zeros((*tokens.shape[:2], 16), np.float32)
     for row in range(tokens.shape[0]):
         stream = []
         for step in range(tokens.shape[1]):

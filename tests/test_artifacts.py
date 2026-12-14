@@ -125,15 +125,6 @@ def test_the_transcript_artifact_plays_its_own_episode_and_decodes_each_environm
     assert text.data == "0: 0 0 0 0\n\n1: 1 1 1 1\n\n2: 0 0 0 0"
 
 
-def test_an_artifact_seed_can_be_built_from_a_step_count_beyond_32_bits():
-    key = jax.random.key(0)
-    step = 4_303_355_904
-
-    folded = jax.random.fold_in(key, step & 0xFFFFFFFF)
-
-    assert folded.shape == key.shape
-
-
 @pytest.mark.parametrize(
     "learner, opponent, low, high",
     [

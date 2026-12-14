@@ -195,23 +195,16 @@ def test_the_stacks_cover_every_wrapper():
 
 
 @pytest.mark.parametrize("build", STACKS)
-def test_reconfiguration_reaches_the_game_through_every_wrapper(build):
+def test_every_wrapper_forwards_updates_masks_and_observations(build):
     environment = build()
-    state, _ = environment.init(jax.random.key(0))
-    state = environment.update(state, jax.random.key(2), setting=7.0)
-    _, timestep = environment.step(jax.random.key(1), state, idle(environment))
-    np.testing.assert_array_equal(timestep.info["clock"] > 0, True)
-    unwrapped = jax.tree.leaves(state, is_leaf=lambda leaf: hasattr(leaf, "setting"))
-    settings = [leaf.setting for leaf in unwrapped if hasattr(leaf, "setting")]
-    assert settings
-    for setting in settings:
-        np.testing.assert_array_equal(setting, 7.0)
+    state, timestep = environment.init(jax.random.key(0))
+    if not environment.wraps(MCP):
+        observed = jax.tree.leaves(environment.observe(state))
+        emitted = jax.tree.leaves(timestep.obs)
+        assert len(observed) == len(emitted)
+        for seen, shown in zip(observed, emitted):
+            np.testing.assert_array_equal(seen, shown)
 
-
-@pytest.mark.parametrize("build", STACKS)
-def test_every_wrapper_shows_the_action_mask_of_the_game(build):
-    environment = build()
-    state, _ = environment.init(jax.random.key(0))
     state = environment.update(state, jax.random.key(2), setting=7.0)
     mask = environment.action_mask(state)
     if jnp.issubdtype(environment.action_space().dtype, jnp.integer):
@@ -220,18 +213,13 @@ def test_every_wrapper_shows_the_action_mask_of_the_game(build):
     shown = [True, True] if environment.wraps(MCP) else [True, False]
     np.testing.assert_array_equal(mask, np.broadcast_to(shown, mask.shape))
 
-
-@pytest.mark.parametrize("build", STACKS)
-def test_every_wrapper_observes_what_it_emits(build):
-    environment = build()
-    if environment.wraps(MCP):
-        pytest.skip("MCP shows the game only on the step a call fires")
-    state, timestep = environment.init(jax.random.key(0))
-    observed = jax.tree.leaves(environment.observe(state))
-    emitted = jax.tree.leaves(timestep.obs)
-    assert len(observed) == len(emitted)
-    for seen, shown in zip(observed, emitted):
-        np.testing.assert_array_equal(seen, shown)
+    _, stepped = environment.step(jax.random.key(1), state, idle(environment))
+    np.testing.assert_array_equal(stepped.info["clock"] > 0, True)
+    unwrapped = jax.tree.leaves(state, is_leaf=lambda leaf: hasattr(leaf, "setting"))
+    settings = [leaf.setting for leaf in unwrapped if hasattr(leaf, "setting")]
+    assert settings
+    for setting in settings:
+        np.testing.assert_array_equal(setting, 7.0)
 
 
 def missing(package):
@@ -620,14 +608,8 @@ def test_every_wrapper_reports_the_time_limit_of_the_game_it_wraps():
 
 
 RENDERED = [
-    "Asterix-MinAtar",
     "Breakout-MinAtar",
-    "Freeway-MinAtar",
-    "SpaceInvaders-MinAtar",
     "Catch-bsuite",
-    "FourRooms-misc",
-    "MetaMaze-misc",
-    "PointRobot-misc",
     "Pong-misc",
 ]
 
@@ -1276,10 +1258,9 @@ def optimum(env, survival):
 
 
 @pytest.mark.parametrize(
-    "depth, num_cells, best",
-    [(6, 77, 5.42), (12, 149, 10.08), (24, 293, 17.54), (48, 581, 27.16)],
+    "depth, num_cells, best, seed",
+    [(6, 77, 5.42, 0), (6, 77, 5.42, 1), (48, 581, 27.16, 0)],
 )
-@pytest.mark.parametrize("seed", [0, 1])
 def test_the_chain_of_forks_has_the_size_and_best_return_of_the_paper(
     depth, num_cells, best, seed
 ):

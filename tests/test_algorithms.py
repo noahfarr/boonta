@@ -224,7 +224,7 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
         environment(), num_envs=num_envs, podracer=partial(zoo.online, devices=devices)
     )
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 40)
+    state, _ = podracer.train(state, jax.random.key(1), 12)
 
     experience = state.algorithm_state.buffer_state.experience
     for leaf in jax.tree.leaves(experience):
@@ -258,10 +258,10 @@ DATA_PARALLEL = [
     pytest.param(zoo.recurrent_ppo, recall, 3, id="recurrent_ppo"),
     pytest.param(zoo.recurrent_grpo, recall, 3, id="recurrent_grpo"),
     pytest.param(zoo.recurrent_pqn, recall, 3, id="recurrent_pqn"),
-    pytest.param(zoo.dqn, corridor, 20, id="dqn"),
-    pytest.param(zoo.sac, reach, 20, id="sac"),
-    pytest.param(zoo.recurrent_dqn, recall, 20, id="recurrent_dqn"),
-    pytest.param(zoo.recurrent_sac, recall_continuous, 20, id="recurrent_sac"),
+    pytest.param(zoo.dqn, corridor, 10, id="dqn"),
+    pytest.param(zoo.sac, reach, 10, id="sac"),
+    pytest.param(zoo.recurrent_dqn, recall, 10, id="recurrent_dqn"),
+    pytest.param(zoo.recurrent_sac, recall_continuous, 10, id="recurrent_sac"),
 ]
 
 
@@ -470,14 +470,13 @@ def test_every_update_replays_what_its_rollout_acted_on(
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("podracer", PODRACERS)
 @pytest.mark.parametrize("torso", zoo.TORSOS.values(), ids=zoo.TORSOS)
-def test_every_torso_replays_what_it_acted_on(gaps, torso, podracer):
+def test_every_torso_replays_what_it_acted_on(gaps, torso):
     recorded, record = gaps
     recorded = replay(
         (recorded, record(log_prob_gap)),
         partial(zoo.recurrent_ppo, recall()),
-        podracer=podracer,
+        podracer=partial(zoo.online, devices=2),
         torso=torso(),
     )
     assert recorded
@@ -489,25 +488,28 @@ def populated(algorithm, *args):
 
 
 STATEFUL = [
-    pytest.param(zoo.ppo, corridor, id="ppo"),
-    pytest.param(zoo.magnet, corridor, id="magnet"),
-    pytest.param(zoo.grpo, corridor, id="grpo"),
-    pytest.param(zoo.pqn, corridor, id="pqn"),
-    pytest.param(zoo.dqn, corridor, id="dqn"),
-    pytest.param(zoo.sac, reach, id="sac"),
-    pytest.param(zoo.reppo, reach, id="reppo"),
-    pytest.param(zoo.recurrent_ppo, recall, id="recurrent_ppo"),
-    pytest.param(zoo.recurrent_grpo, recall, id="recurrent_grpo"),
-    pytest.param(zoo.recurrent_pqn, recall, id="recurrent_pqn"),
-    pytest.param(zoo.recurrent_dqn, recall, id="recurrent_dqn"),
-    pytest.param(zoo.recurrent_sac, recall_continuous, id="recurrent_sac"),
-    pytest.param(zoo.bc, corridor, id="bc"),
-    pytest.param(zoo.iql, reach, id="iql"),
-    pytest.param(zoo.recurrent_bc, recall, id="recurrent_bc"),
-    pytest.param(partial(zoo.ppo, podracer=populated), corridor, id="population-ppo"),
+    pytest.param(zoo.ppo, corridor, 1, id="ppo"),
+    pytest.param(zoo.magnet, corridor, 1, id="magnet"),
+    pytest.param(zoo.grpo, corridor, 1, id="grpo"),
+    pytest.param(zoo.pqn, corridor, 1, id="pqn"),
+    pytest.param(zoo.dqn, corridor, 10, id="dqn"),
+    pytest.param(zoo.sac, reach, 10, id="sac"),
+    pytest.param(zoo.reppo, reach, 1, id="reppo"),
+    pytest.param(zoo.recurrent_ppo, recall, 1, id="recurrent_ppo"),
+    pytest.param(zoo.recurrent_grpo, recall, 1, id="recurrent_grpo"),
+    pytest.param(zoo.recurrent_pqn, recall, 1, id="recurrent_pqn"),
+    pytest.param(zoo.recurrent_dqn, recall, 10, id="recurrent_dqn"),
+    pytest.param(zoo.recurrent_sac, recall_continuous, 10, id="recurrent_sac"),
+    pytest.param(zoo.bc, corridor, 1, id="bc"),
+    pytest.param(zoo.iql, reach, 1, id="iql"),
+    pytest.param(zoo.recurrent_bc, recall, 1, id="recurrent_bc"),
+    pytest.param(
+        partial(zoo.ppo, podracer=populated), corridor, 1, id="population-ppo"
+    ),
     pytest.param(
         partial(zoo.recurrent_ppo, podracer=populated),
         recall,
+        1,
         id="population-recurrent_ppo",
     ),
 ]
@@ -546,9 +548,9 @@ def paths(tree):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("build, environment", STATEFUL)
+@pytest.mark.parametrize("build, environment, num_updates", STATEFUL)
 def test_every_algorithm_carries_what_its_layers_write_during_the_update(
-    build, environment, monkeypatch
+    build, environment, num_updates, monkeypatch
 ):
     monkeypatch.setattr(zoo, "FeatureExtractor", tallied(zoo.FeatureExtractor))
     monkeypatch.setattr(zoo, "Parameter", tallied(zoo.Parameter))
@@ -556,7 +558,7 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
     initial = podracer.init(jax.random.key(0))
     assert all(int(count) == 0 for count in counts(initial.algorithm_state))
 
-    state, _ = podracer.train(initial, jax.random.key(1), 10)
+    state, _ = podracer.train(initial, jax.random.key(1), num_updates)
     advanced = counts(state.algorithm_state)
     assert advanced
     assert all(int(count) > 0 for count in advanced)

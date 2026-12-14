@@ -304,10 +304,17 @@ def imported(path):
             yield node.module
 
 
-@pytest.mark.parametrize("path", LIBRARY, ids=lambda path: str(path.relative_to(ROOT)))
-def test_no_library_module_imports_the_application(path):
-    crossings = [name for name in imported(path) if name.split(".")[0] in APPLICATION]
-    assert crossings == []
+def test_no_library_module_imports_the_application():
+    crossings = {
+        str(path.relative_to(ROOT)): found
+        for path in LIBRARY
+        if (
+            found := [
+                name for name in imported(path) if name.split(".")[0] in APPLICATION
+            ]
+        )
+    }
+    assert crossings == {}
 
 
 def test_hyperparameters_cover_everything_below_their_path():
