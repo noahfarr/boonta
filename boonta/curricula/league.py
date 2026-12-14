@@ -8,7 +8,7 @@ from jax.sharding import PartitionSpec as P
 
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population, PopulationState
-from boonta.algorithms.wrappers.versus import Rival, Versus, VersusState
+from boonta.algorithms.wrappers.versus import Opponent, Versus, VersusState
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import BufferState, Environment
@@ -399,7 +399,7 @@ class League(Pit):
         opponents = jax.tree.map(
             lambda leaf: leaf[pit_state.opponents.reshape(-1)], pit_state.params
         )
-        algorithm_state, carry = self.versus.seat_rivals(
+        algorithm_state, carry = self.versus.set_opponents(
             algorithm_state, state.carry, key, state.timestep, opponents
         )
         return state.replace(
@@ -413,7 +413,7 @@ def make(
     algorithm: Algorithm,
     environment: Environment,
     learners,
-    rival=None,
+    opponent=None,
     capacity: int = 64,
     lanes: int = 1,
     match_interval: int = 1,
@@ -424,19 +424,19 @@ def make(
     temperature: float = 1.0,
 ) -> tuple[Versus, Environment, League, Lap]:
     assert environment.num_agents == 2, (
-        f"League seats learners against rivals, so it needs an environment with two agents, "
+        f"League seats learners against opponents, so it needs an environment with two agents, "
         f"not {environment.num_agents}"
     )
     learners = [
         learner if isinstance(learner, Role) else Role(**learner)
         for learner in learners
     ]
-    if rival is None:
-        rival = Rival(getattr(algorithm, "unwrapped", algorithm))
+    if opponent is None:
+        opponent = Opponent(getattr(algorithm, "unwrapped", algorithm))
     population = Population(algorithm, count=len(learners))
     versus = Versus(
         population,
-        rival,
+        opponent,
         groups=len(learners) * lanes,
         seat=seat,
         temperature=temperature,

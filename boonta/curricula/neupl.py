@@ -8,7 +8,7 @@ from flax import struct
 
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
-from boonta.algorithms.wrappers.versus import Rival, Versus
+from boonta.algorithms.wrappers.versus import Opponent, Versus
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree, Transition
 from boonta.utils.typing import Environment
@@ -172,18 +172,18 @@ class NeuPL(Pit):
         )
         return members.astype(jnp.int32), opponents.astype(jnp.int32)
 
-    def rivals(
+    def opponent_states(
         self, sink: PyTree, params: PyTree, strategies: Array, members: Array, opponents: Array
     ) -> tuple[PyTree, Array, Array]:
         plays_sink = opponents == 0
-        rival_params = jax.tree.map(
+        opponent_params = jax.tree.map(
             lambda sink, trained: jnp.where(
                 plays_sink.reshape(-1, *(1,) * jnp.ndim(trained)), sink, trained
             ),
             sink,
             params,
         )
-        return rival_params, strategies[opponents], strategies[members]
+        return opponent_params, strategies[opponents], strategies[members]
 
     def init(self, key: Key, state) -> NeuPLState:
         num_envs, *_ = state.timestep.terminated.shape
@@ -217,18 +217,18 @@ class NeuPL(Pit):
         opponents = jax.random.randint(opponent_key, (self.groups,), 0, self.size - 1)
         opponents = jnp.where(opponents >= members, opponents + 1, opponents)
         env_state, timestep = self.environment.init(init_key)
-        rivals = self.rivals(
+        opponent_states = self.opponent_states(
             state.sink, algorithm_state.params, state.strategies, members, opponents
         )
         population = algorithm_state.algorithm_state.replace(
             strategies=state.strategies, members=members, opponents=opponents
         )
-        eval_state, eval_carry = self.versus.seat_rivals(
+        eval_state, eval_carry = self.versus.set_opponents(
             algorithm_state.replace(algorithm_state=population),
             state.carry,
             update_key,
             timestep,
-            rivals,
+            opponent_states,
         )
 
         def play(carry, key):
@@ -303,15 +303,15 @@ class NeuPL(Pit):
         algorithm_state = state.algorithm_state.replace(
             algorithm_state=population,
         )
-        rivals = self.rivals(
+        opponent_states = self.opponent_states(
             pit_state.sink,
             algorithm_state.params,
             pit_state.strategies,
             pit_state.members,
             pit_state.opponents,
         )
-        algorithm_state, carry = self.versus.seat_rivals(
-            algorithm_state, state.carry, key, state.timestep, rivals
+        algorithm_state, carry = self.versus.set_opponents(
+            algorithm_state, state.carry, key, state.timestep, opponent_states
         )
         return state.replace(
             algorithm_state=algorithm_state,
@@ -324,7 +324,7 @@ class NeuPL(Pit):
 def make(
     algorithm: Algorithm,
     environment: Environment,
-    rival=None,
+    opponent=None,
     size: int = 8,
     groups: int = 16,
     solver: Callable[[Array], Array] | None = None,
@@ -339,15 +339,15 @@ def make(
     temperature: float = 1.0,
 ) -> tuple[Versus, Environment, NeuPL, Lap]:
     assert environment.num_agents == 2, (
-        f"NeuPL seats learners against rivals, so it needs an environment with two agents, "
+        f"NeuPL seats learners against opponents, so it needs an environment with two agents, "
         f"not {environment.num_agents}"
     )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
-    if rival is None:
-        rival = Conditioned(Rival(getattr(algorithm, "unwrapped", algorithm)), size)
+    if opponent is None:
+        opponent = Conditioned(Opponent(getattr(algorithm, "unwrapped", algorithm)), size)
     versus = Versus(
         population,
-        rival,
+        opponent,
         groups=groups,
         seat=seat,
         temperature=temperature,

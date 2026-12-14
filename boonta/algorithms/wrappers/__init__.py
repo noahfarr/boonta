@@ -1,7 +1,7 @@
 from .magnet import Magnet, MagnetState
 from .neural_population import NeuralPopulation, NeuralPopulationState
 from .rnd import RND, RNDState
-from .versus import Rival, RivalState, Versus, VersusState
+from .versus import Opponent, OpponentState, Versus, VersusState
 from .wrapper import Wrapper, WrapperState
 
 __all__ = [
@@ -11,8 +11,8 @@ __all__ = [
     "NeuralPopulationState",
     "RND",
     "RNDState",
-    "Rival",
-    "RivalState",
+    "Opponent",
+    "OpponentState",
     "Versus",
     "VersusState",
     "Wrapper",
