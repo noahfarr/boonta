@@ -34,14 +34,14 @@ class TensorboardLogger:
             return
         steps = np.asarray(jax.device_get(steps)).reshape(-1)
         start, end = int(steps.min()), int(steps.max())
-        span = end - start
+        num_steps = end - start
         data = jax.device_get(data)
         for key, value in data.items():
             row = np.asarray(value).reshape(-1)
             length = len(row)
             if length == 0:
                 continue
-            grid = start + (np.arange(length) + 1) * span // length
+            grid = start + (np.arange(length) + 1) * num_steps // length
             finite = np.isfinite(row)
             for step, scalar in zip(grid[finite].tolist(), row[finite].tolist()):
                 self.writer.add_scalar(key, scalar, global_step=step)
