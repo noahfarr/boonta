@@ -44,7 +44,6 @@ class Opponent:
 
 @struct.dataclass(frozen=True)
 class VersusState(WrapperState):
-    step: Array
     opponents: PyTree = struct.field(metadata={"partition_spec": P()})
 
 
@@ -58,11 +57,6 @@ class Versus(Wrapper):
     @property
     def opponent_seat(self) -> int:
         return 1 - self.seat
-
-    def synchronize(self, state: VersusState) -> VersusState:
-        return state.replace(
-            algorithm_state=state.algorithm_state.replace(step=state.step)
-        )
 
     def init(
         self, key: Key, timestep: Timestep
@@ -80,7 +74,6 @@ class Versus(Wrapper):
         )
         state = VersusState(
             algorithm_state=algorithm_state,
-            step=algorithm_state.step,
             opponents=opponents,
         )
         return state, (learner_carry, opponent_carry)
@@ -93,7 +86,6 @@ class Versus(Wrapper):
         timestep: Timestep,
         temperature: float = 1.0,
     ) -> tuple[VersusState, tuple[PyTree, PyTree], Array, PyTree]:
-        state = self.synchronize(state)
         learner_carry, opponent_carry = carry
         learner_key, opponent_key = jax.random.split(key)
         algorithm_state, learner_carry, action, aux = self.algorithm.step(
@@ -132,7 +124,6 @@ class Versus(Wrapper):
     def update(
         self, state: VersusState, key: Key, transitions: Transition
     ) -> VersusState:
-        state = self.synchronize(state)
         seat_transitions = transitions.replace(
             first=transitions.first.seat(self.seat, axis=2),
             second=transitions.second.seat(self.seat, axis=2),
