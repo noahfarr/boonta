@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype
+from boonta.utils import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
 from .advantage_estimators import group_relative_advantage_estimator
@@ -31,6 +31,7 @@ class FlowGRPO:
     clip_coefficient: float
     kl_coefficient: float
     gamma: float
+    action_shape: tuple[int, ...]
     num_denoising_steps: int = 10
     noise_level: float = 0.7
     advantage_clip: float = 5.0
@@ -49,7 +50,7 @@ class FlowGRPO:
         next_time: Array,
         noise_level: float,
     ) -> tuple[Array, Array]:
-        velocity = self.network.apply(params, obs, x, time).astype(jnp.float32)
+        velocity = self.network.apply(params, obs, x, time=time).astype(jnp.float32)
         x = x.astype(jnp.float32)
         axes = tuple(range(1, x.ndim))
         time = jnp.expand_dims(time, axes)
@@ -74,12 +75,12 @@ class FlowGRPO:
         return log_density.mean(axis=tuple(range(1, log_density.ndim)))
 
     def init(self, key: Key, timestep: Timestep) -> tuple[FlowGRPOState, PyTree]:
-        batch_size, *_ = timestep.action.shape
+        batch_size, *_ = timestep.reward.shape
         params = self.network.init(
             key,
             timestep.obs,
-            jnp.zeros(timestep.action.shape, jnp.float32),
-            jnp.ones((batch_size,), jnp.float32),
+            jnp.zeros((batch_size, *self.action_shape), jnp.float32),
+            time=jnp.ones((batch_size,), jnp.float32),
         )
         state = FlowGRPOState(
             params=params,
@@ -97,7 +98,7 @@ class FlowGRPO:
         temperature: float = 1.0,
     ) -> tuple[FlowGRPOState, PyTree, Array, PyTree]:
         noise_key, *keys = jax.random.split(key, self.num_denoising_steps + 1)
-        batch_size, *_ = timestep.action.shape
+        batch_size, *_ = timestep.reward.shape
         times = jnp.broadcast_to(
             jnp.expand_dims(self.times(), -1),
             (self.num_denoising_steps + 1, batch_size),
@@ -112,7 +113,7 @@ class FlowGRPO:
             next_x = mean + scale * jax.random.normal(key, mean.shape)
             return next_x, (next_x, self.log_prob(next_x, mean, scale))
 
-        x = jax.random.normal(noise_key, timestep.action.shape, jnp.float32)
+        x = jax.random.normal(noise_key, (batch_size, *self.action_shape), jnp.float32)
         action, (latents, log_probs) = jax.lax.scan(
             denoise, x, (jnp.stack(keys), times[:-1], times[1:])
         )
@@ -120,7 +121,7 @@ class FlowGRPO:
         return (
             state,
             carry,
-            action.astype(timestep.action.dtype),
+            action,
             {
                 "latents": jnp.swapaxes(latents, 0, 1),
                 "log_probs": jnp.swapaxes(log_probs, 0, 1),
@@ -128,15 +129,17 @@ class FlowGRPO:
         )
 
     def update(
-        self, state: FlowGRPOState, key: Key, transitions: Transition
+        self, state: FlowGRPOState, key: Key, trajectory: Trajectory
     ) -> FlowGRPOState:
-        num_steps, num_envs = transitions.second.reward.shape
+        num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
         num_denoising_steps = self.num_denoising_steps
         times = self.times()
 
-        def loss_fn(params: PyTree, transitions: Transition) -> tuple[Array, tuple]:
-            minibatch_size, *_ = transitions.second.reward.shape
+        def loss_fn(
+            params: PyTree, observations: PyTree, aux: PyTree
+        ) -> tuple[Array, tuple]:
+            minibatch_size, *_ = aux["advantages"].shape
 
             def expand(leaf: Array) -> Array:
                 return jnp.repeat(leaf, num_denoising_steps, axis=0)
@@ -146,13 +149,13 @@ class FlowGRPO:
                     minibatch_size * num_denoising_steps, *leaf.shape[2:]
                 )
 
-            latents = transitions.aux["latents"]
-            obs = jax.tree.map(expand, transitions.first.obs)
+            latents = aux["latents"]
+            obs = jax.tree.map(expand, observations)
             x = flatten(latents[:, :-1])
             next_x = flatten(latents[:, 1:])
-            old_log_prob = flatten(transitions.aux["log_probs"])
-            advantage = expand(transitions.aux["advantages"])
-            mask = expand(transitions.aux["episode_mask"])
+            old_log_prob = flatten(aux["log_probs"])
+            advantage = expand(aux["advantages"])
+            mask = expand(aux["episode_mask"])
             time = jnp.tile(times[:-1], minibatch_size)
             next_time = jnp.tile(times[1:], minibatch_size)
 
@@ -202,7 +205,7 @@ class FlowGRPO:
             loss = actor_loss + self.kl_coefficient * reference_kl
 
             def apply(params: PyTree) -> Array:
-                return self.network.apply(params, obs, x, time)
+                return self.network.apply(params, obs, x, time=time)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
@@ -215,38 +218,38 @@ class FlowGRPO:
             return loss, (actor_loss, reference_kl, approximate_kl, clip_fraction)
 
         advantages, episode_mask = self.advantage_estimator(
-            transitions, self.gamma, self.group_size
+            trajectory, self.gamma, self.group_size
         )
         advantages = jnp.clip(
             advantages, -self.advantage_clip, self.advantage_clip
         )
-        transitions = transitions.replace(
-            aux={
-                **transitions.aux,
-                "advantages": advantages,
-                "episode_mask": episode_mask,
-            }
-        )
-        transitions = jax.tree.map(
-            lambda x: jnp.swapaxes(x, 0, 1).reshape(-1, *x.shape[2:]), transitions
-        )
-        transitions = jax.tree.map(
-            lambda x: x.reshape(-1, self.num_minibatches, *x.shape[1:]), transitions
+        batch = jax.tree.map(
+            lambda x: jnp.swapaxes(x, 0, 1).reshape(
+                -1, self.num_minibatches, *x.shape[2:]
+            ),
+            (
+                trajectory.observations,
+                {
+                    **trajectory.aux,
+                    "advantages": advantages,
+                    "episode_mask": episode_mask,
+                },
+            ),
         )
 
         def minibatch_fn(
             state: FlowGRPOState, indices: Array
         ) -> tuple[FlowGRPOState, None]:
-            minibatch = jax.tree.map(
+            observations, aux = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
-                transitions,
+                batch,
             )
-            advantages = minibatch.aux["advantages"]
-            episode_mask = minibatch.aux["episode_mask"]
-            (_, aux), grads = jax.value_and_grad(loss_fn, has_aux=True, allow_int=True)(
-                state.params, minibatch
+            advantages = aux["advantages"]
+            episode_mask = aux["episode_mask"]
+            (_, outputs), grads = jax.value_and_grad(loss_fn, has_aux=True, allow_int=True)(
+                state.params, observations, aux
             )
-            actor_loss, reference_kl, approximate_kl, clip_fraction = aux
+            actor_loss, reference_kl, approximate_kl, clip_fraction = outputs
             lox.log(
                 {
                     "actor/loss": actor_loss,

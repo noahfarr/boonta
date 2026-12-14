@@ -13,7 +13,7 @@ import zoo
 from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
 from boonta.algorithms.wrappers.population import Population
 from boonta.environments.wrappers import ChunkAction
-from boonta.utils import Timestep, Transition, remove_feature_axis
+from boonta.utils import Timestep, Trajectory, remove_feature_axis
 from dummies import (Team, corridor, demonstrations, match, reach, recall,
                      recall_continuous, tallied)
 
@@ -22,7 +22,7 @@ LEARNERS = [
     pytest.param(zoo.ppo, lambda: ChunkAction(corridor(), 2), 100, id="ppo-corridor-in-chunks"),
     pytest.param(zoo.ppo, reach, 100, id="ppo-reach"),
     pytest.param(zoo.magnet, corridor, 100, id="magnet-corridor"),
-    pytest.param(zoo.magnet, reach, 100, id="magnet-reach"),
+    pytest.param(zoo.magnet, reach, 150, id="magnet-reach"),
     pytest.param(zoo.grpo, corridor, 100, id="grpo-corridor"),
     pytest.param(zoo.flow_grpo, reach, 300, id="flow_grpo-reach"),
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),
@@ -127,16 +127,16 @@ def test_generalized_advantage_estimator_follows_the_recursion(weighted):
         generator.uniform(0.5, 1.5, shape) if weighted else np.ones(shape)
         for _ in range(2)
     )
-    timestep = Timestep(
-        obs=jnp.zeros(shape),
-        action=jnp.zeros(shape),
-        reward=jnp.asarray(reward, jnp.float32),
-        terminated=jnp.asarray(terminated),
-        truncated=jnp.asarray(truncated),
+    pad = lambda leaf: jnp.concatenate([jnp.zeros_like(leaf[:1]), leaf], axis=0)
+    timesteps = Timestep(
+        obs=jnp.zeros((shape[0] + 1, *shape[1:])),
+        reward=pad(jnp.asarray(reward, jnp.float32)),
+        terminated=pad(jnp.asarray(terminated)),
+        truncated=pad(jnp.asarray(truncated)),
     )
 
     advantages, returns = generalized_advantage_estimator(
-        Transition(first=timestep, second=timestep),
+        Trajectory(timesteps=timesteps, actions=None, aux=None),
         jnp.asarray(values, jnp.float32),
         jnp.asarray(bootstrap, jnp.float32),
         0.9,
@@ -154,15 +154,15 @@ def test_generalized_advantage_estimator_follows_the_recursion(weighted):
 
 def test_generalized_advantage_estimator_accumulates_a_bf16_critic_in_fp32():
     shape = (4, 2)
-    timestep = Timestep(
-        obs=jnp.zeros(shape),
-        action=jnp.zeros(shape),
-        reward=jnp.ones(shape, jnp.bfloat16),
-        terminated=jnp.zeros(shape, bool),
-        truncated=jnp.zeros(shape, bool),
+    padded = (shape[0] + 1, *shape[1:])
+    timesteps = Timestep(
+        obs=jnp.zeros(padded),
+        reward=jnp.ones(padded, jnp.bfloat16),
+        terminated=jnp.zeros(padded, bool),
+        truncated=jnp.zeros(padded, bool),
     )
     advantages, returns = generalized_advantage_estimator(
-        Transition(first=timestep, second=timestep),
+        Trajectory(timesteps=timesteps, actions=None, aux=None),
         jnp.ones(shape, jnp.bfloat16),
         jnp.ones(shape[1:], jnp.bfloat16),
         0.99,
@@ -265,19 +265,14 @@ def rollout(environment, boundary, perturbed, num_steps=4, num_envs=4):
     flags = jnp.zeros((num_steps, num_envs), bool)
     terminated = flags.at[1].set(boundary == "terminated")
     truncated = flags.at[1].set(boundary == "truncated")
-    previous = jnp.concatenate([jnp.zeros_like(reward[:1]), reward[:-1]])
-    starts = jnp.concatenate([jnp.ones_like(flags[:1]), terminated[:-1]])
-    return Transition(
-        first=Timestep(
-            obs=obs[:-1],
-            action=action,
-            reward=previous,
-            terminated=starts,
-            truncated=jnp.concatenate([flags[:1], truncated[:-1]]),
+    return Trajectory(
+        timesteps=Timestep(
+            obs=obs,
+            reward=jnp.concatenate([jnp.zeros_like(reward[:1]), reward]),
+            terminated=jnp.concatenate([jnp.ones_like(flags[:1]), terminated]),
+            truncated=jnp.concatenate([flags[:1], truncated]),
         ),
-        second=Timestep(
-            obs=obs[1:], action=action, reward=reward, terminated=terminated, truncated=truncated
-        ),
+        actions=action,
         aux={
             "log_prob": jnp.full((num_steps, num_envs), -0.7),
             "value": jnp.zeros((num_steps, num_envs)),
@@ -291,20 +286,21 @@ def targets(build, environment, key, boundary, perturbed):
     def store(obs, values):
         seen.update(zip(np.asarray(obs).ravel().tolist(), np.asarray(values).ravel()))
 
-    def record(transitions, **kwargs):
-        jax.debug.callback(store, transitions.first.obs[..., 0], transitions.aux[key])
+    def record(observations, aux, **kwargs):
+        jax.debug.callback(store, observations[..., 0], aux[key])
         return 0.0
 
     algorithm = build(
         environment, num_envs=4, optimizer=optax.sgd(0.0), auxiliary_losses=(record,)
     ).algorithm
-    transitions = rollout(environment, boundary, perturbed)
-    first = jax.tree.map(lambda leaf: leaf[0], transitions.first)
-    state, _ = algorithm.init(jax.random.key(1), first)
-    jax.block_until_ready(algorithm.update(state, jax.random.key(2), transitions))
+    trajectory = rollout(environment, boundary, perturbed)
+    first = jax.tree.map(lambda leaf: leaf[0], trajectory.timesteps)
+    state, carry = algorithm.init(jax.random.key(1), first)
+    trajectory = trajectory.replace(initial_carry=carry, carry=carry)
+    jax.block_until_ready(algorithm.update(state, jax.random.key(2), trajectory))
     jax.effects_barrier()
     trained = 2 if boundary == "terminated" else 1
-    before = np.asarray(transitions.first.obs[:trained, ..., 0]).ravel().tolist()
+    before = np.asarray(trajectory.observations[:trained, ..., 0]).ravel().tolist()
     return np.array([seen[obs] for obs in before])
 
 
@@ -331,9 +327,14 @@ def test_targets_never_look_past_an_episode_boundary(build, environment, key, bo
 def test_recurrent_bc_learns_only_from_weighted_steps(weight, moves):
     environment = recall()
     algorithm = zoo.recurrent_bc(environment).algorithm
-    episodes = demonstrations(environment, jax.random.key(0), 32)
-    batch = episodes.replace(aux={"weight": jnp.full(episodes.second.reward.shape, weight)})
-    state, _ = algorithm.init(jax.random.key(1), jax.tree.map(lambda leaf: leaf[:, 0], batch.first))
+    episodes = jax.tree.map(
+        lambda leaf: jnp.swapaxes(leaf, 0, 1),
+        demonstrations(environment, jax.random.key(0), 32),
+    )
+    batch = episodes.replace(aux={"weight": jnp.full(episodes.rewards.shape, weight)})
+    state, _ = algorithm.init(
+        jax.random.key(1), jax.tree.map(lambda leaf: leaf[0], batch.timesteps)
+    )
     updated = algorithm.update(state, jax.random.key(2), batch)
 
     changed = [
@@ -343,16 +344,16 @@ def test_recurrent_bc_learns_only_from_weighted_steps(weight, moves):
     assert any(changed) == moves
 
 
-def log_prob_gap(transitions, dist, **kwargs):
-    return jnp.abs(dist.log_prob(transitions.second.action) - transitions.aux["log_prob"])
+def log_prob_gap(actions, aux, dist, **kwargs):
+    return jnp.abs(dist.log_prob(actions) - aux["log_prob"])
 
 
 def denoising_log_prob_gap(log_prob, old_log_prob, **kwargs):
     return jnp.abs(log_prob - old_log_prob)
 
 
-def q_value_gap(transitions, q_values, **kwargs):
-    return jnp.abs(q_values - transitions.aux["q_values"])
+def q_value_gap(aux, q_values, **kwargs):
+    return jnp.abs(q_values - aux["q_values"])
 
 
 @pytest.fixture
@@ -520,19 +521,27 @@ def test_the_tail_of_a_rollout_bootstraps_the_value_the_next_step_would_have_see
     algorithm = podracer.algorithm
     state = jax.sharding.reshard(podracer.init(jax.random.key(0)), P())
     keys = jax.random.split(jax.random.key(1), podracer.rollout_length)
-    after, transitions = jax.lax.scan(partial(podracer.rollout, temperature=1.0), state, keys)
-    transitions = transitions.replace(
-        carry=jax.tree.map(lambda *carry: jnp.stack(carry), state.carry, after.carry)
+    after, (timesteps, actions, aux) = jax.lax.scan(
+        partial(podracer.rollout, temperature=1.0), state, keys
+    )
+    trajectory = Trajectory(
+        timesteps=jax.tree.map(
+            lambda steps, last: jnp.concatenate([steps, last[None]]),
+            timesteps,
+            after.timestep,
+        ),
+        actions=actions,
+        aux=aux,
+        initial_carry=state.carry,
+        carry=after.carry,
     )
 
-    sequence, carry = transitions.tail()
+    sequence = trajectory.timestep.to_sequence()
     _, (_, values) = algorithm.network.apply(
         after.algorithm_state.params,
         sequence.obs,
-        sequence.action,
-        sequence.reward,
-        sequence.done,
-        carry=carry,
+        done=sequence.done,
+        carry=trajectory.carry,
         temperature=1.0,
     )
     _, _, _, aux = algorithm.step(

@@ -27,7 +27,7 @@ class Entities(nn.Module):
     param_dtype: Dtype = jnp.float32
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None, **kwargs):
+    def __call__(self, obs, action=None, **kwargs):
         dense = partial(nn.Dense, dtype=self.dtype, param_dtype=self.param_dtype)
         entity = obs["entities"]
         groups = [

@@ -9,7 +9,7 @@ from boonta.utils import (
     Key,
     PyTree,
     Timestep,
-    Transition,
+    Trajectory,
     get_partition_spec,
 )
 from boonta.utils.typing import BufferState
@@ -89,14 +89,32 @@ class Population(Wrapper):
         return state.replace(algorithm_states=algorithm_states), carry, action, aux
 
     def update(
-        self, state: PopulationState, key: Key, transitions: Transition
+        self, state: PopulationState, key: Key, trajectory: Trajectory
     ) -> PopulationState:
-        transitions = jax.tree.map(
+        timesteps, actions, aux = jax.tree.map(
             lambda leaf: leaf.reshape(leaf.shape[0], -1, self.count, *leaf.shape[2:]),
-            transitions,
+            (trajectory.timesteps, trajectory.actions, trajectory.aux),
         )
-        algorithm_states = jax.vmap(self.algorithm.update, in_axes=(0, 0, 2))(
-            state.algorithm_states, jax.random.split(key, self.count), transitions
+        initial_carry, carry = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, self.count, *leaf.shape[1:]),
+            (trajectory.initial_carry, trajectory.carry),
+        )
+        trajectory = Trajectory(
+            timesteps=timesteps,
+            actions=actions,
+            aux=aux,
+            initial_carry=initial_carry,
+            carry=carry,
+        )
+        in_axes = Trajectory(
+            timesteps=2,
+            actions=2,
+            aux=2,
+            initial_carry=1 if trajectory.initial_carry is not None else None,
+            carry=1 if trajectory.carry is not None else None,
+        )
+        algorithm_states = jax.vmap(self.algorithm.update, in_axes=(0, 0, in_axes))(
+            state.algorithm_states, jax.random.split(key, self.count), trajectory
         )
         return state.replace(algorithm_states=algorithm_states)
 

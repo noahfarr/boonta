@@ -28,7 +28,6 @@ class XLandMiniGrid(Environment):
         _, shapes = jax.eval_shape(self.step, key, state, action)
         timestep = Timestep(
             obs=state.observation,
-            action=action,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -46,7 +45,6 @@ class XLandMiniGrid(Environment):
         truncated = timestep.last() & (timestep.discount == 1.0)
         ts = Timestep(
             obs=timestep.observation,
-            action=action,
             reward=timestep.reward,
             terminated=terminated,
             truncated=truncated,

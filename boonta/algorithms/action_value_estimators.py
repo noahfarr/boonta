@@ -1,16 +1,16 @@
 import jax
 import jax.numpy as jnp
 
-from boonta.utils import Transition
+from boonta.utils import Trajectory
 from boonta.utils.typing import Array
 
 
 def q_lambda(
-    transitions: Transition, q_values: Array, gamma: float, lam: float
+    trajectory: Trajectory, q_values: Array, gamma: float, lam: float
 ) -> Array:
-    reward = transitions.second.reward
-    terminated = transitions.second.terminated
-    truncated = transitions.second.truncated
+    reward = trajectory.rewards
+    terminated = trajectory.terminations
+    truncated = trajectory.truncations
 
     def scan_fn(carry: tuple, x: tuple) -> tuple:
         lambda_returns, next_q_value = carry
@@ -26,19 +26,19 @@ def q_lambda(
     _, target_q_value = jax.lax.scan(
         scan_fn,
         (next_q_value, next_q_value),
-        (reward, terminated, truncated, transitions.aux["q_values"]),
+        (reward, terminated, truncated, trajectory.aux["q_values"]),
         reverse=True,
     )
     return target_q_value
 
 
 def soft_td_lambda(
-    transitions: Transition, gamma: float, td_lambda: float
+    trajectory: Trajectory, gamma: float, td_lambda: float
 ) -> Array:
-    soft_reward = transitions.aux["soft_reward"]
-    value = transitions.aux["value"]
-    terminated = transitions.second.terminated
-    truncated = transitions.second.truncated
+    soft_reward = trajectory.aux["soft_reward"]
+    value = trajectory.aux["value"]
+    terminated = trajectory.terminations
+    truncated = trajectory.truncations
 
     def scan_fn(carry: tuple, x: tuple) -> tuple[tuple, Array]:
         lambda_return, cut = carry

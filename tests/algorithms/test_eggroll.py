@@ -18,7 +18,7 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta.utils import Timestep, Transition
+from boonta.utils import Timestep, Trajectory
 from hangar.recipes.eggroll_gymnax import mlp
 
 
@@ -140,15 +140,15 @@ def test_update_matches_the_official_eggroll_update():
     state, _ = algorithm.init(jax.random.key(0), Timestep(obs=obs, reward=jnp.zeros(8)))
 
     raw = jnp.array([4.0, 2.0, 1.0, 3.0])
-    done = jnp.array([[True] * 8, [False] * 8])
-    second = Timestep(
+    done = jnp.array([[False] * 8, [True] * 8, [False] * 8])
+    timesteps = Timestep(
         obs=None,
-        reward=jnp.stack((jnp.repeat(raw, 2), jnp.arange(8) * 100.0)),
+        reward=jnp.stack((jnp.zeros(8), jnp.repeat(raw, 2), jnp.arange(8) * 100.0)),
         terminated=done,
         truncated=jnp.zeros_like(done),
     )
     updated, _ = jax.jit(lox.spool(algorithm.update))(
-        state, jax.random.key(1), Transition(second=second)
+        state, jax.random.key(1), Trajectory(timesteps=timesteps, actions=None, aux=None)
     )
 
     # official: scores centred and divided by sqrt(var + 1e-5);

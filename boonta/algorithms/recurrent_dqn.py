@@ -9,10 +9,10 @@ import optax
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import (Timestep, Transition, add_feature_axis,
-                          add_time_axis, canonicalize_dtype,
-                          conditional_update, remove_batch_axis,
-                          remove_feature_axis, remove_time_axis)
+from boonta.utils import (Timestep, Trajectory, add_feature_axis,
+                          canonicalize_dtype, conditional_update,
+                          remove_batch_axis, remove_feature_axis,
+                          remove_time_axis)
 from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
 
 
@@ -46,12 +46,18 @@ class RecurrentDQN:
         params = self.network.init(
             network_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
+        _, dist = self.network.apply(
+            params,
+            sequence.obs,
+            done=sequence.done,
+            carry=carry,
+            temperature=1.0,
+        )
+        action = remove_time_axis(dist.sample(seed=jax.random.fold_in(network_key, 1)))
 
         state = RecurrentDQNState(
             step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
@@ -59,10 +65,7 @@ class RecurrentDQN:
             target_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
             buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis,
-                    Transition(first=timestep, second=timestep, aux={}),
-                )
+                jax.tree.map(remove_batch_axis, (timestep, action, {}))
             ),
         )
 
@@ -80,9 +83,7 @@ class RecurrentDQN:
         carry, dist = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=self.exploration_schedule(state.step) * temperature,
         )
@@ -91,42 +92,58 @@ class RecurrentDQN:
         return state, carry, action, {}
 
     def update(
-        self, state: RecurrentDQNState, key: Key, transitions: Transition
+        self, state: RecurrentDQNState, key: Key, trajectory: Trajectory
     ) -> RecurrentDQNState:
         def loss_fn(
             params: PyTree,
             state: RecurrentDQNState,
-            trajectory: Transition,
+            trajectory: Trajectory,
             key: Key,
         ) -> tuple[Array, tuple[PyTree, Array]]:
-            transitions = jax.tree.map(lambda x: x[:, :-1], trajectory)
-            next_transitions = jax.tree.map(lambda x: x[:, 1:], trajectory)
+            (
+                observations,
+                next_observations,
+                dones,
+                next_dones,
+                actions,
+                rewards,
+                terminations,
+                truncations,
+                aux,
+            ) = jax.tree.map(
+                lambda leaf: jnp.swapaxes(leaf, 0, 1),
+                (
+                    trajectory.observations,
+                    trajectory.next_observations,
+                    trajectory.dones,
+                    trajectory.next_dones,
+                    trajectory.actions,
+                    trajectory.rewards,
+                    trajectory.terminations,
+                    trajectory.truncations,
+                    trajectory.aux,
+                ),
+            )
 
-            batch, _, *num_agents = transitions.second.reward.shape
-            carry = self.network.initialize_carry(key, (batch, *num_agents, 1))
+            batch_size, _, *num_agents = rewards.shape
+            carry = self.network.initialize_carry(key, (batch_size, *num_agents, 1))
 
-            timesteps = next_transitions.first
             _, next_dist = self.network.apply(
                 state.target_params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                next_observations,
+                done=next_dones,
                 carry=carry,
                 temperature=1.0,
             )
             next_q_values = next_dist.preferences
-            target_q_value = transitions.second.reward + self.gamma * (
-                1.0 - transitions.second.terminated
+            target_q_value = rewards + self.gamma * (
+                1.0 - terminations
             ) * jnp.max(next_q_values, axis=-1)
 
-            timesteps = transitions.first
             (_, dist), variables = self.network.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
@@ -134,19 +151,17 @@ class RecurrentDQN:
             q_values = dist.preferences
             q_value = remove_feature_axis(
                 jnp.take_along_axis(
-                    q_values, add_feature_axis(transitions.second.action), axis=-1
+                    q_values, add_feature_axis(actions), axis=-1
                 )
             )
-            td_error = (q_value - target_q_value) * (1.0 - transitions.second.truncated)
+            td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
 
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.network.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -156,7 +171,10 @@ class RecurrentDQN:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     q_values=q_values,
                     carry=carry,
@@ -164,29 +182,17 @@ class RecurrentDQN:
                 )
             return loss, (variables, q_value)
 
-        transitions = transitions.replace(carry=None)
-        buffer_state, _ = jax.lax.scan(
-            lambda buffer_state, transition: (
-                self.buffer.add(buffer_state, jax.tree.map(add_time_axis, transition)),
-                None,
-            ),
-            state.buffer_state,
-            transitions,
-        )
         state = state.replace(
-            buffer_state=buffer_state,
-            step=state.step + transitions.second.reward.size,
+            buffer_state=self.buffer.add(state.buffer_state, trajectory),
+            step=state.step + trajectory.rewards.size,
         )
 
         def minibatch_fn(
-            state: RecurrentDQNState, batch, key: Key
+            state: RecurrentDQNState, trajectory: Trajectory, key: Key
         ) -> RecurrentDQNState:
-            loss_key = key
-            trajectory = batch
-
             (loss, (variables, q_value)), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, state, trajectory, loss_key)
+            )(state.params, state, trajectory, key)
             updates, optimizer_state = self.optimizer.update(
                 grads["params"], state.optimizer_state, state.params["params"]
             )
@@ -225,8 +231,8 @@ class RecurrentDQN:
             state: RecurrentDQNState, keys: tuple[Key, Key]
         ) -> tuple[RecurrentDQNState, None]:
             sample_key, update_key = keys
-            batch = self.buffer.sample(state.buffer_state, sample_key).experience
-            return minibatch_fn(state, batch, update_key), None
+            trajectory = self.buffer.sample(state.buffer_state, sample_key)
+            return minibatch_fn(state, trajectory, update_key), None
 
         updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return conditional_update(

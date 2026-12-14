@@ -20,7 +20,6 @@ class Brax(Environment):
         _, shapes = jax.eval_shape(self.step, key, state, action)
         timestep = Timestep(
             obs=state.obs,
-            action=action,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -39,7 +38,6 @@ class Brax(Environment):
         terminated = done & ~truncated
         timestep = Timestep(
             obs=state.obs,
-            action=action,
             reward=state.reward,
             terminated=terminated,
             truncated=truncated,

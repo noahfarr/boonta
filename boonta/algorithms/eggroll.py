@@ -18,7 +18,7 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta.utils import Array, Key, PyTree, Timestep, Transition, canonicalize_dtype
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 
 @struct.dataclass(frozen=True)
@@ -116,10 +116,10 @@ class EGGROLL:
         return state, carry, actions.reshape(-1, *actions.shape[3:]), {}
 
     def update(
-        self, state: EGGROLLState, key: Key, transitions: Transition
+        self, state: EGGROLLState, key: Key, trajectory: Trajectory
     ) -> EGGROLLState:
-        rewards = transitions.second.reward.astype(jnp.float32)
-        done = transitions.second.done
+        rewards = trajectory.rewards.astype(jnp.float32)
+        done = trajectory.next_dones
         alive = jnp.concatenate(
             (jnp.ones_like(done[:1]), jnp.cumprod(~done[:-1], axis=0).astype(bool)),
             axis=0,

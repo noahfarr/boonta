@@ -10,7 +10,7 @@ from flax import struct
 import zoo
 from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
 from boonta.algorithms.wrappers import RND
-from boonta.utils import Timestep, Transition
+from boonta.utils import Timestep, Trajectory
 from dummies import corridor
 
 GAMMA = 0.99
@@ -36,13 +36,13 @@ class Toy:
         envs = timestep.reward.shape[0]
         return state, carry, jnp.zeros(envs, jnp.int32), {}
 
-    def update(self, state, key, transitions):
-        steps, envs = transitions.second.reward.shape
+    def update(self, state, key, trajectory):
+        steps, envs = trajectory.rewards.shape
         if self.seen is not None:
             self.seen.append(state.step)
         self.record.append(
             self.advantage_estimator(
-                transitions, jnp.zeros((steps, envs)), jnp.zeros(envs), GAMMA, LAMBDA
+                trajectory, jnp.zeros((steps, envs)), jnp.zeros(envs), GAMMA, LAMBDA
             )
         )
         return state.replace(step=state.step + 1)
@@ -66,7 +66,6 @@ def frame(envs, obs):
     zeros = jnp.zeros(envs)
     return Timestep(
         obs=obs,
-        action=jnp.zeros(envs, jnp.int32),
         reward=zeros,
         terminated=jnp.zeros(envs, bool),
         truncated=jnp.zeros(envs, bool),
@@ -75,17 +74,25 @@ def frame(envs, obs):
 
 
 def rollout(steps, envs, obs, reward, terminated=None):
-    zeros = jnp.zeros((steps, envs), bool)
-    stamp = Timestep(
-        obs=obs,
-        action=jnp.zeros((steps, envs), jnp.int32),
-        reward=jnp.asarray(reward, jnp.float32),
-        terminated=zeros if terminated is None else terminated,
+    zeros = jnp.zeros((steps + 1, envs), bool)
+    pad = lambda leaf: jnp.concatenate([leaf[:1], leaf], axis=0)
+    reward = jnp.asarray(reward, jnp.float32)
+    terminated = (
+        zeros
+        if terminated is None
+        else jnp.concatenate([jnp.zeros((1, envs), bool), terminated], axis=0)
+    )
+    timesteps = Timestep(
+        obs=pad(obs),
+        reward=jnp.concatenate([jnp.zeros((1, envs), jnp.float32), reward], axis=0),
+        terminated=terminated,
         truncated=zeros,
         info={},
     )
-    return Transition(
-        first=stamp, second=stamp, aux={"value": jnp.zeros((steps, envs))}
+    return Trajectory(
+        timesteps=timesteps,
+        actions=jnp.zeros((steps, envs), jnp.int32),
+        aux={"value": jnp.zeros((steps, envs))},
     )
 
 
@@ -103,16 +110,16 @@ def build(record, coefficient=1.0, proportion=1.0, epochs=1, num_minibatches=1):
     )
 
 
-def sighted(state, transitions):
-    return state.obs_normalizer.absorb(transitions.second.obs, axis=(0, 1))
+def sighted(state, trajectory):
+    return state.obs_normalizer.absorb(trajectory.next_observations, axis=(0, 1))
 
 
-def errors_of(env, state, transitions):
+def errors_of(env, state, trajectory):
     return env.distillation_error(
         state.random_network_params,
         state.predictor_params,
-        transitions.second.obs,
-        sighted(state, transitions),
+        trajectory.next_observations,
+        sighted(state, trajectory),
     )
 
 
@@ -212,16 +219,19 @@ def test_the_intrinsic_advantage_ignores_termination():
     state, _ = env.init(key, frame(3, obs[0]))
     sight = sighted(state, transitions)
     bonus = jnp.ones((4, 3))
-    values = env.intrinsic_value(state.critic_params, transitions.first.obs, sight)
-    bootstrap = env.intrinsic_value(state.critic_params, transitions.second.obs, sight)[
-        -1
-    ]
+    values = env.intrinsic_value(state.critic_params, transitions.observations, sight)
+    bootstrap = env.intrinsic_value(
+        state.critic_params, transitions.next_observations, sight
+    )[-1]
     intrinsic, _ = env.intrinsic_advantage_estimator(bonus, values, bootstrap)
 
     def gae(terminated):
-        second = transitions.second.replace(reward=bonus, terminated=terminated)
+        timesteps = transitions.timesteps.replace(
+            reward=jnp.concatenate([jnp.zeros((1, 3)), bonus], axis=0),
+            terminated=jnp.concatenate([jnp.zeros((1, 3), bool), terminated], axis=0),
+        )
         return generalized_advantage_estimator(
-            transitions.replace(second=second),
+            transitions.replace(timesteps=timesteps),
             values,
             bootstrap,
             env.intrinsic_gamma,

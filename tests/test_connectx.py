@@ -262,7 +262,6 @@ def test_trueskill_joins_vector_actions_across_seats():
         def init(self, key):
             return None, Timestep(
                 obs=jnp.zeros((self.num_envs, 2, 1)),
-                action=jnp.zeros((self.num_envs, 2, 3)),
                 reward=jnp.zeros((self.num_envs, 2)),
                 terminated=jnp.ones((self.num_envs, 2), bool),
                 truncated=jnp.zeros((self.num_envs, 2), bool),
@@ -273,7 +272,6 @@ def test_trueskill_joins_vector_actions_across_seats():
             reward = jnp.stack([diff, -diff], axis=-1)
             return None, Timestep(
                 obs=jnp.zeros((self.num_envs, 2, 1)),
-                action=action,
                 reward=reward,
                 terminated=jnp.ones((self.num_envs, 2), bool),
                 truncated=jnp.zeros((self.num_envs, 2), bool),

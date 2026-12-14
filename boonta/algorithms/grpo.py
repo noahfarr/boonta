@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype
+from boonta.utils import Timestep, Trajectory
 from boonta.utils.typing import Array, Key, PyTree
 
 from .advantage_estimators import group_relative_advantage_estimator
@@ -56,28 +56,30 @@ class GRPO:
         action, log_prob = dist.sample_and_log_prob(seed=key)
         return state, carry, action, {"log_prob": log_prob}
 
-    def update(self, state: GRPOState, key: Key, transitions: Transition) -> GRPOState:
-        num_steps, num_envs = transitions.second.reward.shape
+    def update(self, state: GRPOState, key: Key, trajectory: Trajectory) -> GRPOState:
+        num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
-        def loss_fn(params: PyTree, transitions: Transition) -> tuple[Array, tuple]:
-            advantages = transitions.aux["advantages"]
-            episode_mask = transitions.aux["episode_mask"]
+        def loss_fn(
+            params: PyTree, observations: PyTree, actions: Array, aux: PyTree
+        ) -> tuple[Array, tuple]:
+            advantages = aux["advantages"]
+            episode_mask = aux["episode_mask"]
 
             dist, variables = self.network.apply(
                 params,
-                transitions.first.obs,
+                observations,
                 temperature=1.0,
                 mutable=True,
             )
 
-            log_probs = dist.log_prob(transitions.second.action)
+            log_probs = dist.log_prob(actions)
             entropy = (dist.entropy() * episode_mask).sum() / jnp.maximum(
                 episode_mask.sum(), 1.0
             )
-            ratio = jnp.exp(log_probs - transitions.aux["log_prob"])
+            ratio = jnp.exp(log_probs - aux["log_prob"])
             approximate_kl = (
-                (transitions.aux["log_prob"] - log_probs) * episode_mask
+                (aux["log_prob"] - log_probs) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
             clip_fraction = (
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
@@ -99,7 +101,7 @@ class GRPO:
                 / jnp.maximum(episode_mask.sum(), 1.0)
             )
 
-            log_ratio = transitions.aux["reference_log_prob"] - log_probs
+            log_ratio = aux["reference_log_prob"] - log_probs
             reference_kl = (
                 (jnp.exp(log_ratio) - log_ratio - 1.0) * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
@@ -107,15 +109,15 @@ class GRPO:
             loss = actor_loss + self.kl_coefficient * reference_kl
 
             def apply(params: PyTree) -> PyTree:
-                return self.network.apply(
-                    params, transitions.first.obs, temperature=1.0
-                )
+                return self.network.apply(params, observations, temperature=1.0)
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
                     dist=dist,
                     variables=variables,
                 )
@@ -129,46 +131,46 @@ class GRPO:
             )
 
         advantages, episode_mask = self.advantage_estimator(
-            transitions, self.gamma, self.group_size
+            trajectory, self.gamma, self.group_size
         )
-        transitions = transitions.replace(
-            aux={
-                **transitions.aux,
-                "advantages": advantages,
-                "episode_mask": episode_mask,
-            }
-        )
-
-        transitions = jax.tree.map(
-            lambda x: jnp.swapaxes(x, 0, 1).reshape(-1, *x.shape[2:]), transitions
+        observations, actions, aux = jax.tree.map(
+            lambda x: jnp.swapaxes(x, 0, 1).reshape(-1, *x.shape[2:]),
+            (
+                trajectory.observations,
+                trajectory.actions,
+                {
+                    **trajectory.aux,
+                    "advantages": advantages,
+                    "episode_mask": episode_mask,
+                },
+            ),
         )
 
         reference = self.network.apply(
-            state.reference_params, transitions.first.obs, temperature=1.0
+            state.reference_params, observations, temperature=1.0
         )
-        reference_log_prob = reference.log_prob(transitions.second.action)
-        transitions = transitions.replace(
-            aux={**transitions.aux, "reference_log_prob": reference_log_prob}
-        )
+        reference_log_prob = reference.log_prob(actions)
+        aux = {**aux, "reference_log_prob": reference_log_prob}
 
-        transitions = jax.tree.map(
-            lambda x: x.reshape(-1, self.num_minibatches, *x.shape[1:]), transitions
+        batch = jax.tree.map(
+            lambda x: x.reshape(-1, self.num_minibatches, *x.shape[1:]),
+            (observations, actions, aux),
         )
 
         def minibatch_fn(state: GRPOState, indices: Array) -> tuple[GRPOState, tuple]:
-            minibatch = jax.tree.map(
+            observations, actions, aux = jax.tree.map(
                 lambda leaf: jax.vmap(lambda block, index: block[index])(leaf, indices),
-                transitions,
+                batch,
             )
-            advantages = minibatch.aux["advantages"]
-            episode_mask = minibatch.aux["episode_mask"]
+            advantages = aux["advantages"]
+            episode_mask = aux["episode_mask"]
             advantage = (advantages * episode_mask).sum() / jnp.maximum(
                 episode_mask.sum(), 1.0
             )
 
-            (_, aux), grads = jax.value_and_grad(
+            (_, outputs), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
-            )(state.params, minibatch)
+            )(state.params, observations, actions, aux)
             (
                 variables,
                 actor_loss,
@@ -176,7 +178,7 @@ class GRPO:
                 entropy,
                 approximate_kl,
                 clip_fraction,
-            ) = aux
+            ) = outputs
             lox.log(
                 {
                     "actor/loss": actor_loss,

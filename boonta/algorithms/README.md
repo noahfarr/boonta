@@ -6,7 +6,7 @@ An algorithm decides what to do and learns from what happened. It never touches 
 | --- | --- | --- |
 | `init(key, timestep)` | once, with the first timestep | the algorithm state |
 | `step(state, key, timestep, temperature)` | every environment step | `(state, action, aux)` |
-| `update(state, key, transitions)` | once per batch | the new state |
+| `update(state, key, trajectory)` | once per batch | the new state |
 
 Everything is pure JAX, so all three run inside `jax.jit`.
 
@@ -33,7 +33,7 @@ A field that holds one row per environment is tagged `struct.field(metadata={"pa
 
 ## What update receives
 
-`transitions` is a `Transition(first, second, aux)`. `first` is the timestep the agent acted on. `second` is the timestep that followed, and it holds the action taken and the reward. `aux` is the dict `step` returned, such as `log_prob` and `value`. On `anakin` and `sebulba` every leaf has shape `(num_steps, num_envs, ...)`. On `quadinaros` the leading shape is the batch shape the dataset samples.
+`trajectory` is a `Trajectory(timesteps, actions, aux, initial_carry, carry)`. `timesteps` holds `T + 1` timesteps and `actions` holds the `T` actions taken between them. Named properties (`observations`, `next_observations`, `rewards`, `terminations`, `truncations`, `dones`, `next_dones`, `timestep`) do the shifting. `aux` is the dict `step` returned, such as `log_prob` and `value`. Every leaf has time on axis 0 and batch/env on axis 1: `(num_steps + 1, num_envs, ...)` for `timesteps` and `(num_steps, num_envs, ...)` for `actions` and `aux`.
 
 On-policy advantages come from [`advantage_estimators.generalized_advantage_estimator`](advantage_estimators.py). It accumulates in fp32 whatever the critic's dtype.
 
@@ -57,9 +57,9 @@ Otherwise training is still correct, but XLA moves data between devices.
 
 Every algorithm takes `auxiliary_losses: tuple[Callable, ...]` and adds each one to its loss. Each loss is called with keyword arguments.
 
-- Every algorithm passes `params`, `apply`, `transitions`, `dist` and `variables`.
+- Every algorithm passes `params`, `apply`, `observations`, `actions`, `aux`, `dist` and `variables`.
 - Those with a critic pass `value`. Those with Q-values pass `q_values`.
-- Recurrent algorithms pass `carry`, the carry that was live when the loss ran.
+- Recurrent algorithms also pass `dones` and `carry`, the carry that was live when the loss ran.
 - SAC, REPPO and IQL pass their actor's values.
 
 A loss takes `**kwargs` and reads only what it needs. `variables` holds every collection the forward pass returned, so `variables["intermediates"]["features"]` is what the head saw. [`auxiliary_losses.py`](auxiliary_losses.py) has two real ones, `DR3` and `Anchor`. A minimal loss, from [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py):
@@ -75,7 +75,7 @@ def energy(weight):
 
 ## Recurrent algorithms
 
-The recurrent carry is rollout state, like the environment state, so the podracer owns it and not the algorithm. `init(key, timestep)` returns `(state, carry)`, where the carry is what a fresh rollout starts from, and `None` for an algorithm without one. `step(state, carry, key, timestep, temperature)` returns `(state, carry, action, aux)`. The podracer records the carry a rollout starts from and the carry it ends with in `Transition.carry`, so a rollout holds two carries however long it is. A recurrent `update` replays the rollout from `transitions.start`, and `transitions.tail()` returns the final timestep and the carry the rollout ended with, which is enough to bootstrap the final value. Because the carry is not in `algorithm_state`, a checkpoint holds only what was learned, and an evaluation starts every episode from a fresh carry. See `RecurrentPPO` in [`recurrent_ppo.py`](recurrent_ppo.py).
+The recurrent carry is rollout state, like the environment state, so the podracer owns it and not the algorithm. `init(key, timestep)` returns `(state, carry)`, where the carry is what a fresh rollout starts from, and `None` for an algorithm without one. `step(state, carry, key, timestep, temperature)` returns `(state, carry, action, aux)`. The podracer records the carry a rollout starts from in `Trajectory.initial_carry` and the carry it ends with in `Trajectory.carry`, so a rollout holds two carries however long it is. A recurrent `update` replays the rollout from `trajectory.initial_carry`, and `trajectory.timestep` with `trajectory.carry` is enough to bootstrap the final value. Because the carry is not in `algorithm_state`, a checkpoint holds only what was learned, and an evaluation starts every episode from a fresh carry. See `RecurrentPPO` in [`recurrent_ppo.py`](recurrent_ppo.py).
 
 ## Add an algorithm
 

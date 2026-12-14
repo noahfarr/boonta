@@ -3,12 +3,25 @@ from functools import partial
 
 import flashbax as fbx
 import jax
-from flashbax.buffers.trajectory_buffer import (TrajectoryBuffer,
-                                                TrajectoryBufferSample,
-                                                TrajectoryBufferState)
+import jax.numpy as jnp
+from flashbax.buffers.trajectory_buffer import (
+    TrajectoryBuffer,
+    TrajectoryBufferState,
+)
+from flashbax.buffers.trajectory_buffer import add as add_rows
 from flashbax.buffers.trajectory_buffer import sample as sample_rows
 
+from boonta.utils import Trajectory
 from boonta.utils.typing import Key
+
+
+def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBufferState:
+    steps = (
+        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
+        trajectory.actions,
+        trajectory.aux,
+    )
+    return add_rows(state, jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps))
 
 
 def sample(
@@ -17,8 +30,9 @@ def sample(
     batch_size: int,
     sequence_length: int,
     period: int,
-) -> TrajectoryBufferSample:
-    rows = jax.tree.leaves(state.experience)[0].shape[0]
+) -> Trajectory:
+    leaf, *_ = jax.tree.leaves(state.experience)
+    rows, *_ = leaf.shape
     blocks = math.gcd(batch_size, rows)
     experience = jax.tree.map(
         lambda leaf: leaf.reshape(blocks, rows // blocks, *leaf.shape[1:]),
@@ -35,13 +49,17 @@ def sample(
         ).experience
 
     experience = jax.vmap(block)(experience, jax.random.split(key, blocks))
-    return TrajectoryBufferSample(
-        experience=jax.tree.map(
-            lambda leaf: leaf.reshape(batch_size, *leaf.shape[2:]), experience
-        )
+    timesteps, actions, aux = jax.tree.map(
+        lambda leaf: jnp.swapaxes(leaf.reshape(batch_size, *leaf.shape[2:]), 0, 1),
+        experience,
+    )
+    return Trajectory(
+        timesteps=timesteps,
+        actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
+        aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
     )
 
 
 def make_blockwise_buffer(**kwargs) -> TrajectoryBuffer:
     buffer = fbx.make_trajectory_buffer(**kwargs)
-    return buffer.replace(sample=partial(sample, **buffer.sample.keywords))
+    return buffer.replace(add=add, sample=partial(sample, **buffer.sample.keywords))

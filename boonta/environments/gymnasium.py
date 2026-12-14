@@ -125,9 +125,6 @@ class Gymnasium(Environment):
         flags = jnp.zeros((self.num_envs,), bool)
         return GymnasiumState(handle), Timestep(
             obs=obs,
-            action=jnp.zeros(
-                (self.num_envs, *self._action_space.shape), self._action_space.dtype
-            ),
             reward=jnp.zeros((self.num_envs,), jnp.float32),
             terminated=~flags,
             truncated=flags,
@@ -152,7 +149,6 @@ class Gymnasium(Environment):
         )
         return GymnasiumState(handle), Timestep(
             obs=obs,
-            action=action,
             reward=reward,
             terminated=terminated,
             truncated=truncated,

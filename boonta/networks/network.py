@@ -2,9 +2,7 @@ from functools import partial
 from typing import Any
 
 import flax.linen as nn
-import jax.numpy as jnp
 
-from boonta.utils import broadcast
 from boonta.utils.typing import Array, Carry, Key
 
 from .layers import Identity
@@ -20,22 +18,12 @@ class Network(nn.Module):
         self,
         obs: Array,
         action: Array | None = None,
-        reward: Array | None = None,
         done: Array | None = None,
         carry: Carry = None,
         temperature: float | Array | None = None,
         **kwargs: Array,
     ) -> Any:
-        if done is not None and action is not None:
-            action = jnp.where(
-                broadcast(done, action), jnp.zeros_like(action), action
-            )
-        if done is not None and reward is not None:
-            reward = jnp.where(
-                broadcast(done, reward), jnp.zeros_like(reward), reward
-            )
-
-        x = self.feature_extractor(obs, action, reward, done, **kwargs)
+        x = self.feature_extractor(obs, action, **kwargs)
         head = self.head
         if temperature is not None:
             head = partial(head, temperature=temperature)

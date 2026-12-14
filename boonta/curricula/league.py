@@ -10,7 +10,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population, PopulationState
 from boonta.algorithms.wrappers.versus import Opponent, Versus, VersusState
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Transition
+from boonta.utils import Array, Key, PyTree, Trajectory
 from boonta.utils.typing import BufferState, Environment
 
 
@@ -295,7 +295,7 @@ class League(Pit):
         self,
         state: LeagueState,
         key: Key,
-        transitions: Transition,
+        trajectory: Trajectory,
         algorithm_state: VersusState,
     ) -> LeagueState:
         num_learners = len(self.learners)
@@ -303,8 +303,8 @@ class League(Pit):
         state = state.sync(live)
         seat = self.algorithm.seat
         state, lane_outcomes, lane_num_episodes = state.record(
-            transitions.second.reward[:, :, seat],
-            transitions.second.done[:, :, seat],
+            trajectory.rewards[:, :, seat],
+            trajectory.next_dones[:, :, seat],
             self.window,
         )
 

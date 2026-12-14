@@ -55,14 +55,14 @@ def unsharded(dataset):
 
 
 def whole(archive, dict_obs=False):
-    return Minari(archive(dict_obs=dict_obs)).init().transitions
+    return Minari(archive(dict_obs=dict_obs)).init().trajectories
 
 
 def streamed(archive, dict_obs=False):
     dataset = Minari(archive(dict_obs=dict_obs), pool_size=sum(LENGTHS) - 1)
     pool = dataset.update(dataset.init(), jax.random.key(0), unsharded(dataset))
     dataset.close()
-    return jax.device_get(pool.transitions)
+    return jax.device_get(pool.trajectories)
 
 
 SOURCES = [whole, streamed]
@@ -70,45 +70,50 @@ SOURCES = [whole, streamed]
 
 @pytest.mark.parametrize("source", SOURCES)
 def test_first_marks_episode_starts_and_carries_the_previous_step(source, archive):
-    transitions = source(archive)
-    index = np.asarray(transitions.second.reward) % 100
+    trajectories = source(archive)
+    index = np.asarray(trajectories.timesteps.reward[:, 1]) % 100
     starts = index == 1
 
-    np.testing.assert_array_equal(np.asarray(transitions.first.terminated), starts)
-    np.testing.assert_array_equal(np.asarray(transitions.first.reward)[starts], 0.0)
-    np.testing.assert_array_equal(np.asarray(transitions.first.action)[starts], 0.0)
-    later = ~starts
     np.testing.assert_array_equal(
-        np.asarray(transitions.first.reward)[later],
-        np.asarray(transitions.second.reward)[later] - 1,
+        np.asarray(trajectories.timesteps.terminated[:, 0]), starts
     )
     np.testing.assert_array_equal(
-        np.asarray(transitions.first.action)[later],
-        np.asarray(transitions.second.action)[later] - 2,
+        np.asarray(trajectories.timesteps.reward[:, 0])[starts], 0.0
+    )
+    later = ~starts
+    np.testing.assert_array_equal(
+        np.asarray(trajectories.timesteps.reward[:, 0])[later],
+        np.asarray(trajectories.timesteps.reward[:, 1])[later] - 1,
     )
 
 
 @pytest.mark.parametrize("source", SOURCES)
 def test_observations_are_paired_one_step_apart(source, archive):
-    transitions = source(archive)
+    trajectories = source(archive)
     np.testing.assert_array_equal(
-        np.asarray(transitions.second.obs), np.asarray(transitions.first.obs) + 1
+        np.asarray(trajectories.timesteps.obs[:, 1]),
+        np.asarray(trajectories.timesteps.obs[:, 0]) + 1,
     )
 
 
 @pytest.mark.parametrize("source", SOURCES)
 def test_flags_stay_boolean_and_values_single_precision(source, archive):
-    transitions = source(archive)
-    for flag in (transitions.first.terminated, transitions.second.truncated):
+    trajectories = source(archive)
+    for flag in (
+        trajectories.timesteps.terminated,
+        trajectories.timesteps.truncated,
+    ):
         assert flag.dtype == np.bool_
-    assert transitions.first.obs.dtype == np.float32
-    assert transitions.second.reward.dtype == np.float32
+    assert trajectories.timesteps.obs.dtype == np.float32
+    assert trajectories.timesteps.reward.dtype == np.float32
 
 
 @pytest.mark.parametrize("source", SOURCES)
 def test_dict_observations_survive_the_round_trip(source, archive):
-    transitions = source(archive, dict_obs=True)
-    position, velocity = (transitions.first.obs[name] for name in ("position", "velocity"))
+    trajectories = source(archive, dict_obs=True)
+    position, velocity = (
+        trajectories.timesteps.obs[name] for name in ("position", "velocity")
+    )
     np.testing.assert_array_equal(np.asarray(velocity), -np.asarray(position))
 
 
@@ -123,29 +128,29 @@ def test_a_whole_dataset_matches_the_episodes_it_was_written_from(archive):
 @pytest.mark.parametrize("devices", [2, 4])
 def test_whole_datasets_trim_rows_to_the_device_count(devices, archive):
     rows = sum(LENGTHS) // devices * devices
-    transitions = Minari(archive(), num_devices=devices).init().transitions
-    assert {len(leaf) for leaf in jax.tree.leaves(transitions)} == {rows}
+    trajectories = Minari(archive(), num_devices=devices).init().trajectories
+    assert {len(leaf) for leaf in jax.tree.leaves(trajectories)} == {rows}
 
 
 def test_a_pool_as_large_as_the_dataset_loads_it_whole(archive):
     dataset_id = archive()
     jax.tree.map(
         np.testing.assert_array_equal,
-        Minari(dataset_id, pool_size=sum(LENGTHS)).init().transitions,
-        Minari(dataset_id).init().transitions,
+        Minari(dataset_id, pool_size=sum(LENGTHS)).init().trajectories,
+        Minari(dataset_id).init().trajectories,
     )
 
 
 def test_a_streamed_pool_holds_distinct_transitions_placed_as_asked(archive):
     dataset = Minari(archive(), pool_size=7, num_devices=2)
     sharding = jax.tree.map(lambda _: NamedSharding(mesh(2), P("data")), dataset.init())
-    pool = dataset.update(dataset.init(), jax.random.key(0), sharding).transitions
+    pool = dataset.update(dataset.init(), jax.random.key(0), sharding).trajectories
     dataset.close()
 
-    rewards = np.asarray(pool.second.reward)
+    rewards = np.asarray(pool.timesteps.reward[:, 1])
     assert len(rewards) == 6
     assert len(set(rewards.tolist())) == 6
-    assert pool.first.obs.sharding.spec == P("data")
+    assert pool.timesteps.obs.sharding.spec == P("data")
 
 
 def runs(rewards):
@@ -159,10 +164,10 @@ def runs(rewards):
 @pytest.mark.parametrize("seed", range(4))
 def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
     dataset = Minari(archive(MANY), pool_size=20)
-    pool = dataset.stage(jax.random.key(seed), unsharded(dataset)).transitions
+    pool = dataset.stage(jax.random.key(seed), unsharded(dataset)).trajectories
     dataset.close()
 
-    found = runs(np.asarray(pool.second.reward))
+    found = runs(np.asarray(pool.timesteps.reward[:, 1]))
     *complete, (_, last) = found
     assert sum(len(steps) for _, steps in found) == 20
     for _, steps in found:
@@ -177,7 +182,9 @@ def test_pools_depend_only_on_the_key(archive):
     sharding = unsharded(dataset)
     stage = dataset.stage
     first, again, other = (
-        np.asarray(stage(jax.random.key(seed), sharding).transitions.second.reward)
+        np.asarray(
+            stage(jax.random.key(seed), sharding).trajectories.timesteps.reward[:, 1]
+        )
         for seed in (0, 0, 1)
     )
     dataset.close()
@@ -250,12 +257,14 @@ def kinetix_sample():
 
 
 def test_kinetix_marks_starts_and_shifts_the_label_out_of_view():
-    transitions = kinetix_sample()
+    trajectory = kinetix_sample()
     action = manager().load_next_batch().action
-    np.testing.assert_array_equal(np.asarray(transitions.first.terminated), STARTS)
-    np.testing.assert_array_equal(np.asarray(transitions.second.action), action)
-    np.testing.assert_array_equal(np.asarray(transitions.first.action)[:, 1:], action[:, :-1])
-    np.testing.assert_array_equal(np.asarray(transitions.first.action)[:, 0], 0)
+    np.testing.assert_array_equal(
+        np.asarray(trajectory.dones).T, STARTS
+    )
+    np.testing.assert_array_equal(
+        np.swapaxes(np.asarray(trajectory.actions), 0, 1), action
+    )
 
 
 def test_kinetix_packs_every_leaf_into_fewer_transfers_and_back():
@@ -287,7 +296,7 @@ def test_fineweb_walks_through_its_pool_without_repeating_a_window(tmp_path):
     windows = []
     for _ in range(4):
         state, batch = sample(state)
-        windows.extend(map(tuple, np.asarray(batch.first.obs)))
+        windows.extend(map(tuple, np.asarray(batch.observations).T))
     first_pass, second_pass = windows[:6], windows[6:]
     assert len(set(first_pass)) == 6
     assert second_pass == first_pass[:2]

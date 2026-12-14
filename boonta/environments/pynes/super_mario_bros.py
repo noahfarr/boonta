@@ -61,7 +61,6 @@ class SuperMarioBros(Environment):
     def init(self, key: Key) -> tuple[SuperMarioBrosState, Timestep]:
         return self.start, Timestep(
             obs=self.observe(self.start),
-            action=jnp.zeros((), jnp.int32),
             reward=jnp.zeros((), jnp.float32),
             terminated=jnp.ones((), bool),
             truncated=jnp.zeros((), bool),
@@ -91,7 +90,6 @@ class SuperMarioBros(Environment):
         state = SuperMarioBrosState(emulator=emulator, frames=frames, ram=ram, cleared=cleared)
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=reward,
             terminated=done,
             truncated=jnp.zeros((), bool),

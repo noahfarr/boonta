@@ -23,7 +23,7 @@ class View(nn.Module):
     features: int = 128
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None, **kwargs):
+    def __call__(self, obs, action=None, **kwargs):
         view = obs["view"].astype(jnp.int32)
         planes = jnp.concatenate(
             [

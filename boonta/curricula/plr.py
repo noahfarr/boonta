@@ -11,7 +11,7 @@ from boonta.algorithms.advantage_estimators import generalized_advantage_estimat
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Transition
+from boonta.utils import Array, Key, PyTree, Trajectory
 from boonta.utils.typing import Environment
 
 
@@ -63,7 +63,7 @@ class PLR(Pit):
         return self.buffer_size + self.num_envs
 
     def score_episodes(
-        self, transitions: Transition, values: Array, advantages: Array
+        self, trajectory: Trajectory, values: Array, advantages: Array
     ) -> LevelStats:
         def accumulate_episode(carry, step):
             positive, value, reward, length = carry
@@ -82,18 +82,18 @@ class PLR(Pit):
             ), finished
 
         zeros = jnp.zeros(values.shape[1:], jnp.float32)
-        done = transitions.second.done.astype(jnp.float32)
+        done = trajectory.next_dones.astype(jnp.float32)
         _, (regret, value, returns) = jax.lax.scan(
             accumulate_episode,
             (zeros, zeros, zeros, zeros),
             (
                 advantages.astype(jnp.float32),
                 values.astype(jnp.float32),
-                transitions.second.reward.astype(jnp.float32),
+                trajectory.rewards.astype(jnp.float32),
                 done,
             ),
         )
-        theta = transitions.second.info["theta"]
+        theta = trajectory.timesteps.info["theta"][1:]
         index = jnp.where((done > 0) & (theta >= 0), theta, self.num_slots).reshape(-1)
         empty = jnp.zeros(self.num_slots, jnp.float32)
         return LevelStats(
@@ -246,15 +246,19 @@ class PLR(Pit):
         self,
         buffer: LevelBuffer,
         key: Key,
-        transitions: Transition,
+        trajectory: Trajectory,
         algorithm_state: PyTree,
     ) -> LevelBuffer:
-        values = transitions.aux["value"]
+        values = trajectory.aux["value"]
         advantages, _ = generalized_advantage_estimator(
-            transitions, values, values[-1], self.gamma, self.gae_lambda
+            trajectory, values, values[-1], self.gamma, self.gae_lambda
         )
         stats = self.score_episodes(
-            jax.tree.map(lambda leaf: leaf[1:], transitions),
+            Trajectory(
+                timesteps=jax.tree.map(lambda leaf: leaf[1:], trajectory.timesteps),
+                actions=None,
+                aux=None,
+            ),
             values[1:],
             advantages[1:],
         )

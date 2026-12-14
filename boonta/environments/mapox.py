@@ -21,7 +21,6 @@ class Mapox(Environment):
         action_space = self.action_space()
         timestep = Timestep(
             obs={"view": ts.obs, "mask": ts.action_mask},
-            action=jnp.zeros(action_space.shape, action_space.dtype),
             reward=jnp.zeros_like(ts.reward, dtype=jnp.float32),
             terminated=jnp.ones_like(ts.terminated),
             truncated=jnp.zeros_like(ts.terminated),
@@ -34,7 +33,6 @@ class Mapox(Environment):
         state, ts = self._env.step(state, action, key)
         timestep = Timestep(
             obs={"view": ts.obs, "mask": ts.action_mask},
-            action=action,
             reward=ts.reward.astype(jnp.float32),
             terminated=ts.terminated,
             truncated=jnp.zeros_like(ts.terminated),

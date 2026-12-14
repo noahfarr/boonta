@@ -8,7 +8,7 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Transition, canonicalize_dtype, remove_time_axis
+from boonta.utils import Timestep, Trajectory, remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 
@@ -33,9 +33,7 @@ class RecurrentBC:
         params = self.network.init(
             network_key,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=1.0,
         )
@@ -58,9 +56,7 @@ class RecurrentBC:
         carry, dist = self.network.apply(
             state.params,
             sequence.obs,
-            sequence.action,
-            sequence.reward,
-            sequence.done,
+            done=sequence.done,
             carry=carry,
             temperature=temperature,
         )
@@ -68,25 +64,32 @@ class RecurrentBC:
         return state, carry, action, {}
 
     def update(
-        self, state: RecurrentBCState, key: Key, transitions: Transition
+        self, state: RecurrentBCState, key: Key, trajectory: Trajectory
     ) -> RecurrentBCState:
-        timesteps = transitions.first
-        batch_size, *_ = jax.tree.leaves(timesteps.obs)[0].shape
+        observations, dones, actions, aux = jax.tree.map(
+            lambda leaf: jnp.swapaxes(leaf, 0, 1),
+            (
+                trajectory.observations,
+                trajectory.dones,
+                trajectory.actions,
+                trajectory.aux,
+            ),
+        )
+        leaf, *_ = jax.tree.leaves(observations)
+        batch_size, *_ = leaf.shape
         carry = self.network.initialize_carry(key, (batch_size, 1))
 
         def loss_fn(params: PyTree) -> tuple[Array, tuple[PyTree, Array, Array]]:
             (_, dist), variables = self.network.apply(
                 params,
-                timesteps.obs,
-                timesteps.action,
-                timesteps.reward,
-                timesteps.done,
+                observations,
+                done=dones,
                 carry=carry,
                 temperature=1.0,
                 mutable=True,
             )
-            log_prob = dist.log_prob(transitions.second.action)
-            weight = (transitions.aux or {}).get("weight", jnp.ones_like(log_prob))
+            log_prob = dist.log_prob(actions)
+            weight = (aux or {}).get("weight", jnp.ones_like(log_prob))
             weight = weight.astype(log_prob.dtype)
             total = jnp.maximum(jnp.sum(weight), 1.0)
             nll = -jnp.sum(log_prob * weight) / total
@@ -96,10 +99,8 @@ class RecurrentBC:
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.network.apply(
                     params,
-                    timesteps.obs,
-                    timesteps.action,
-                    timesteps.reward,
-                    timesteps.done,
+                    observations,
+                    done=dones,
                     carry=carry,
                     temperature=1.0,
                 )
@@ -109,7 +110,10 @@ class RecurrentBC:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
-                    transitions=transitions,
+                    observations=observations,
+                    actions=actions,
+                    aux=aux,
+                    dones=dones,
                     dist=dist,
                     carry=carry,
                     variables=variables,

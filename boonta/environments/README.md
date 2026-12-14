@@ -17,7 +17,7 @@ An environment is a game the agent plays. Every environment, whether it is writt
 
 ## Timesteps
 
-A step returns a [`Timestep`](../utils/timestep.py) with `obs`, `action`, `reward`, `terminated`, `truncated` and `info`. `action` is the action that led to this timestep, and `done` is `terminated | truncated`.
+A step returns a [`Timestep`](../utils/timestep.py) with `obs`, `reward`, `terminated`, `truncated` and `info`, where `done` is `terminated | truncated`.
 
 - `terminated` means the episode really ended. Nothing follows, so the value of what comes next is zero.
 - `truncated` means the episode was cut short, usually by a time limit. The targets stop there too, but the state is not treated as an end of the game.
@@ -99,7 +99,6 @@ class Corridor(Environment):
         state = CorridorState(position=jnp.int32(0), clock=jnp.int32(0))
         return state, Timestep(
             obs=self.observe(state),
-            action=jnp.int32(0),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),

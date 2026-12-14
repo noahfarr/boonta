@@ -61,9 +61,7 @@ def main(run, seed, num_steps, num_envs):
             return algorithm.network.apply(
                 params,
                 sequence.obs,
-                sequence.action,
-                sequence.reward,
-                sequence.done,
+                done=sequence.done,
                 carry=carry,
                 temperature=1.0,
             )

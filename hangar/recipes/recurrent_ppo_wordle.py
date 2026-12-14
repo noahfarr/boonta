@@ -42,13 +42,10 @@ RESPONSE = (
 
 class TokenFeatureExtractor(nn.Module):
     embed: nn.Embed
-    pad: int
 
     @nn.compact
-    def __call__(self, obs, action=None, reward=None, done=None):
-        tokens = jnp.concatenate([action[..., None], obs], axis=-1)
-        valid = jnp.concatenate([~done.astype(bool)[..., None], obs != self.pad], axis=-1)
-        return Chunk(self.embed(tokens), valid)
+    def __call__(self, obs, action=None):
+        return Chunk(self.embed(obs["tokens"]), obs["valid"])
 
 
 def make(
@@ -160,7 +157,7 @@ def make(
         budget=BUDGET,
     )
     network = Network(
-        feature_extractor=TokenFeatureExtractor(embed=embed, pad=pad),
+        feature_extractor=TokenFeatureExtractor(embed=embed),
         torso=torso,
         head=ActorCritic(actor=Categorical(Unembed(embed=embed)), critic=nn.Dense(1)),
     )

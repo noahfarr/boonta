@@ -79,4 +79,3 @@ def test_spaces_match_what_the_game_emits():
         spaces = env.observation_space()
         assert timestep.obs["observation"].shape == spaces["observation"].shape
         assert timestep.obs["mask"].shape == spaces["mask"].shape
-        assert timestep.action.shape == env.action_space().shape

@@ -30,8 +30,7 @@ class PadAction(Wrapper):
 
     def step(self, key, state, action):
         (dim,) = self._env.action_space().shape
-        state, timestep = self._env.step(key, state, action[..., :dim])
-        return state, timestep.replace(action=action)
+        return self._env.step(key, state, action[..., :dim])
 
     def update(self, state, key, **kwargs):
         return self._env.update(state, key, **kwargs)

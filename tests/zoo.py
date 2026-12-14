@@ -166,10 +166,10 @@ def explore(num_steps):
 def transitions(num_envs, capacity=4096, batch_size=64):
     return make_blockwise_buffer(
         max_size=capacity,
-        min_length_time_axis=max(1, batch_size // num_envs),
+        min_length_time_axis=max(2, batch_size // num_envs),
         sample_batch_size=batch_size,
         add_batch_size=num_envs,
-        sample_sequence_length=1,
+        sample_sequence_length=2,
         period=1,
     )
 
@@ -305,21 +305,28 @@ def grpo(
     )
 
 
-class Velocity(nn.Module):
+class VelocityFeatures(nn.Module):
     @nn.compact
-    def __call__(self, obs, x, time):
-        batch_size, *shape = x.shape
-        h = jnp.concatenate(
+    def __call__(self, obs, action, time):
+        batch_size, *_ = action.shape
+        return jnp.concatenate(
             [
                 obs.reshape(batch_size, -1),
-                x.reshape(batch_size, -1),
+                action.reshape(batch_size, -1),
                 jnp.expand_dims(time, -1),
             ],
             axis=-1,
         )
+
+
+class VelocityHead(nn.Module):
+    shape: tuple[int, ...]
+
+    @nn.compact
+    def __call__(self, x, **kwargs):
+        h = nn.relu(nn.Dense(WIDTH)(x))
         h = nn.relu(nn.Dense(WIDTH)(h))
-        h = nn.relu(nn.Dense(WIDTH)(h))
-        return nn.Dense(math.prod(shape))(h).reshape(x.shape)
+        return nn.Dense(math.prod(self.shape))(h).reshape(-1, *self.shape)
 
 
 def flow_grpo(
@@ -332,6 +339,7 @@ def flow_grpo(
     group_size=8,
     kl_coefficient=0.0,
 ):
+    action_shape = environment.action_space().shape
     algorithm = FlowGRPO(
         group_size=group_size,
         num_minibatches=4,
@@ -339,8 +347,12 @@ def flow_grpo(
         clip_coefficient=0.2,
         kl_coefficient=kl_coefficient,
         gamma=0.99,
+        action_shape=action_shape,
         num_denoising_steps=4,
-        network=Velocity(),
+        network=Network(
+            feature_extractor=VelocityFeatures(),
+            head=VelocityHead(action_shape),
+        ),
         optimizer=optimizer or adam(),
         auxiliary_losses=auxiliary_losses,
     )

@@ -17,10 +17,17 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
 )
 from flashbax.buffers.trajectory_buffer import Experience, can_sample
 
-from boonta.utils import Array, Key
+from boonta.utils import Array, Key, Trajectory
 
-from .episode_buffer import (candidates, episode_starts, expand, startable,
-                             validate, window)
+from .episode_buffer import (
+    candidates,
+    episode_starts,
+    pack,
+    startable,
+    unpack,
+    validate,
+    window,
+)
 
 
 def importance_weights(probabilities: Array, size: int, beta: float = 0.4) -> Array:
@@ -45,8 +52,10 @@ def sample(
     probabilities = weights / weights.sum()
     flat = jax.random.choice(key, size * time, (sample_batch_size,), p=probabilities)
     return PrioritisedTrajectoryBufferSample(
-        experience=window(
-            state.experience, flat // time, flat % time, sample_sequence_length
+        experience=pack(
+            window(
+                state.experience, flat // time, flat % time, sample_sequence_length
+            )
         ),
         indices=flat,
         probabilities=jnp.take(probabilities, flat),
@@ -54,8 +63,12 @@ def sample(
 
 
 def add(
-    state: PrioritisedTrajectoryBufferState, batch: Experience, device: str
+    state: PrioritisedTrajectoryBufferState,
+    trajectory: Trajectory,
+    add_batches: bool,
+    device: str,
 ) -> PrioritisedTrajectoryBufferState:
+    batch = unpack(trajectory, add_batches)
     _, length = utils.get_tree_shape_prefix(batch, n_axes=2)
     size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)
     assert length <= time, (
@@ -97,6 +110,7 @@ def make_prioritised_episode_buffer(
     priority_exponent: float = 0.6,
     device: str = "cpu",
 ) -> PrioritisedTrajectoryBuffer:
+    del add_sequences
     add_batches = add_batch_size is not None
     rows = add_batch_size or 1
     validate(max_size, min_length, sample_sequence_length, rows)
@@ -109,7 +123,7 @@ def make_prioritised_episode_buffer(
         init=functools.partial(
             prioritised_init, add_batch_size=rows, max_length_time_axis=time, period=1
         ),
-        add=expand(functools.partial(add, device=device), add_sequences, add_batches),
+        add=functools.partial(add, add_batches=add_batches, device=device),
         sample=functools.partial(
             sample,
             sample_batch_size=sample_batch_size,

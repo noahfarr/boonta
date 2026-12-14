@@ -30,8 +30,8 @@ class Transcript:
         num_steps = podracer.environment.time_limit() + 1
 
         def step(state, key):
-            state, transition = podracer.rollout(state, key, temperature=0.0)
-            return state, transition.second.action
+            state, (_, action, _) = podracer.rollout(state, key, temperature=0.0)
+            return state, action
 
         state, actions = jax.lax.scan(step, state, jax.random.split(key, num_steps))
         podracer.environment.close(state.environment_state)

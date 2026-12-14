@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import jax.numpy as jnp
 from flax import struct
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 from .wrapper import Wrapper, WrapperState
 
@@ -125,14 +125,13 @@ class NeuralPopulation(Wrapper):
         return state.replace(algorithm_state=algorithm_state), carry, action, aux
 
     def update(
-        self, state: NeuralPopulationState, key: Key, transitions: Transition
+        self, state: NeuralPopulationState, key: Key, trajectory: Trajectory
     ) -> NeuralPopulationState:
         strategy, opponent = state.strategies[state.members], state.strategies[state.opponents]
-        transitions = transitions.replace(
-            first=self.conditioned(strategy, opponent, transitions.first),
-            second=self.conditioned(strategy, opponent, transitions.second),
+        trajectory = trajectory.replace(
+            timesteps=self.conditioned(strategy, opponent, trajectory.timesteps),
         )
-        algorithm_state = self.algorithm.update(state.algorithm_state, key, transitions)
+        algorithm_state = self.algorithm.update(state.algorithm_state, key, trajectory)
         return state.replace(algorithm_state=algorithm_state)
 
     def unwrap(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:

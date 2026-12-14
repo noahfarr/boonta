@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from boonta.utils import Key, Transition
+from boonta.utils import Key, Trajectory
 from boonta.utils.typing import PyTree
 
 DatasetState = PyTree
@@ -15,6 +15,6 @@ class Dataset(Protocol):
 
     def sample(
         self, state: DatasetState, key: Key, batch_shape: tuple[int, ...]
-    ) -> tuple[DatasetState, Transition]: ...
+    ) -> tuple[DatasetState, Trajectory]: ...
 
     def close(self) -> None: ...

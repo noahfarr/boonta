@@ -22,27 +22,29 @@ from boonta.networks import (ActorCritic, Categorical, EpsilonGreedy,
 from boonta.podracers.anakin import Anakin, AnakinConfig
 from boonta.podracers.quadinaros import Quadinaros, QuadinarosConfig
 from boonta.podracers.sebulba import Sebulba, SebulbaConfig
-from boonta.utils import Transition, mesh
+from boonta.utils import Trajectory, mesh
 
 @struct.dataclass(frozen=True)
 class BundledState:
-    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
+    trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Bundled:
-    def __init__(self, transitions):
-        self.transitions = transitions
+    def __init__(self, trajectories):
+        self.trajectories = trajectories
 
     def init(self):
-        return BundledState(self.transitions)
+        return BundledState(self.trajectories)
 
     def update(self, state, key, sharding):
         return state
 
     def sample(self, state, key, batch_shape):
-        leaf, *_ = jax.tree.leaves(state.transitions)
+        leaf, *_ = jax.tree.leaves(state.trajectories)
         index = jax.random.randint(key, batch_shape, 0, leaf.shape[0])
-        return state, jax.tree.map(lambda x: x[index], state.transitions)
+        return state, jax.tree.map(
+            lambda x: jnp.swapaxes(x[index], 0, 1), state.trajectories
+        )
 
     def close(self):
         pass
@@ -209,10 +211,10 @@ def dqn(track, h):
     num_envs, batch_size = h["num_envs"], h["batch_size"]
     buffer = make_blockwise_buffer(
         max_length_time_axis=h["capacity"] // num_envs,
-        min_length_time_axis=max(1, h.get("warmup", batch_size) // num_envs),
+        min_length_time_axis=max(2, h.get("warmup", batch_size) // num_envs),
         sample_batch_size=batch_size,
         add_batch_size=num_envs,
-        sample_sequence_length=1,
+        sample_sequence_length=2,
         period=1,
     )
     return DQN(

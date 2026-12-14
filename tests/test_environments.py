@@ -200,8 +200,10 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
 
     environment = environments.make(namespace, env_id, kwargs=kwargs)
     first = environment.init(jax.random.key(0))
-    state, timestep = first
-    second = jax.jit(environment.step)(jax.random.key(1), state, timestep.action)
+    state, _ = first
+    space = environment.action_space()
+    action = jnp.zeros(space.shape, space.dtype)
+    second = jax.jit(environment.step)(jax.random.key(1), state, action)
     assert jax.tree.structure(second) == jax.tree.structure(first)
     for after, before in zip(jax.tree.leaves(second), jax.tree.leaves(first)):
         assert jax.typeof(after) == jax.typeof(before)
@@ -403,16 +405,14 @@ def test_clip_action_clips_what_runs_and_reports_what_was_asked():
     environment = ClipAction(reach())
     state, _ = environment.init(jax.random.key(0))
     _, timestep = environment.step(jax.random.key(1), state, jnp.full(2, 5.0))
-    np.testing.assert_array_equal(timestep.action, 5.0)
     np.testing.assert_allclose(timestep.reward, 1.0 - jnp.mean(jnp.abs(1.0 - state.cue)))
 
 
 def test_a_certain_sticky_action_repeats_the_first_one():
     environment = StickyAction(Corridor(), probability=1.0)
     state, _ = environment.init(jax.random.key(0))
-    state, timesteps = play(environment, state, [jnp.int32(0), jnp.int32(1), jnp.int32(0)])
+    state, _ = play(environment, state, [jnp.int32(0), jnp.int32(1), jnp.int32(0)])
     assert int(state.action) == 0
-    np.testing.assert_array_equal([int(t.action) for t in timesteps], [0, 1, 0])
     assert int(state.env_state.position) == 1
 
 
@@ -430,7 +430,6 @@ def test_a_chunk_of_actions_plays_in_order_and_stops_at_the_episode_end():
     assert int(state.clock) == 5
     assert float(timestep.reward) == 1.0
     assert bool(timestep.terminated)
-    np.testing.assert_array_equal(timestep.action, [1, 0, 1])
 
 
 def test_time_aware_observations_count_up_and_restart_with_the_episode():
@@ -532,10 +531,15 @@ def test_a_gymnax_game_gymnax_cannot_draw_refuses_to_render():
 def test_the_prompt_opens_every_episode_and_pads_every_other_observation():
     environment = tool(Dial(), start=1, end=2, prompt=np.arange(7, 10))
     state, timestep = environment.init(jax.random.key(0))
-    assert environment.observation_space().shape == (6,)
-    np.testing.assert_array_equal(timestep.obs[:3], [7, 8, 9])
-    _, timesteps = play(environment, state, [jnp.int32(token) for token in (1, 2)])
-    np.testing.assert_array_equal(timesteps[-1].obs[:3], [0, 0, 0])
+    assert environment.observation_space()["tokens"].shape == (7,)
+    assert environment.observation_space()["valid"].shape == (7,)
+    np.testing.assert_array_equal(timestep.obs["tokens"][:4], [0, 7, 8, 9])
+    np.testing.assert_array_equal(timestep.obs["valid"][:4], [False, True, True, True])
+    _, timesteps = play(environment, state, [jnp.int32(token) for token in (1, 2, 0)])
+    np.testing.assert_array_equal(timesteps[1].obs["tokens"][:4], [2, 0, 0, 0])
+    np.testing.assert_array_equal(timesteps[1].obs["valid"][:4], [True, False, False, False])
+    np.testing.assert_array_equal(timesteps[2].obs["tokens"][:4], [0, 0, 0, 0])
+    np.testing.assert_array_equal(timesteps[2].obs["valid"][:4], [True, False, False, False])
 
 
 def test_tool_calls_stretch_the_time_limit():
@@ -724,7 +728,9 @@ def test_jaxued_games_observe_what_they_emit_through_every_wrapper(build):
     environment = build()
     state, timestep = environment.init(jax.random.key(0))
     same_leaves(environment.observe(state), timestep.obs)
-    state, timestep = environment.step(jax.random.key(1), state, jnp.zeros_like(timestep.action))
+    space = environment.action_space()
+    action = jnp.zeros((*timestep.reward.shape, *space.shape), space.dtype)
+    state, timestep = environment.step(jax.random.key(1), state, action)
     same_leaves(environment.observe(state), timestep.obs)
 
 
@@ -741,8 +747,10 @@ def test_reconfiguration_reaches_jaxued_games_through_every_wrapper(build):
 @pytest.mark.parametrize("build", GAMES)
 def test_jaxued_games_step_into_the_state_they_were_given(build):
     environment = build()
-    state, timestep = environment.init(jax.random.key(0))
-    stepped, _ = environment.step(jax.random.key(1), state, timestep.action)
+    state, _ = environment.init(jax.random.key(0))
+    space = environment.action_space()
+    action = jnp.zeros(space.shape, space.dtype)
+    stepped, _ = environment.step(jax.random.key(1), state, action)
     assert jax.tree.structure(stepped) == jax.tree.structure(state)
     for after, before in zip(jax.tree.leaves(stepped), jax.tree.leaves(state)):
         assert after.dtype == before.dtype and after.shape == before.shape

@@ -3,7 +3,7 @@ from typing import Any
 
 from flax import struct
 
-from boonta.utils import Array, Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
 
 from ..algorithm import Algorithm
 
@@ -37,8 +37,8 @@ class Wrapper:
     ) -> tuple[Any, PyTree, Array, PyTree]:
         return self.algorithm.step(state, carry, key, timestep, temperature)
 
-    def update(self, state, key: Key, transitions: Transition):
-        return self.algorithm.update(state, key, transitions)
+    def update(self, state, key: Key, trajectory: Trajectory):
+        return self.algorithm.update(state, key, trajectory)
 
     @property
     def unwrapped(self):

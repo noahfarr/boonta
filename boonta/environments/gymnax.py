@@ -41,7 +41,6 @@ class Gymnax(Environment):
         _, shapes = jax.eval_shape(self.step, key, state, action)
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=jnp.zeros(shapes.reward.shape, shapes.reward.dtype),
             terminated=jnp.ones(shapes.terminated.shape, shapes.terminated.dtype),
             truncated=jnp.zeros(shapes.truncated.shape, shapes.truncated.dtype),
@@ -59,7 +58,6 @@ class Gymnax(Environment):
         )
         timestep = Timestep(
             obs=obs,
-            action=action,
             reward=jnp.asarray(reward, jnp.result_type(reward)),
             terminated=done,
             truncated=jnp.zeros_like(done),

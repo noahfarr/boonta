@@ -6,12 +6,12 @@ A dataset is a fixed set of recorded transitions that the [`quadinaros`](../podr
 | --- | --- | --- |
 | `init()` | once, on the host | returns the dataset state |
 | `update(state, key, sharding)` | on the host, once per `train` call | returns the state for the next epoch |
-| `sample(state, key, batch_shape)` | inside the jitted training scan | returns the next state and a batch as a `Transition` |
+| `sample(state, key, batch_shape)` | inside the jitted training scan | returns the next state and a batch as a `Trajectory` |
 | `close()` | at the end of the run | stops any background work |
 
 The state rides inside the podracer state and is split across devices along the batch. So tag the fields of a state dataclass with `metadata={"partition_spec": P("data")}`. `sample` must be pure JAX, because it runs inside `jax.jit`. `update` runs outside it, just before each `train` call's jitted scan, so one state lasts one epoch. Raising `num_epochs` refreshes it more often.
 
-A batch is a `Transition(first, second)`, the same shape online algorithms see. `first` is the timestep acted on, with `first.terminated` set at episode starts. `second` holds the action taken, the reward and how the step ended.
+A batch is a `Trajectory(timesteps, actions, aux)`, the same shape online algorithms see, with time on axis 0 and batch on axis 1. `timesteps` has `T + 1` steps with `terminated[0]` set at episode starts, and `actions` holds the `T` actions taken.
 
 ## Minari
 
@@ -49,24 +49,26 @@ Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `
    ```python
    @struct.dataclass(frozen=True)
    class EpisodesState:
-       transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
+       trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
 
 
    class Episodes:
-       def __init__(self, transitions: Transition):
-           self.transitions = transitions
+       def __init__(self, trajectories: Trajectory):
+           self.trajectories = trajectories
 
        def init(self) -> EpisodesState:
-           return EpisodesState(self.transitions)
+           return EpisodesState(self.trajectories)
 
        def update(self, state, key, sharding) -> EpisodesState:
            return state
 
        def sample(self, state, key, batch_shape):
            batch_size, *_ = batch_shape
-           count, *_ = state.transitions.second.reward.shape
+           count, *_ = state.trajectories.actions.shape
            index = jax.random.randint(key, (batch_size,), 0, count)
-           return state, jax.tree.map(lambda leaf: leaf[index], state.transitions)
+           return state, jax.tree.map(
+               lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
+           )
 
        def close(self) -> None:
            pass

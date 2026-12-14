@@ -93,7 +93,6 @@ class Jumanji(Environment):
         )
         return Timestep(
             obs=jnp.concatenate([grid, clock], axis=-1),
-            action=action,
             reward=jnp.asarray(timestep.reward, jnp.float32),
             terminated=timestep.step_type == 2,
             truncated=jnp.zeros_like(timestep.step_type == 2),

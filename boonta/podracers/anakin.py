@@ -14,7 +14,7 @@ from boonta.utils import (
     Key,
     PyTree,
     Timestep,
-    Transition,
+    Trajectory,
     canonicalize_dtype,
     get_partition_spec,
 )
@@ -52,11 +52,7 @@ class Anakin:
             environment_key, state.environment_state, action
         )
 
-        transition = Transition(
-            first=state.timestep,
-            second=timestep,
-            aux=aux,
-        )
+        step = (state.timestep, action, aux)
 
         state = self.lap(
             lap_key,
@@ -69,7 +65,7 @@ class Anakin:
                 + self.environment.num_envs * self.environment.num_agents,
             ),
         )
-        return state, transition
+        return state, step
 
     @partial(jax.jit, static_argnums=0)
     def init(self, key: Key) -> AnakinState:
@@ -113,17 +109,25 @@ class Anakin:
 
             rollout_keys = jax.random.split(rollout_key, self.rollout_length)
             initial_carry = state.carry
-            state, transitions = jax.lax.scan(
+            state, (timesteps, actions, aux) = jax.lax.scan(
                 partial(self.rollout, temperature=1.0), state, rollout_keys
             )
-            transitions = transitions.replace(
-                carry=jax.tree.map(lambda *carry: jnp.stack(carry), initial_carry, state.carry)
+            trajectory = Trajectory(
+                timesteps=jax.tree.map(
+                    lambda steps, last: jnp.concatenate([steps, last[None]]),
+                    timesteps,
+                    state.timestep,
+                ),
+                actions=actions,
+                aux=aux,
+                initial_carry=initial_carry,
+                carry=state.carry,
             )
             algorithm_state = self.algorithm.update(
-                state.algorithm_state, update_key, transitions
+                state.algorithm_state, update_key, trajectory
             )
             pit_state = self.pit.update(
-                state.pit_state, pit_key, transitions, algorithm_state
+                state.pit_state, pit_key, trajectory, algorithm_state
             )
             state = state.replace(algorithm_state=algorithm_state, pit_state=pit_state)
             return self.pit(call_key, state)

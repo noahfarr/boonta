@@ -295,7 +295,6 @@ class GameBoy(Environment):
     def init(self, key: Key) -> tuple[GameBoyState, Timestep]:
         return self.start, Timestep(
             obs=self.observe(self.start),
-            action=jnp.zeros((), jnp.int32),
             reward=jnp.zeros((), jnp.float32),
             terminated=jnp.ones((), bool),
             truncated=jnp.zeros((), bool),
@@ -352,7 +351,6 @@ class GameBoy(Environment):
         )
         return state, Timestep(
             obs=self.observe(state),
-            action=action,
             reward=reward,
             terminated=jnp.zeros((), bool),
             truncated=jnp.zeros((), bool),

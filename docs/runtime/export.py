@@ -13,7 +13,7 @@ from jax import export
 
 from boonta.environments.wrappers import SameStepAutoReset
 from boonta.podracers.sebulba import ActorState
-from boonta.utils import Timestep, Transition, mesh, take
+from boonta.utils import Timestep, Trajectory, mesh, take
 
 import pilots
 from menu import COMBOS, DATASETS, PILOTS, PODRACERS, TRACKS
@@ -311,21 +311,15 @@ def dataset_specs(track):
 def transitions_from(arrays):
     obs, next_obs, action, reward, terminated, truncated = arrays
     blank = jnp.zeros_like(terminated)
-    return Transition(
-        first=Timestep(
-            obs=obs,
-            action=jnp.zeros_like(action),
-            reward=jnp.zeros_like(reward),
-            terminated=blank,
-            truncated=blank,
+    return Trajectory(
+        timesteps=Timestep(
+            obs=jnp.stack([obs, next_obs], axis=1),
+            reward=jnp.stack([jnp.zeros_like(reward), reward], axis=1),
+            terminated=jnp.stack([blank, terminated], axis=1),
+            truncated=jnp.stack([blank, truncated], axis=1),
         ),
-        second=Timestep(
-            obs=next_obs,
-            action=action,
-            reward=reward,
-            terminated=terminated,
-            truncated=truncated,
-        ),
+        actions=action[:, None],
+        aux={},
     )
 
 

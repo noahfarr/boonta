@@ -13,9 +13,7 @@ class ChunkAction(Wrapper):
         self.size = size
 
     def init(self, key):
-        state, timestep = self._env.init(key)
-        action = jnp.broadcast_to(timestep.action, (self.size, *jnp.shape(timestep.action)))
-        return state, timestep.replace(action=action)
+        return self._env.init(key)
 
     def step(self, key, state, action):
         keys = jax.random.split(key, self.size)
@@ -37,7 +35,7 @@ class ChunkAction(Wrapper):
         (state, timestep, reward), _ = jax.lax.scan(
             act, (state, timestep, timestep.reward), (keys[1:], action[1:])
         )
-        return state, timestep.replace(action=action, reward=reward)
+        return state, timestep.replace(reward=reward)
 
     def update(self, state, key, **kwargs):
         return self._env.update(state, key, **kwargs)

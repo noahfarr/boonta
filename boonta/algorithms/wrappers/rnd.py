@@ -9,7 +9,7 @@ import optax
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import (EMA, Array, Key, PyTree, Timestep, Transition,
+from boonta.utils import (EMA, Array, Key, PyTree, Timestep, Trajectory,
                           remove_feature_axis)
 
 from ..advantage_estimators import generalized_advantage_estimator
@@ -84,21 +84,28 @@ class RND(Wrapper):
         return jax.lax.scan(scan_fn, state.intrinsic_returns, errors)
 
     def intrinsic_reward(
-        self, state: RNDState, transitions: Transition, errors: Array
+        self, state: RNDState, trajectory: Trajectory, errors: Array
     ) -> Array:
-        return state.reward_normalizer.scale(errors) * (1.0 - transitions.second.done)
+        return state.reward_normalizer.scale(errors) * (1.0 - trajectory.next_dones)
 
     def intrinsic_advantage_estimator(
         self, rewards: Array, values: Array, bootstrap: Array
     ) -> tuple[Array, Array]:
-        never_done = jnp.zeros(rewards.shape, bool)
-        transitions = Transition(
-            second=Timestep(
-                obs=None, reward=rewards, terminated=never_done, truncated=never_done
-            )
+        num_steps, *rest = rewards.shape
+        pad = jnp.zeros((1, *rest), rewards.dtype)
+        never_done = jnp.zeros((num_steps + 1, *rest), bool)
+        trajectory = Trajectory(
+            timesteps=Timestep(
+                obs=None,
+                reward=jnp.concatenate([pad, rewards], axis=0),
+                terminated=never_done,
+                truncated=never_done,
+            ),
+            actions=None,
+            aux=None,
         )
         return generalized_advantage_estimator(
-            transitions,
+            trajectory,
             values,
             bootstrap,
             self.intrinsic_gamma,
@@ -138,17 +145,15 @@ class RND(Wrapper):
         )
         return state, carry
 
-    def update(self, state: RNDState, key: Key, transitions: Transition) -> RNDState:
-        num_steps, num_envs = transitions.second.reward.shape
+    def update(self, state: RNDState, key: Key, trajectory: Trajectory) -> RNDState:
+        num_steps, num_envs = trajectory.rewards.shape
         assert num_envs % self.num_minibatches == 0, (
             f"the {num_envs} environments do not divide into "
             f"{self.num_minibatches} minibatches. Pick a divisor of {num_envs}."
         )
-        obs_normalizer = state.obs_normalizer.absorb(
-            transitions.second.obs, axis=(0, 1)
-        )
-        next_obs = transitions.second.obs
-        obs = transitions.first.obs
+        next_obs = trajectory.next_observations
+        obs = trajectory.observations
+        obs_normalizer = state.obs_normalizer.absorb(next_obs, axis=(0, 1))
 
         errors = jax.lax.stop_gradient(
             self.distillation_error(
@@ -160,15 +165,11 @@ class RND(Wrapper):
         )
         intrinsic_returns, running_returns = self.accumulate(state, errors)
         reward_normalizer = state.reward_normalizer.absorb(running_returns, axis=(0, 1))
-        intrinsic_rewards = self.intrinsic_reward(state, transitions, errors)
-        intrinsic_values = self.intrinsic_value(
-            state.critic_params, obs, obs_normalizer
+        intrinsic_rewards = self.intrinsic_reward(state, trajectory, errors)
+        values = self.intrinsic_value(
+            state.critic_params, trajectory.timesteps.obs, obs_normalizer
         )
-        intrinsic_bootstrap, *_ = self.intrinsic_value(
-            state.critic_params,
-            jax.tree.map(lambda leaf: leaf[-1:], next_obs),
-            obs_normalizer,
-        )
+        intrinsic_values, intrinsic_bootstrap = values[:-1], values[-1]
         intrinsic_advantages, value_targets = self.intrinsic_advantage_estimator(
             intrinsic_rewards, intrinsic_values, intrinsic_bootstrap
         )
@@ -251,10 +252,10 @@ class RND(Wrapper):
         extrinsic_estimator = self.algorithm.advantage_estimator
 
         def advantage_estimator(
-            transitions: Transition, values: Array, bootstrap: Array, *args, **kwargs
+            trajectory: Trajectory, values: Array, bootstrap: Array, *args, **kwargs
         ) -> tuple[Array, Array]:
             extrinsic_advantages, returns = extrinsic_estimator(
-                transitions, values, bootstrap, *args, **kwargs
+                trajectory, values, bootstrap, *args, **kwargs
             )
             return (
                 extrinsic_advantages
@@ -266,7 +267,7 @@ class RND(Wrapper):
             self.algorithm, advantage_estimator=advantage_estimator
         )
         algorithm_state = curious_algorithm.update(
-            state.algorithm_state, key, transitions
+            state.algorithm_state, key, trajectory
         )
         return state.replace(
             algorithm_state=algorithm_state,

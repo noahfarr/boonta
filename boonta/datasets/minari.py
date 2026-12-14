@@ -1,16 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Key, Timestep, Transition, canonicalize_dtype
+from boonta.utils import Key, Timestep, Trajectory, canonicalize_dtype
 
 
 @struct.dataclass(frozen=True)
 class MinariState:
-    transitions: Transition = struct.field(metadata={"partition_spec": P("data")})
+    trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
 
 
 class Minari:
@@ -23,16 +24,16 @@ class Minari:
         whole = pool_size >= self.episodes.total_steps
         self.pool_size = 0 if whole else pool_size // num_devices * num_devices
         if self.pool_size:
-            self.transitions = jax.tree.map(
+            self.trajectories = jax.tree.map(
                 lambda leaf: np.zeros((self.pool_size, *leaf.shape[1:]), leaf.dtype),
                 jax.tree.map(stack, convert(self.episodes[0])),
             )
         else:
             rows = self.episodes.total_steps // num_devices * num_devices
-            self.transitions = load(self.episodes, self.episodes.episode_indices, rows)
+            self.trajectories = load(self.episodes, self.episodes.episode_indices, rows)
 
     def init(self) -> MinariState:
-        return MinariState(self.transitions)
+        return MinariState(self.trajectories)
 
     def stage(self, key: Key, sharding) -> MinariState:
         generator = np.random.default_rng(np.asarray(jax.random.key_data(key)))
@@ -57,39 +58,40 @@ class Minari:
 
     def sample(
         self, state: MinariState, key: Key, batch_shape: tuple[int, ...]
-    ) -> tuple[MinariState, Transition]:
+    ) -> tuple[MinariState, Trajectory]:
         assert len(batch_shape) == 1, (
             f"minari samples single transitions, so batch_shape must be "
             f"(batch,), got {batch_shape}"
         )
-        leaf, *_ = jax.tree.leaves(state.transitions)
+        leaf, *_ = jax.tree.leaves(state.trajectories)
         size, *_ = leaf.shape
         index = jax.random.randint(key, batch_shape, 0, size)
-        return state, jax.tree.map(lambda x: x[index], state.transitions)
+        return state, jax.tree.map(
+            lambda x: jnp.swapaxes(x[index], 0, 1), state.trajectories
+        )
 
 
-def convert(episode) -> Transition:
+def convert(episode) -> Trajectory:
+    def pair(first, second):
+        return np.stack([np.asarray(first), np.asarray(second)], axis=1)
+
     def prior(leaf):
         leaf = np.asarray(leaf)
         return np.concatenate([np.zeros_like(leaf[:1]), leaf[:-1]])
 
     starts = np.zeros_like(np.asarray(episode.terminations))
     starts[0] = True
-    return Transition(
-        first=Timestep(
-            obs=jax.tree.map(lambda leaf: leaf[:-1], episode.observations),
-            action=jax.tree.map(prior, episode.actions),
-            reward=prior(episode.rewards),
-            terminated=starts,
-            truncated=np.zeros_like(starts),
+    return Trajectory(
+        timesteps=Timestep(
+            obs=jax.tree.map(
+                lambda leaf: pair(leaf[:-1], leaf[1:]), episode.observations
+            ),
+            reward=pair(prior(episode.rewards), episode.rewards),
+            terminated=pair(starts, episode.terminations),
+            truncated=pair(np.zeros_like(starts), episode.truncations),
         ),
-        second=Timestep(
-            obs=jax.tree.map(lambda leaf: leaf[1:], episode.observations),
-            action=episode.actions,
-            reward=episode.rewards,
-            terminated=episode.terminations,
-            truncated=episode.truncations,
-        ),
+        actions=jax.tree.map(lambda leaf: np.asarray(leaf)[:, None], episode.actions),
+        aux={},
     )
 
 
@@ -98,7 +100,7 @@ def stack(*leaves) -> np.ndarray:
     return joined.astype(canonicalize_dtype(joined.dtype))
 
 
-def load(episodes, indices, rows: int) -> Transition:
+def load(episodes, indices, rows: int) -> Trajectory:
     chosen, size = [], 0
     for episode in episodes.iterate_episodes(indices):
         chosen.append(convert(episode))

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import jax.numpy as jnp
 import lox
 
-from boonta.utils import PyTree, Transition
+from boonta.utils import PyTree
 from boonta.utils.typing import Array
 
 
@@ -13,7 +13,7 @@ class DR3:
     coefficient: float
 
     def __call__(
-        self, variables: PyTree, transitions: Transition, **kwargs
+        self, variables: PyTree, dones: Array | None = None, **kwargs
     ) -> Array:
         features = variables["intermediates"]["features"].astype(jnp.float32)
         assert features.ndim == 3, (
@@ -22,8 +22,7 @@ class DR3:
             f"An algorithm that shuffles single transitions into minibatches has "
             f"no next state to pair with."
         )
-        done = transitions.second.terminated | transitions.second.truncated
-        done = done[:, :-1].astype(jnp.float32)
+        done = dones[:, 1:].astype(jnp.float32)
         similarity = jnp.sum(features[:, :-1] * features[:, 1:], axis=-1)
         dr3 = jnp.sum(similarity * (1.0 - done)) / jnp.maximum(
             jnp.sum(1.0 - done), 1.0

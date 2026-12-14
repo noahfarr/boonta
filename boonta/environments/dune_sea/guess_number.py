@@ -30,7 +30,6 @@ class GuessNumber(Environment):
         )
         timestep = Timestep(
             obs=state.feedback,
-            action=jnp.int32(0),
             reward=jnp.float32(0.0),
             terminated=jnp.bool_(True),
             truncated=jnp.bool_(False),
@@ -49,7 +48,6 @@ class GuessNumber(Environment):
         state = state.replace(guesses=guesses, feedback=feedback.astype(jnp.int32))
         timestep = Timestep(
             obs=state.feedback,
-            action=guess,
             reward=won.astype(jnp.float32),
             terminated=won | (guesses >= self.num_guesses),
             truncated=jnp.bool_(False),
