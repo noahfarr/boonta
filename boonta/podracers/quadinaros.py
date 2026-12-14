@@ -4,13 +4,21 @@ from functools import partial
 
 import flax.linen as nn
 import jax
+import jax.numpy as jnp
 import lox
 from boonta.algorithms import Algorithm
 from boonta.datasets import Dataset, DatasetState
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
-from boonta.utils import Key, PyTree, Timestep, get_partition_spec
+from boonta.utils import (
+    Array,
+    Key,
+    PyTree,
+    Timestep,
+    canonicalize_dtype,
+    get_partition_spec,
+)
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Lap, Pit
@@ -23,6 +31,7 @@ class QuadinarosState:
     dataset_state: DatasetState = struct.field(metadata={"partition_spec": P("data")})
     carry: PyTree = struct.field(metadata={"partition_spec": P("data")})
     algorithm_state: PyTree
+    step: Array = struct.field(metadata={"partition_spec": P()})
     pit_state: PyTree = None
     lap_state: PyTree = None
 
@@ -52,6 +61,7 @@ class Quadinaros:
                 dataset_state=dataset_state,
                 carry=carry,
                 algorithm_state=algorithm_state,
+                step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             )
             state = state.replace(
                 pit_state=self.pit.init(pit_key, state),
@@ -77,10 +87,6 @@ class Quadinaros:
             environment_key, state.environment_state, action
         )
 
-        algorithm_state = algorithm_state.replace(
-            step=algorithm_state.step
-            + self.environment.num_envs * self.environment.num_agents
-        )
         state = self.lap(
             lap_key,
             state.replace(
@@ -88,6 +94,8 @@ class Quadinaros:
                 carry=carry,
                 timestep=timestep,
                 environment_state=environment_state,
+                step=state.step
+                + self.environment.num_envs * self.environment.num_agents,
             ),
         )
         return state, None
@@ -109,12 +117,12 @@ class Quadinaros:
             algorithm_state = self.algorithm.update(
                 state.algorithm_state, update_key, batch
             )
-            algorithm_state = algorithm_state.replace(
-                step=algorithm_state.step + self.batch_size
-            )
             pit_state = self.pit.update(state.pit_state, pit_key, batch, algorithm_state)
             state = state.replace(
-                algorithm_state=algorithm_state, dataset_state=dataset_state, pit_state=pit_state
+                algorithm_state=algorithm_state,
+                dataset_state=dataset_state,
+                step=state.step + self.batch_size,
+                pit_state=pit_state,
             )
             return self.pit(call_key, state)
 

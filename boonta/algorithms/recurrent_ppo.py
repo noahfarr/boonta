@@ -17,7 +17,6 @@ from .advantage_estimators import generalized_advantage_estimator
 
 @struct.dataclass(frozen=True)
 class RecurrentPPOState:
-    step: Array
     params: PyTree
     optimizer_state: optax.OptState
 
@@ -57,7 +56,6 @@ class RecurrentPPO:
         optimizer_state = self.optimizer.init(params["params"])
 
         state = RecurrentPPOState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             optimizer_state=optimizer_state,
         )

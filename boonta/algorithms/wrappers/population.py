@@ -10,7 +10,6 @@ from boonta.utils import (
     PyTree,
     Timestep,
     Transition,
-    canonicalize_dtype,
     get_partition_spec,
 )
 from boonta.utils.typing import BufferState
@@ -21,7 +20,6 @@ from .wrapper import Wrapper
 @struct.dataclass(frozen=True)
 class PopulationState:
     algorithm_states: PyTree
-    step: Array
 
     @property
     def params(self) -> PyTree:
@@ -42,7 +40,6 @@ class PopulationState:
                 get_partition_spec(self.algorithm_states, spec),
                 self.algorithm_states,
             ),
-            step=P(),
         )
 
 
@@ -61,17 +58,8 @@ class Population(Wrapper):
         algorithm_states, carry = jax.vmap(
             self.algorithm.init, in_axes=(0, 1), out_axes=(0, 1)
         )(jax.random.split(key, self.count), timestep)
-        state = PopulationState(
-            algorithm_states=algorithm_states,
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
-        )
+        state = PopulationState(algorithm_states=algorithm_states)
         return state, jax.tree.map(lambda leaf: leaf.reshape(-1, *leaf.shape[2:]), carry)
-
-    def synchronize(self, state: PopulationState) -> PopulationState:
-        steps = jnp.broadcast_to(state.step, (self.count,))
-        return state.replace(
-            algorithm_states=state.algorithm_states.replace(step=steps)
-        )
 
     def step(
         self,
@@ -81,7 +69,6 @@ class Population(Wrapper):
         timestep: Timestep,
         temperature=1.0,
     ) -> tuple[PopulationState, PyTree, Array, PyTree]:
-        state = self.synchronize(state)
         carry, timestep = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.count, *leaf.shape[1:]), (carry, timestep)
         )
@@ -104,7 +91,6 @@ class Population(Wrapper):
     def update(
         self, state: PopulationState, key: Key, transitions: Transition
     ) -> PopulationState:
-        state = self.synchronize(state)
         transitions = jax.tree.map(
             lambda leaf: leaf.reshape(leaf.shape[0], -1, self.count, *leaf.shape[2:]),
             transitions,

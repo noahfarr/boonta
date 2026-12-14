@@ -13,16 +13,16 @@ class Checkpointer:
     def __init__(
         self,
         score: Callable | None = None,
-        fields: Sequence[str] = ("algorithm_state",),
+        fields: Sequence[str] = ("algorithm_state", "step"),
     ):
         self.score = score or operator.methodcaller("get", "episode_statistics/episode_return")
         self.fields = tuple(fields)
 
     def craft(self, key, podracer, state, logs) -> Checkpoint:
         parts = {
-            field: getattr(state, field)
+            field: value
             for field in self.fields
-            if getattr(state, field) is not None
+            if (value := getattr(state, field, None)) is not None
         }
         returns = self.score(logs) if logs else None
         if returns is None:

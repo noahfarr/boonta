@@ -16,7 +16,6 @@ from .action_value_estimators import soft_td_lambda
 
 @struct.dataclass(frozen=True)
 class REPPOState:
-    step: Array
     params: PyTree
     actor_target_params: PyTree
     critic_params: PyTree
@@ -81,7 +80,6 @@ class REPPO:
         lagrangian_params = self.lagrangian.init(lagrangian_key)
 
         state = REPPOState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=actor_params,
             actor_target_params=actor_params,
             critic_params=critic_params,

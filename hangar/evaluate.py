@@ -42,7 +42,7 @@ def main(cfg):
     state = podracer.init(init_key)
     if cfg.checkpoint is not None:
         state = load_checkpoint(resolve_checkpoint(cfg.checkpoint), state)
-    step = int(jax.device_get(state.algorithm_state.step))
+    step = int(jax.device_get(state.step))
 
     try:
         monitor.start()

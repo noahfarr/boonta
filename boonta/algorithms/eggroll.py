@@ -23,7 +23,6 @@ from boonta.utils import Array, Key, PyTree, Timestep, Transition, canonicalize_
 
 @struct.dataclass(frozen=True)
 class EGGROLLState:
-    step: Array
     generation: Array
     params: PyTree
     optimizer_state: optax.OptState
@@ -69,7 +68,6 @@ class EGGROLL:
         if not layers and not vectors:
             raise ValueError("EGGROLL found no parameter to perturb")
         state = EGGROLLState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             generation=jnp.array(0, dtype=jnp.int32),
             params=params,
             optimizer_state=self.optimizer.init(params),

@@ -14,7 +14,6 @@ from boonta.utils.typing import Array, Key, PyTree
 
 @struct.dataclass(frozen=True)
 class RecurrentBCState:
-    step: Array
     params: PyTree
     optimizer_state: optax.OptState
 
@@ -41,7 +40,6 @@ class RecurrentBC:
             temperature=1.0,
         )
         state = RecurrentBCState(
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             params=params,
             optimizer_state=self.optimizer.init(params["params"]),
         )

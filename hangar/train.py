@@ -60,11 +60,11 @@ def main(cfg):
         logger.log_summary({"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))})
 
     epoch, remainder = divmod(
-        int(jax.device_get(state.algorithm_state.step)),
+        int(jax.device_get(state.step)),
         num_updates * podracer.batch_size,
     )
     assert remainder == 0, (
-        f"the checkpoint stopped at step {int(state.algorithm_state.step)}, which is not "
+        f"the checkpoint stopped at step {int(state.step)}, which is not "
         f"an epoch boundary of this run ({num_updates * podracer.batch_size} steps per epoch)"
     )
 
@@ -113,7 +113,7 @@ def main(cfg):
             returns = data.get(cfg.metric)
             if returns is not None and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
-        step = int(jax.device_get(state.algorithm_state.step))
+        step = int(jax.device_get(state.step))
     finally:
         podracer.close(state)
         logger.finish()

@@ -1,6 +1,6 @@
 from typing import Protocol, Self, TypeVar
 
-from boonta.utils import Key, PyTree, Timestep, Transition
+from boonta.utils import Array, Key, PyTree, Timestep, Transition
 from boonta.utils.typing import EnvState
 
 State = TypeVar("State")
@@ -24,6 +24,9 @@ class PodracerState(Protocol):
 
     @property
     def lap_state(self) -> PyTree: ...
+
+    @property
+    def step(self) -> Array: ...
 
     def replace(self, **changes) -> Self: ...
 

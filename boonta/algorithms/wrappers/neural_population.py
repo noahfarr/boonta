@@ -16,7 +16,6 @@ def condition(obs: PyTree, strategy: Array, opponent: Array) -> dict[str, PyTree
 
 @struct.dataclass
 class NeuralPopulationState(WrapperState):
-    step: Array
     strategies: Array
     members: Array
     opponents: Array
@@ -49,11 +48,6 @@ class NeuralPopulation(Wrapper):
 
         return timestep.replace(obs=condition(timestep.obs, spread(strategy), spread(opponent)))
 
-    def synchronize(self, state: NeuralPopulationState) -> NeuralPopulationState:
-        return state.replace(
-            algorithm_state=state.algorithm_state.replace(step=state.step)
-        )
-
     def init(self, key: Key, timestep: Timestep) -> tuple[NeuralPopulationState, PyTree]:
         num_envs, *_ = timestep.terminated.shape
         assert num_envs % self.groups == 0, (
@@ -65,7 +59,6 @@ class NeuralPopulation(Wrapper):
         )
         state = NeuralPopulationState(
             algorithm_state=algorithm_state,
-            step=algorithm_state.step,
             strategies=jnp.zeros((self.size, self.size), jnp.float32),
             members=jnp.zeros((self.groups,), jnp.int32),
             opponents=jnp.zeros((self.groups,), jnp.int32),
@@ -80,7 +73,6 @@ class NeuralPopulation(Wrapper):
         timestep: Timestep,
         temperature: float = 1.0,
     ) -> tuple[NeuralPopulationState, PyTree, Array, PyTree]:
-        state = self.synchronize(state)
         strategy, opponent = state.strategies[state.members], state.strategies[state.opponents]
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state,
@@ -94,7 +86,6 @@ class NeuralPopulation(Wrapper):
     def update(
         self, state: NeuralPopulationState, key: Key, transitions: Transition
     ) -> NeuralPopulationState:
-        state = self.synchronize(state)
         strategy, opponent = state.strategies[state.members], state.strategies[state.opponents]
         transitions = transitions.replace(
             first=self.conditioned(strategy, opponent, transitions.first),

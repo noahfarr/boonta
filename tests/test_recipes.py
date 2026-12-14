@@ -342,7 +342,7 @@ def test_every_recipe_builds_and_runs_one_update(
     state, logs = podracer.train(state, jax.random.key(1), 1)
     if environment == "fineweb":
         assert np.isfinite(np.asarray(logs["network/nll"])).all()
-        assert int(state.algorithm_state.step) == cfg.algorithm.batch_size * cfg.dataset.kwargs.length
+        assert int(state.step) == cfg.algorithm.batch_size * cfg.dataset.kwargs.length
     for name, values in logs.items():
         values = np.asarray(values, dtype=np.float64)
         assert not np.isinf(values).any(), name

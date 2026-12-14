@@ -20,12 +20,11 @@ The network is the policy. Its head returns a distrax distribution, so `step` sa
 
 ## The state
 
-The state is a frozen `flax.struct.dataclass`. It needs a `step` field, because the podracer adds the number of environment steps (or samples, offline) to it. From [`ppo.py`](ppo.py):
+The state is a frozen `flax.struct.dataclass`. From [`ppo.py`](ppo.py):
 
 ```python
 @struct.dataclass(frozen=True)
 class PPOState:
-    step: Array
     params: PyTree
     optimizer_state: optax.OptState
 ```
@@ -96,7 +95,6 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
        def init(self, key: Key, timestep: Timestep) -> BCState:
            params = self.network.init(key, timestep.obs, temperature=1.0)
            return BCState(
-               step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
                params=params,
                optimizer_state=self.optimizer.init(params["params"]),
            )

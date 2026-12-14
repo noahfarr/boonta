@@ -34,7 +34,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 
 `hangar/main.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates, and logs `updates × batch_size`. It never asks a podracer to round a step budget.
 
-The podracer counts steps into `algorithm_state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds `batch_size` after every update.
+The podracer counts steps into `state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds `batch_size` after every update.
 
 ## Sharding
 

@@ -345,18 +345,6 @@ def test_state_reads_forward_to_the_wrapped_algorithm():
     assert state.params is state.algorithm_state.params
 
 
-def test_the_step_the_podracer_counts_reaches_the_wrapped_algorithm():
-    seen = []
-    env = build([])
-    env.algorithm.seen = seen
-    key = jax.random.key(0)
-    obs = jax.random.normal(key, (2, 3, 4))
-    state, _ = env.init(key, frame(3, obs[0]))
-    state = state.replace(step=state.step + 7)
-    env.update(state, key, rollout(2, 3, obs, jnp.zeros((2, 3))))
-    assert int(seen[0]) == 7
-
-
 def exploring(algorithm, environment, num_envs, num_steps):
     explorer = RND(
         algorithm=algorithm,

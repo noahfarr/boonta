@@ -226,4 +226,4 @@ class RecurrentPQN:
         keys = jax.random.split(key, self.update_epochs)
         state, _ = jax.lax.scan(epoch_fn, state, keys)
 
-        return state
+        return state.replace(step=state.step + transitions.second.reward.size)
