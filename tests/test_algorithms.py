@@ -554,3 +554,25 @@ def test_the_tail_of_a_rollout_bootstraps_the_value_the_next_step_would_have_see
         np.asarray(aux["value"], np.float32),
         atol=1e-2,
     )
+
+
+@pytest.mark.parametrize("num_minibatches", [1, 2, 4, 8])
+def test_permute_draws_valid_permutations_for_every_block(num_minibatches):
+    from boonta.utils import permute
+
+    indices = np.asarray(permute(jax.random.key(0), 128, num_minibatches))
+    assert indices.shape == (num_minibatches, 128)
+    expected = np.broadcast_to(np.arange(num_minibatches)[:, None], indices.shape)
+    np.testing.assert_array_equal(np.sort(indices, axis=0), expected)
+
+
+def test_permute_is_uniform_over_all_permutations():
+    from collections import Counter
+
+    from boonta.utils import permute
+
+    indices = np.asarray(permute(jax.random.key(0), 24_000, 4)).T
+    counts = Counter(map(tuple, indices.tolist()))
+    assert len(counts) == 24
+    assert min(counts.values()) > 850
+    assert max(counts.values()) < 1150

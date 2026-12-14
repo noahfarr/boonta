@@ -9,6 +9,7 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
+from boonta.utils import permute
 from boonta.utils.typing import Array, Key, PyTree
 
 from boonta.target_estimators import soft_td_lambda
@@ -388,10 +389,11 @@ class REPPO:
 
         def epoch_fn(state, key):
             permutation_key, minibatch_key = jax.random.split(key)
-            minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(permutation_key, batch_size // self.num_minibatches),
+            minibatch_indices = permute(
+                permutation_key,
+                batch_size // self.num_minibatches,
                 self.num_minibatches,
-            ).T
+            )
             minibatch_keys = jax.random.split(minibatch_key, self.num_minibatches)
 
             state, _ = jax.lax.scan(

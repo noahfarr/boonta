@@ -9,7 +9,7 @@ import optax
 from flax import struct
 
 from boonta import Timestep, Trajectory
-from boonta.utils import remove_feature_axis, remove_time_axis
+from boonta.utils import permute, remove_feature_axis, remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 from boonta.target_estimators import generalized_advantage_estimator
@@ -273,10 +273,9 @@ class RecurrentPPO:
         def epoch_fn(
             state: RecurrentPPOState, key: Key
         ) -> tuple[RecurrentPPOState, None]:
-            minibatch_indices = jax.vmap(jax.random.permutation, in_axes=(0, None))(
-                jax.random.split(key, num_envs // self.num_minibatches),
-                self.num_minibatches,
-            ).T
+            minibatch_indices = permute(
+                key, num_envs // self.num_minibatches, self.num_minibatches
+            )
             state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
             return state, None
