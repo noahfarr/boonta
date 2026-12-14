@@ -99,17 +99,23 @@ class TrueSkill:
             seats = jnp.arange(num_games) % 2
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
-            carries = tuple(
+            agent_carries = tuple(
                 player.algorithm.init(init_key, timestep.seat(side))[1]
                 for player, side in ((first, seats), (second, 1 - seats))
             )
 
-            def turn(game_state, _):
-                environment_state, timestep, carries, returns, dones, imbalance, key = (
-                    game_state
-                )
+            def turn(carry, _):
+                (
+                    environment_state,
+                    timestep,
+                    agent_carries,
+                    returns,
+                    dones,
+                    imbalance,
+                    key,
+                ) = carry
                 key, first_key, second_key, step_key = jax.random.split(key, 4)
-                first_carry, second_carry = carries
+                first_carry, second_carry = agent_carries
                 first_carry, first_action = step(
                     first, first_state, first_carry, first_key, timestep, seats
                 )
@@ -129,29 +135,29 @@ class TrueSkill:
                     ),
                 )
                 dones = dones | timestep.done.any(axis=-1)
-                carries = (first_carry, second_carry)
-                game_state = (
+                agent_carries = (first_carry, second_carry)
+                carry = (
                     environment_state,
                     timestep,
-                    carries,
+                    agent_carries,
                     returns + reward,
                     dones,
                     imbalance,
                     key,
                 )
-                return game_state, None
+                return carry, None
 
-            game_state = (
+            carry = (
                 environment_state,
                 timestep,
-                carries,
+                agent_carries,
                 jnp.zeros((num_games, 2), jnp.float32),
                 jnp.zeros((num_games,), bool),
                 jnp.float32(-jnp.inf),
                 key,
             )
             (environment_state, _, _, returns, _, imbalance, _), _ = jax.lax.scan(
-                turn, game_state, jnp.arange(environment.time_limit())
+                turn, carry, jnp.arange(environment.time_limit())
             )
             environment.close(environment_state)
             seat_0_return = take_seat(returns, seats)
