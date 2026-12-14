@@ -2,11 +2,11 @@ import logging
 import operator
 import os
 
-import jax
 import orbax.checkpoint as ocp
 
 from boonta.artisans import Checkpoint
 from boonta.utils import PyTree
+from boonta.utils.checkpoint import _without_empty
 
 
 def _barriers(name: str) -> ocp.options.MultiprocessingOptions:
@@ -52,29 +52,21 @@ class OrbaxLogger:
     def log_summary(self, data: PyTree, **kwargs) -> None:
         pass
 
-    def bundle(self, artifact: Checkpoint):
-        return ocp.args.Composite(
-            **{
-                name: ocp.args.StandardSave(
-                    jax.tree.map(
-                        lambda leaf: None if getattr(leaf, "size", 1) == 0 else leaf,
-                        tree,
-                    )
-                )
-                for name, tree in artifact.data.items()
-            }
-        )
-
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
-        if not isinstance(artifact, Checkpoint):
+        if not isinstance(artifact, Checkpoint) or not artifact.data:
             return
-        self.latest.save(step, args=self.bundle(artifact))
+        data = _without_empty(artifact.data)
+        self.latest.save(step, args=ocp.args.StandardSave(data))
         if self.best is not None:
             self.best.save(
-                step, args=self.bundle(artifact), metrics={"score": artifact.score}
+                step,
+                args=ocp.args.StandardSave(data),
+                metrics={"score": artifact.score},
             )
 
     def finish(self) -> None:
         self.latest.wait_until_finished()
+        self.latest.close()
         if self.best is not None:
             self.best.wait_until_finished()
+            self.best.close()

@@ -38,7 +38,7 @@ from .quantization import (
     quantized_dot_general,
     quantizing,
 )
-from .checkpoint import load_checkpoint, resolve_checkpoint
+from .checkpoint import filter_tree, load_checkpoint, resolve_checkpoint, save_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
 from .timestep import Timestep
@@ -59,9 +59,11 @@ __all__ = [
     "conditional_update",
     "dequantize",
     "ensemble",
+    "filter_tree",
     "get_attention_implementation",
     "load_checkpoint",
     "resolve_checkpoint",
+    "save_checkpoint",
     "SystemMonitor",
     "load_config",
     "load_gemma",

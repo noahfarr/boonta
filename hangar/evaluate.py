@@ -17,7 +17,7 @@ from hangar import recipes
 )
 def main(cfg):
     from boonta.loggers import MultiLogger
-    from boonta.utils import SystemMonitor, load_checkpoint, resolve_checkpoint
+    from boonta.utils import SystemMonitor, load_checkpoint
 
     jax.set_mesh(None)
     podracer = recipes.make(cfg)
@@ -39,9 +39,7 @@ def main(cfg):
     num_rollouts = -(-int(cfg.num_episodes) // int(cfg.environment.num_envs))
 
     init_key, evaluate_key, craft_key = jax.random.split(jax.random.key(cfg.seed), 3)
-    state = podracer.init(init_key)
-    if cfg.checkpoint is not None:
-        state = load_checkpoint(resolve_checkpoint(cfg.checkpoint), state)
+    state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
     step = int(jax.device_get(state.step))
 
     try:

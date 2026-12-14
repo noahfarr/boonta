@@ -23,7 +23,7 @@ from boonta.artisans import Checkpointer
 from boonta.loggers import FileLogger, OrbaxLogger
 from boonta.artisans import Checkpoint, Render, Transcript, Video
 from boonta.podracers import anakin
-from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint
+from boonta.utils import get_partition_spec, load_checkpoint, mesh, resolve_checkpoint, save_checkpoint
 from dummies import corridor
 from hangar.debrief import debrief
 
@@ -84,7 +84,7 @@ def test_resume_restores_the_whole_algorithm_state(tmp_path, build):
     fresh = podracer.init(jax.random.key(0))
     save(tmp_path, trained)
 
-    restored = load_checkpoint(resolve_checkpoint(tmp_path), fresh)
+    restored = load_checkpoint(tmp_path, fresh)
 
     assert moved(fresh.algorithm_state.params, trained.algorithm_state.params)
     assert_restored(trained.algorithm_state, restored.algorithm_state)
@@ -104,14 +104,110 @@ def test_resume_restores_each_saved_field_and_leaves_the_rest_fresh(tmp_path, fi
     fresh = podracer.init(jax.random.key(0))
     save(tmp_path, trained, fields=fields)
 
-    restored = load_checkpoint(resolve_checkpoint(tmp_path), fresh)
+    restored = load_checkpoint(tmp_path, fresh)
 
-    items = {item.name for item in (tmp_path / "checkpoints/latest/96").iterdir()}
-    assert items == {*fields, "_CHECKPOINT_METADATA"}
+    assert set(load_checkpoint(tmp_path)) == set(fields)
     for field in ("algorithm_state", "environment_state", "timestep"):
         assert moved(getattr(fresh, field), getattr(trained, field))
         expected = trained if field in fields else fresh
         assert_restored(getattr(expected, field), getattr(restored, field))
+
+
+def test_unified_filter_works_for_both_storing_and_loading(tmp_path):
+    podracer = build_podracer(zoo.ppo)
+    trained = train(podracer)
+    fresh = podracer.init(jax.random.key(0))
+
+    # 1) Filter on store (nested fields + exclude) so unwanted fields are never saved
+    store_nested = tmp_path / "nested"
+    save(store_nested, trained, fields=("algorithm_state.params", "step"))
+    stored_nested = load_checkpoint(store_nested)
+    assert set(stored_nested) == {"algorithm_state", "step"}
+    assert set(stored_nested["algorithm_state"]) == {"params"}
+    restored = load_checkpoint(store_nested, fresh)
+    assert_restored(trained.algorithm_state.params, restored.algorithm_state.params)
+    assert int(restored.step) == int(trained.step)
+    assert_restored(
+        fresh.algorithm_state.optimizer_state, restored.algorithm_state.optimizer_state
+    )
+    assert_restored(fresh.environment_state, restored.environment_state)
+
+    store_excluded = tmp_path / "excluded"
+    save(
+        store_excluded,
+        trained,
+        fields=("algorithm_state", "-*optimizer_state", "step"),
+    )
+    assert set(load_checkpoint(store_excluded)["algorithm_state"]) == {"params"}
+
+    # 2) Store full state, then apply the exact same filter on load (Orbax + msgpack)
+    full = tmp_path / "full"
+    save(full, trained, fields=("algorithm_state", "environment_state", "step"))
+
+    only_step = load_checkpoint(full, fields=("step",))
+    assert set(only_step) == {"step"} and int(only_step["step"]) == int(trained.step)
+
+    by_fields = load_checkpoint(full, fresh, fields=("algorithm_state.params", "step"))
+    assert_restored(trained.algorithm_state.params, by_fields.algorithm_state.params)
+    assert int(by_fields.step) == int(trained.step)
+    assert_restored(
+        fresh.algorithm_state.optimizer_state, by_fields.algorithm_state.optimizer_state
+    )
+    assert_restored(fresh.environment_state, by_fields.environment_state)
+
+    by_exclude = load_checkpoint(
+        full, fresh, fields=("-*optimizer_state", "-environment_state")
+    )
+    assert_restored(trained.algorithm_state.params, by_exclude.algorithm_state.params)
+    assert_restored(
+        fresh.algorithm_state.optimizer_state, by_exclude.algorithm_state.optimizer_state
+    )
+    assert_restored(fresh.environment_state, by_exclude.environment_state)
+
+    # 3) Transfer learning: filter down into a single parameter subtree inside params
+    layer = next(iter(trained.algorithm_state.params["params"]))
+    by_layer = load_checkpoint(
+        full, fresh, fields=(f"algorithm_state.params.params.{layer}",)
+    )
+    assert_restored(
+        trained.algorithm_state.params["params"][layer],
+        by_layer.algorithm_state.params["params"][layer],
+    )
+    for other in set(trained.algorithm_state.params["params"]) - {layer}:
+        assert_restored(
+            fresh.algorithm_state.params["params"][other],
+            by_layer.algorithm_state.params["params"][other],
+        )
+
+    # 4) Strict validation on load filters (unknown path -> KeyError, extra param -> ValueError)
+    with pytest.raises(KeyError):
+        load_checkpoint(full, fresh, fields=("algorithm_state.nonexistent",))
+    wrong = {**fresh.algorithm_state.params, "extra": jnp.zeros((2,))}
+    with pytest.raises(ValueError):
+        load_checkpoint(
+            full,
+            fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)),
+            fields=("algorithm_state.params",),
+        )
+
+    # 5) Same filter works identically on msgpack checkpoints
+    from flax import serialization
+
+    mp = tmp_path / "full.msgpack"
+    mp.write_bytes(
+        serialization.to_bytes(
+            Checkpointer(fields=("algorithm_state", "environment_state", "step"))
+            .craft(None, None, trained, {})
+            .data
+        )
+    )
+    mp_loaded = load_checkpoint(mp, fresh, fields=("algorithm_state.params", "step"))
+    assert_restored(trained.algorithm_state.params, mp_loaded.algorithm_state.params)
+    assert int(mp_loaded.step) == int(trained.step)
+    assert_restored(
+        fresh.algorithm_state.optimizer_state, mp_loaded.algorithm_state.optimizer_state
+    )
+    assert_restored(fresh.environment_state, mp_loaded.environment_state)
 
 
 def test_resume_fails_when_a_saved_parameter_changed_shape(tmp_path):
@@ -121,7 +217,17 @@ def test_resume_fails_when_a_saved_parameter_changed_shape(tmp_path):
     wrong = jax.tree.map(lambda leaf: jnp.zeros((leaf.shape[0] + 1, *leaf.shape[1:]), leaf.dtype) if leaf.ndim else leaf, fresh.algorithm_state.params)
 
     with pytest.raises(ValueError, match="stored shape"):
-        load_checkpoint(resolve_checkpoint(tmp_path), fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)))
+        load_checkpoint(tmp_path, fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)))
+
+
+def test_resume_fails_when_a_saved_parameter_structure_differs(tmp_path):
+    podracer = build_podracer(zoo.ppo)
+    save(tmp_path, podracer.init(jax.random.key(0)))
+    fresh = podracer.init(jax.random.key(0))
+    wrong = {**fresh.algorithm_state.params, "extra": jnp.zeros((2,))}
+
+    with pytest.raises(ValueError):
+        load_checkpoint(tmp_path, fresh.replace(algorithm_state=fresh.algorithm_state.replace(params=wrong)))
 
 
 @struct.dataclass
@@ -134,7 +240,7 @@ def test_a_checkpoint_keeps_empty_arrays_in_place(tmp_path):
     save(tmp_path, saved)
 
     fresh = Holding((jnp.zeros(3), jnp.ones((0, 4), jnp.int32), {"pool": jnp.zeros((5, 0))}))
-    restored = load_checkpoint(resolve_checkpoint(tmp_path), fresh)
+    restored = load_checkpoint(tmp_path, fresh)
 
     assert_restored(saved.algorithm_state, restored.algorithm_state)
 
@@ -145,13 +251,58 @@ def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_co
     trained = train(saved)
     save(tmp_path, trained)
 
-    stored = {item.name for item in (tmp_path / "checkpoints/latest/96/algorithm_state").iterdir()}
-    loaded = load_checkpoint(resolve_checkpoint(tmp_path), wider.init(jax.random.key(0)))
+    raw = load_checkpoint(tmp_path)
+    loaded = load_checkpoint(tmp_path, wider.init(jax.random.key(0)))
 
-    assert not any("carry" in name for name in stored)
+    assert "carry" not in raw and "carry" not in raw["algorithm_state"]
     assert_restored(trained.algorithm_state.params, loaded.algorithm_state.params)
     assert int(loaded.step) == int(trained.step)
     assert loaded.carry.shape[0] == 2 * NUM_ENVS
+
+
+def test_msgpack_checkpoint_restores_partial_fields_onto_target_sharding(tmp_path):
+    from flax import serialization
+
+    podracer = build_podracer(zoo.ppo)
+    trained = train(podracer)
+    fresh = podracer.init(jax.random.key(0))
+    artifact = Checkpointer().craft(None, None, trained, {})
+    path = tmp_path / "model.msgpack"
+    path.write_bytes(serialization.to_bytes(artifact.data))
+
+    restored = load_checkpoint(path, fresh)
+
+    assert_restored(trained.algorithm_state, restored.algorithm_state)
+    assert int(restored.step) == int(trained.step)
+    assert_restored(fresh.environment_state, restored.environment_state)
+
+
+def test_save_and_load_checkpoint_roundtrips_with_hf_uri(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    hub = tmp_path / "hub"
+    save_checkpoint(hub / "ppo_0/latest/10", {"algorithm_state": {"w": jnp.arange(3.0)}, "step": jnp.int32(10)})
+    save_checkpoint(hub / "ppo_0/best/5", {"algorithm_state": {"w": jnp.full((3,), 9.0)}, "step": jnp.int32(5)})
+
+    calls = []
+
+    def fake_snapshot_download(repo_id, *, repo_type="model", allow_patterns=None):
+        calls.append((repo_id, repo_type, allow_patterns))
+        return str(hub)
+
+    fake_hf = types.ModuleType("huggingface_hub")
+    fake_hf.snapshot_download = fake_snapshot_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
+
+    latest = load_checkpoint("hf://user/checkpoints/ppo_0")
+    best = load_checkpoint("hf://user/checkpoints/ppo_0/best")
+
+    assert int(latest["step"]) == 10
+    assert int(best["step"]) == 5
+    np.testing.assert_array_equal(np.asarray(best["algorithm_state"]["w"]), np.full((3,), 9.0))
+    assert calls[0] == ("user/checkpoints", "model", ["ppo_0/**", "ppo_0"])
+    assert calls[1] == ("user/checkpoints", "model", ["ppo_0/best/**", "ppo_0/best"])
 
 
 def test_a_host_and_path_is_recognised_as_a_remote_checkpoint_and_a_local_path_is_not(tmp_path):
@@ -199,6 +350,8 @@ def test_resolve_checkpoint_finds_the_latest_checkpoint_of_a_run_directory(tmp_p
     log_scores(tmp_path / "checkpoints", [1.0, 3.0, 2.0])
 
     assert resolve_checkpoint(tmp_path) == str(tmp_path / "checkpoints/latest/3")
+    assert resolve_checkpoint(tmp_path / "checkpoints") == str(tmp_path / "checkpoints/latest/3")
+    assert resolve_checkpoint(tmp_path / "checkpoints/best") == str(tmp_path / "checkpoints/best/2")
     assert resolve_checkpoint(tmp_path / "checkpoints/best/2") == str(tmp_path / "checkpoints/best/2")
     assert resolve_checkpoint(None) is None
 
