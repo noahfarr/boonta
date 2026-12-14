@@ -34,7 +34,7 @@ def resolve(run, num_envs):
         if not checkpoint.is_dir():
             raise FileNotFoundError(
                 f"No algorithm_state checkpoint under {path}; train with "
-                "+artisan=[checkpoint] logger=orbax"
+                "+artifact=[checkpoint] logger=orbax"
             )
         return cfg, lambda: {"algorithm_state": load_checkpoint(checkpoint)}
 

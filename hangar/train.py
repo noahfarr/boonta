@@ -52,7 +52,7 @@ def main(cfg):
     monitor = SystemMonitor()
 
     key = jax.random.key(cfg.seed)
-    init_key, train_key, craft_key = jax.random.split(key, 3)
+    init_key, train_key, artifact_key = jax.random.split(key, 3)
 
     state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
     params = getattr(state.algorithm_state, "params", None)
@@ -69,18 +69,18 @@ def main(cfg):
     )
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)
-    craft_keys = jax.random.split(craft_key, cfg.num_epochs + 1)
+    artifact_keys = jax.random.split(artifact_key, cfg.num_epochs + 1)
 
-    artisans = [instantiate(v) for v in (cfg.artisans or {}).values()]
+    artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
     scoring = instantiate(cfg.scoring)
 
-    def craft(key, state, logs, step):
-        if not artisans:
+    def log_artifacts(key, state, logs, step):
+        if not artifacts:
             return
-        for artisan_key, artisan in zip(
-            jax.random.split(key, len(artisans)), artisans
+        for artifact_key, artifact in zip(
+            jax.random.split(key, len(artifacts)), artifacts
         ):
-            logger.log_artifact(artisan.craft(artisan_key, podracer, state, logs), step)
+            logger.log_artifact(artifact(artifact_key, podracer, state, logs), step)
 
     summarize = jax.jit(lambda logs: jax.tree.map(jnp.nanmean, logs))
 
@@ -89,7 +89,7 @@ def main(cfg):
         if epoch == 0:
             data = monitor.metrics(num_steps=0)
             logger.log(data, steps=jnp.array([0, 0]))
-            craft(craft_keys[0], state, {}, 0)
+            log_artifacts(artifact_keys[0], state, {}, 0)
 
         for epoch in range(epoch, cfg.num_epochs):
             monitor.start()
@@ -106,7 +106,7 @@ def main(cfg):
                 * num_updates
                 * podracer.batch_size
             )
-            craft(craft_keys[epoch + 1], state, logs, int(steps.max()))
+            log_artifacts(artifact_keys[epoch + 1], state, logs, int(steps.max()))
 
             data |= monitor.metrics(num_steps=num_updates * podracer.batch_size)
             logger.log(data, steps=steps)

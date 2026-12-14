@@ -38,7 +38,7 @@ def main(cfg):
     num_steps = environment.time_limit() + 1
     num_rollouts = -(-int(cfg.num_episodes) // int(cfg.environment.num_envs))
 
-    init_key, evaluate_key, craft_key = jax.random.split(jax.random.key(cfg.seed), 3)
+    init_key, evaluate_key, artifact_key = jax.random.split(jax.random.key(cfg.seed), 3)
     state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
     step = int(jax.device_get(state.step))
 
@@ -56,12 +56,12 @@ def main(cfg):
             for name, value in logs.items()
         }
         monitor.stop()
-        artisans = [instantiate(v) for v in (cfg.artisans or {}).values()]
-        for key, artisan in zip(
-            jax.random.split(craft_key, max(len(artisans), 1)), artisans
+        artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
+        for key, artifact in zip(
+            jax.random.split(artifact_key, max(len(artifacts), 1)), artifacts
         ):
             logger.log_artifact(
-                artisan.craft(key, podracer, state, logs), step
+                artifact(key, podracer, state, logs), step
             )
         data |= monitor.metrics(
             num_steps=num_rollouts * int(cfg.environment.num_envs) * num_steps

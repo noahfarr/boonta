@@ -3,7 +3,7 @@ seed: ${trial:}
 checkpoint: null
 
 loggers: {}
-artisans: {}
+artifacts: {}
 
 environment:
   num_envs: 64
@@ -18,7 +18,7 @@ defaults:
   - algorithm: ppo
   - environment: gymnax/minatar/breakout
   - logger: [dashboard, xdg]
-  - artisan: render
+  - artifact: video
   - curriculum: default
   - recipe: ${algorithm}/${environment}/${curriculum}
   - _self_

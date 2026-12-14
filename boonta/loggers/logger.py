@@ -2,7 +2,7 @@ from typing import Protocol
 
 import jax
 
-from boonta.artisans import Artifact
+from boonta.artifacts import Artifact
 from boonta.utils import PyTree
 
 

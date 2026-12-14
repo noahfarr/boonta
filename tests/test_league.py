@@ -12,7 +12,7 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from boonta.algorithms.sac import SAC
-from boonta.artisans import Checkpointer
+from boonta.artifacts import Checkpoint
 from boonta.curricula import league
 from boonta.curricula.league import MainExploiter, MainPlayer
 from boonta.environments.environment import Environment
@@ -365,7 +365,7 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
     assert float(np.asarray(logs["learner_1/num_admitted"]).sum()) >= 1.0
 
     logger = OrbaxLogger(str(tmp_path / "ckpts"), best=False)
-    ckpt_art = Checkpointer(fields=("algorithm_state", "pit_state")).craft(
+    ckpt_art = Checkpoint(fields=("algorithm_state", "pit_state"))(
         jax.random.key(0), train_podracer, state, {}
     )
     logger.log_artifact(ckpt_art, step=100)

@@ -8,7 +8,7 @@ num_epochs: 10
 metric: training/episode_return
 
 loggers: {}
-artisans: {}
+artifacts: {}
 
 mesh:
   _target_: boonta.utils.mesh
@@ -22,7 +22,7 @@ defaults:
   - logger: 
       - dashboard
       - orbax
-  - artisan: checkpoint
+  - artifact: checkpoint
   - curriculum: default
   - recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best

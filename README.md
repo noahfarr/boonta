@@ -8,7 +8,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/structure-dark.webp">
-  <img src="docs/structure-light.webp" width="100%" alt="The hangar, holding the config and the recipe, stands on boonta. The recipe builds a podracer, one of Anakin, Sebulba or Quadinaros, which holds a curriculum wrapping the algorithm (network, optimizer and more), the environment (vectorize around auto-reset around the game) and, for offline training, the dataset. Beside the track a grandstand watches the race: artisans along its wall craft checkpoints, metrics and videos, and loggers broadcast them from the tower on its roof.">
+  <img src="docs/structure-light.webp" width="100%" alt="The hangar, holding the config and the recipe, stands on boonta. The recipe builds a podracer, one of Anakin, Sebulba or Quadinaros, which holds a curriculum wrapping the algorithm (network, optimizer and more), the environment (vectorize around auto-reset around the game) and, for offline training, the dataset. Beside the track a grandstand watches the race: artifacts along its wall produce checkpoints, metrics and videos, and loggers broadcast them from the tower on its roof.">
 </picture>
 
 </div>
@@ -120,7 +120,7 @@ uv sync --no-dev --extra hangar     # the core, plus Hydra to run the configs in
 | `gymnax` | Gymnax | the `gymnax` environments, such as MinAtar |
 | `minari` | Minari | the `minari` datasets of BC and IQL |
 | `huggingface` | huggingface-hub, tokenizers, safetensors, Jinja2 | loading Qwen3, Gemma, SigLIP and π0 weights |
-| `trueskill` | TrueSkill | the `TrueSkill` artisan |
+| `trueskill` | TrueSkill | the `TrueSkill` artifact |
 | `wandb` | wandb, pandas, joblib, tqdm | `WandbLogger` and `boonta.utils.wandb` |
 | `chat` | Textual, plus `huggingface` | the chat scripts in `hangar/scripts` |
 

@@ -1,6 +1,6 @@
 defaults:
   - /environment/auto_reset@auto_reset: same_step
-  - /artisan/transcript
+  - /artifact/transcript
   - _self_
 
 namespace: dune_sea

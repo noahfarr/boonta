@@ -37,7 +37,7 @@ class Transcript:
         podracer.environment.close(state.environment_state)
         return actions
 
-    def craft(self, key, podracer, state, logs) -> Text:
+    def __call__(self, key, podracer, state, logs) -> Text:
         if isinstance(state, SebulbaState):
             device, *_ = podracer.actor_mesh.devices.flat
             actor, *_ = state.actors

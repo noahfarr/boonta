@@ -55,7 +55,7 @@ def evaluate(directory: Path, overrides: list[str]) -> np.ndarray:
         "JAX_PLATFORMS": "cpu",
         "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])),
     }
-    command = [sys.executable, str(ROOT / "hangar/evaluate.py"), *RUN[:2], "~artisan", "logger=file", f"hydra.run.dir={directory}", *overrides]
+    command = [sys.executable, str(ROOT / "hangar/evaluate.py"), *RUN[:2], "~artifact", "logger=file", f"hydra.run.dir={directory}", *overrides]
     finished = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=600)
     assert finished.returncode == 0, finished.stderr[-4000:]
     with np.load(directory / "metrics.npz") as metrics:
@@ -78,7 +78,7 @@ def test_a_run_across_two_processes_equals_the_same_run_in_one(tmp_path):
     port = free_port()
     outputs = [tmp_path / f"process{index}.log" for index in range(2)] + [tmp_path / "single.log"]
     runs = [
-        launch(tmp_path / "cluster", 2, ["num_processes=2", "logger=[file,orbax]", "+artisan=[checkpoint]"], output, **task(index, port))
+        launch(tmp_path / "cluster", 2, ["num_processes=2", "logger=[file,orbax]", "+artifact=[checkpoint]"], output, **task(index, port))
         for index, output in zip(range(2), outputs)
     ] + [launch(tmp_path / "single", 4, ["logger=file", "hydra.run.dir=."], outputs[-1])]
 

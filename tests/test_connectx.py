@@ -8,8 +8,8 @@ import pytest
 from boonta.algorithms.wrappers import Magnet, Versus
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation
 from boonta.algorithms.wrappers.population import Population
-from boonta.artisans import TrueSkill
-from boonta.artisans.trueskill import Agent
+from boonta.artifacts import TrueSkill
+from boonta.artifacts.trueskill import Agent
 from boonta.environments.dune_sea.connectx import ConnectX, ConnectXState, Negamax, Uniform
 from boonta.environments.wrappers import (
     RecordEpisodeStatistics,
@@ -186,7 +186,7 @@ def test_trueskill_scores_every_game_from_the_players_seat(learner, opponent, lo
     assert low <= float(score.mean()) <= high
     assert float(imbalance) <= 0.0
 
-    metrics = skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
+    metrics = skill(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
     assert set(metrics.data) == {
         "trueskill/score/rival",
         "trueskill/rating",
@@ -201,7 +201,7 @@ def test_trueskill_refuses_a_game_whose_rewards_are_not_zero_sum():
     environment = Vectorize(TransformReward(ConnectX(), lambda reward: reward + 1.0), 8)
     podracer = SimpleNamespace(algorithm=Uniform(), environment=environment)
     with pytest.raises(ValueError, match="zero-sum"):
-        skill.craft(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
+        skill(jax.random.key(0), podracer, SimpleNamespace(algorithm_state=None), {})
 
 
 def test_trueskill_expands_stacked_wrapped_learners():
@@ -232,7 +232,7 @@ def test_trueskill_expands_stacked_wrapped_learners():
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})
         podracer = SimpleNamespace(algorithm=stacked, environment=environment)
-        metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
+        metrics = skill(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
         assert "trueskill/learner/member:0" in metrics.data
         assert "trueskill/learner/member:1" in metrics.data
         assert "trueskill/score/learner/member:0/rival" in metrics.data
@@ -246,7 +246,7 @@ def test_trueskill_expands_stacked_wrapped_learners():
         state, _ = stacked.init(jax.random.key(0), timestep)
         skill = TrueSkill(opponents={"rival": Uniform()})
         podracer = SimpleNamespace(algorithm=stacked, environment=environment)
-        metrics = skill.craft(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
+        metrics = skill(jax.random.key(1), podracer, SimpleNamespace(algorithm_state=state), {})
         assert "trueskill/learner/policy:1" in metrics.data
         assert "trueskill/learner/policy:2" in metrics.data
 
