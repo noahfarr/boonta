@@ -7,6 +7,7 @@ from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -29,10 +30,13 @@ def make(
     if environment.auto_reset is not None:
         env = instantiate(environment.auto_reset, env)
 
-    epsilon_schedule = optax.linear_schedule(
-        exploration_start,
-        exploration_end,
-        int(num_steps * exploration_fraction),
+    epsilon_schedule = log_schedule(
+        optax.linear_schedule(
+            exploration_start,
+            exploration_end,
+            int(num_steps * exploration_fraction),
+        ),
+        "exploration/epsilon",
     )
 
     network = Network(

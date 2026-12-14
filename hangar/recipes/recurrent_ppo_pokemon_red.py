@@ -10,6 +10,7 @@ from boonta.environments.peanut_gb import pokemon_red
 from boonta.environments.wrappers import (LogInfo, RecordEpisodeStatistics,
                                           Stagger, TimeLimit)
 from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -79,7 +80,10 @@ def make(
     )
 
     gradient_steps = num_steps // (environment.num_envs * podracer.rollout_length) * algorithm.update_epochs * algorithm.num_minibatches
-    schedule = optax.cosine_decay_schedule(learning_rate, gradient_steps)
+    schedule = log_schedule(
+        optax.cosine_decay_schedule(learning_rate, gradient_steps),
+        "optimizer/learning_rate",
+    )
 
     agent = instantiate(algorithm)(
         network=network,
