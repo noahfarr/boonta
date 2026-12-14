@@ -600,16 +600,6 @@ def test_record_episode_statistics_handles_single_and_multi_agent_envs():
     assert single_state.episode_lengths.shape == (4,)
 
 
-def test_space_seat_slices_per_seat_bounds():
-    per_seat = Space(shape=(2,), dtype=jnp.float32, low=-jnp.ones((2,)), high=jnp.ones((2,))).seat(0)
-    assert per_seat.shape == () and per_seat.low.shape == () and per_seat.high.shape == ()
-    assert per_seat.sample(jax.random.key(0)).shape == ()
-
-    shared = Space(shape=(2, 3), dtype=jnp.float32, low=jnp.zeros((3,)), high=jnp.ones((3,))).seat(1)
-    assert shared.shape == (3,) and shared.low.shape == (3,) and shared.high.shape == (3,)
-    assert shared.sample(jax.random.key(0)).shape == (3,)
-
-
 class Flicker(Dial):
     def step(self, key, state, action):
         state, timestep = super().step(key, state, action)

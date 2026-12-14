@@ -62,13 +62,10 @@ class Wrapper(Environment):
     def close(self, state):
         self._env.close(getattr(state, "unwrapped", state))
 
-    def find(self, cls: type):
-        env = self
+    def wraps(self, cls: type) -> bool:
+        env = self._env
         while isinstance(env, Wrapper):
             if isinstance(env, cls):
-                return env
+                return True
             env = env._env
-        return env if isinstance(env, cls) else None
-
-    def wraps(self, cls: type) -> bool:
-        return self._env.find(cls) is not None if isinstance(self._env, Wrapper) else isinstance(self._env, cls)
+        return isinstance(env, cls)
