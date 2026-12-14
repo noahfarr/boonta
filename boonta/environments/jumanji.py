@@ -2,7 +2,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from boonta.utils import Array, Key, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key
 
 from .environment import Environment
 from .spaces import Space

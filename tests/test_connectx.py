@@ -16,7 +16,7 @@ from boonta.environments.wrappers import (
     TransformReward,
     Vectorize,
 )
-from boonta.utils import Timestep
+from boonta import Timestep
 
 
 def lines(board, piece, inarow):

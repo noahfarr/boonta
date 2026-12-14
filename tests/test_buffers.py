@@ -6,7 +6,7 @@ from flax import struct
 
 from boonta.buffers import (every_step, importance_weights, make_episode_buffer,
                             make_prioritised_episode_buffer)
-from boonta.utils import Trajectory
+from boonta import Trajectory
 
 ROWS, TIME, LENGTH, BATCH, EPISODE = 2, 32, 4, 256, 5
 

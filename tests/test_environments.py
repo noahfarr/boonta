@@ -29,7 +29,8 @@ from boonta.environments.wrappers import (MCP, PBRS, Batched, ChunkAction, ClipA
                                           TransformAction, TransformObservation,
                                           TransformReward, UED, Vectorize,
                                           Wrapper)
-from boonta.utils import Timestep, get_partition_spec
+from boonta import Timestep
+from boonta.utils import get_partition_spec
 
 from dummies import Corridor, Dial, Team, recall, reach
 

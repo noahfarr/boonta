@@ -1,7 +1,8 @@
 import jax
 import jax.numpy as jnp
 
-from boonta.utils import Array, Key, PyTree, Timestep, broadcast
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree, broadcast
 
 from .vectorize import Vectorize
 

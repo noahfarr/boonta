@@ -41,15 +41,11 @@ from .quantization import (
 from .checkpoint import filter_tree, load_checkpoint, resolve_checkpoint, save_checkpoint
 from .system_monitor import SystemMonitor
 from .sharding import get_partition_spec, mesh
-from .timestep import Timestep
-from .trajectory import Trajectory
 from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
     "QuantizedArray",
-    "Timestep",
-    "Trajectory",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",

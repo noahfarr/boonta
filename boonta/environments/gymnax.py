@@ -6,7 +6,8 @@ import jax.numpy as jnp
 import numpy as np
 from flax import struct
 
-from boonta.utils import Array, Key, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key
 
 from .environment import Environment
 from .spaces import Space

@@ -10,10 +10,11 @@ import pytest
 from jax.sharding import PartitionSpec as P
 
 import zoo
-from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.algorithms.wrappers.population import Population
 from boonta.environments.wrappers import ChunkAction
-from boonta.utils import Timestep, Trajectory, remove_feature_axis
+from boonta import Timestep, Trajectory
+from boonta.utils import remove_feature_axis
 from dummies import (Team, corridor, demonstrations, match, reach, recall,
                      recall_continuous, tallied)
 

@@ -35,7 +35,7 @@ A field that holds one row per environment is tagged `struct.field(metadata={"pa
 
 `trajectory` is a `Trajectory(timesteps, actions, aux, initial_carry, carry)`. `timesteps` holds `T + 1` timesteps and `actions` holds the `T` actions taken between them. Named properties (`observations`, `next_observations`, `rewards`, `terminations`, `truncations`, `dones`, `next_dones`, `timestep`) do the shifting. `aux` is the dict `step` returned, such as `log_prob` and `value`. Every leaf has time on axis 0 and batch/env on axis 1: `(num_steps + 1, num_envs, ...)` for `timesteps` and `(num_steps, num_envs, ...)` for `actions` and `aux`.
 
-On-policy advantages come from [`advantage_estimators.generalized_advantage_estimator`](advantage_estimators.py). It accumulates in fp32 whatever the critic's dtype.
+On-policy advantages come from [`target_estimators.generalized_advantage_estimator`](../target_estimators.py). It accumulates in fp32 whatever the critic's dtype.
 
 ## Minibatches across devices
 
@@ -62,7 +62,7 @@ Every algorithm takes `auxiliary_losses: tuple[Callable, ...]` and adds each one
 - Recurrent algorithms also pass `dones` and `carry`, the carry that was live when the loss ran.
 - SAC, REPPO and IQL pass their actor's values.
 
-A loss takes `**kwargs` and reads only what it needs. `variables` holds every collection the forward pass returned, so `variables["intermediates"]["features"]` is what the head saw. [`auxiliary_losses.py`](auxiliary_losses.py) has two real ones, `DR3` and `Anchor`. A minimal loss, from [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py):
+A loss takes `**kwargs` and reads only what it needs. `variables` holds every collection the forward pass returned, so `variables["intermediates"]["features"]` is what the head saw. [`auxiliary_losses.py`](../auxiliary_losses.py) has two real ones, `DR3` and `Anchor`. A minimal loss, from [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py):
 
 ```python
 def energy(weight):

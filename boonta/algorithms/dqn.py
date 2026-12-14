@@ -9,9 +9,8 @@ import optax
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
+from boonta import Timestep, Trajectory
 from boonta.utils import (
-    Timestep,
-    Trajectory,
     add_feature_axis,
     canonicalize_dtype,
     conditional_update,

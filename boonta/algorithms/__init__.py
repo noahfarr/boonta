@@ -1,5 +1,4 @@
 from .algorithm import Algorithm
-from .auxiliary_losses import DR3, Anchor
 from .bc import BC
 from .dqn import DQN
 from .eggroll import EGGROLL
@@ -20,7 +19,6 @@ from .sac import SAC
 __all__ = [
     "BC",
     "DQN",
-    "DR3",
     "EGGROLL",
     "FlowGRPO",
     "GRPO",
@@ -30,7 +28,6 @@ __all__ = [
     "REPPO",
     "SAC",
     "Algorithm",
-    "Anchor",
     "RecurrentBC",
     "RecurrentDQN",
     "RecurrentGRPO",

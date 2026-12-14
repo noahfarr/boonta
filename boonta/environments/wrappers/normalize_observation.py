@@ -5,7 +5,8 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
-from boonta.utils import Array, Key, PyTree, Timestep, broadcast
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree, broadcast
 
 from .vectorize import Vectorize
 from .wrapper import Wrapper, WrapperState

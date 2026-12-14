@@ -8,7 +8,8 @@ import lox
 import optax
 from flax import struct
 
-from boonta.utils import Timestep, Trajectory, remove_time_axis
+from boonta import Timestep, Trajectory
+from boonta.utils import remove_time_axis
 from boonta.utils.typing import Array, Key, PyTree
 
 

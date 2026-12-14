@@ -507,7 +507,8 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
     from boonta.networks import LoRA, Network, Qwen3, Unembed
     from boonta.networks.pretrained import init_fn
     from boonta.podracers.anakin import AnakinState
-    from boonta.utils import Timestep, get_partition_spec, mesh, quantize
+    from boonta import Timestep
+    from boonta.utils import get_partition_spec, mesh, quantize
 
     qwen3 = Qwen3(features=32, num_layers=2, num_heads=4, num_groups=2, head_dim=8,
                   hidden_dim=48, max_wavelength=10000.0, context_length=16)

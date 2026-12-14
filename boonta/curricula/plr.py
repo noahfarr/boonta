@@ -7,11 +7,12 @@ import lox
 from flax import struct
 
 from boonta.algorithms import Algorithm
-from boonta.algorithms.advantage_estimators import generalized_advantage_estimator
+from boonta.target_estimators import generalized_advantage_estimator
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Array, Key, PyTree, Trajectory
+from boonta import Trajectory
+from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 
 

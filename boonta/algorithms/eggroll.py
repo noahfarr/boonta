@@ -18,7 +18,8 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
+from boonta import Timestep, Trajectory
+from boonta.utils import Array, Key, PyTree
 
 
 @struct.dataclass(frozen=True)

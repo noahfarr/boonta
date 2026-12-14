@@ -2,7 +2,8 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
-from boonta.utils import Array, Key, Timestep, broadcast
+from boonta import Timestep
+from boonta.utils import Array, Key, broadcast
 
 from .wrapper import Wrapper, WrapperState
 

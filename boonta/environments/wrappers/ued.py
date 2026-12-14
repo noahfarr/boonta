@@ -3,7 +3,8 @@ import jax.numpy as jnp
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Array, Key, PyTree, Timestep, broadcast
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree, broadcast
 
 from .wrapper import Wrapper, WrapperState
 

@@ -9,15 +9,8 @@ from boonta.algorithms import Algorithm
 from flax import struct
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
-from boonta.utils import (
-    Array,
-    Key,
-    PyTree,
-    Timestep,
-    Trajectory,
-    canonicalize_dtype,
-    get_partition_spec,
-)
+from boonta import Timestep, Trajectory
+from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Lap, Pit

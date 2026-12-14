@@ -21,7 +21,8 @@ from boonta.loggers.orbax import OrbaxLogger
 from boonta.networks import Network, SquashedGaussian
 from boonta.networks.layers import Parameter
 from boonta.podracers import anakin
-from boonta.utils import Timestep, load_checkpoint, mesh
+from boonta import Timestep
+from boonta.utils import load_checkpoint, mesh
 from tests import zoo
 
 @struct.dataclass(frozen=True)

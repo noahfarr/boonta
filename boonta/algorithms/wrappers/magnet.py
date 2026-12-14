@@ -4,7 +4,8 @@ import jax
 import lox
 from flax import struct
 
-from boonta.utils import Array, Key, PyTree, Timestep, Trajectory
+from boonta import Timestep, Trajectory
+from boonta.utils import Array, Key, PyTree
 
 from .wrapper import Wrapper, WrapperState
 

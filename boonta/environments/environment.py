@@ -3,7 +3,8 @@ from typing import Generic, TypeVar
 
 import jax.numpy as jnp
 
-from boonta.utils import Array, Key, PyTree, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree
 
 from .spaces import Space
 

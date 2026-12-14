@@ -18,7 +18,7 @@ from boonta.networks.perturbations import (
     shift,
     vector_paths,
 )
-from boonta.utils import Timestep, Trajectory
+from boonta import Timestep, Trajectory
 from hangar.recipes.eggroll_gymnax import mlp
 
 

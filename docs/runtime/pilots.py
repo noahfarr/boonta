@@ -22,7 +22,8 @@ from boonta.networks import (ActorCritic, Categorical, EpsilonGreedy,
 from boonta.podracers.anakin import Anakin, AnakinConfig
 from boonta.podracers.quadinaros import Quadinaros, QuadinarosConfig
 from boonta.podracers.sebulba import Sebulba, SebulbaConfig
-from boonta.utils import Trajectory, mesh
+from boonta import Trajectory
+from boonta.utils import mesh
 
 @struct.dataclass(frozen=True)
 class BundledState:

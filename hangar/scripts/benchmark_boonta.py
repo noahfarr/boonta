@@ -18,7 +18,7 @@ from hydra.utils import instantiate
 from boonta.algorithms.wrappers import Wrapper as AlgorithmWrapper
 from boonta.environments.wrappers import Wrapper as EnvironmentWrapper
 from boonta.podracers.podracer import Lap, Pit
-from boonta.utils import Trajectory
+from boonta import Trajectory
 from hangar import recipes
 
 def compose(overrides):

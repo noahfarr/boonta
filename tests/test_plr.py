@@ -12,7 +12,8 @@ from boonta.environments.wrappers import (RecordEpisodeStatistics,
                                           SameStepAutoReset)
 from boonta.networks import ActorCritic, Network
 from boonta.podracers import anakin
-from boonta.utils import Timestep, Trajectory, mesh
+from boonta import Timestep, Trajectory
+from boonta.utils import mesh
 from dummies import Dial
 
 

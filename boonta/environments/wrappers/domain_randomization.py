@@ -3,7 +3,8 @@ from typing import Any
 
 import jax
 
-from boonta.utils import Array, Key, PyTree, Timestep
+from boonta import Timestep
+from boonta.utils import Array, Key, PyTree
 
 from .wrapper import Wrapper
 

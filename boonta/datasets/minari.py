@@ -6,7 +6,8 @@ import numpy as np
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta.utils import Key, Timestep, Trajectory, canonicalize_dtype
+from boonta import Timestep, Trajectory
+from boonta.utils import Key, canonicalize_dtype
 
 
 @struct.dataclass(frozen=True)

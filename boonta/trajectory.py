@@ -1,8 +1,9 @@
 import jax
 from flax import struct
 
+from boonta.utils.typing import Array, PyTree
+
 from .timestep import Timestep
-from .typing import Array, PyTree
 
 
 @struct.dataclass(frozen=True)
