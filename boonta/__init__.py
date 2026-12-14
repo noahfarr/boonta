@@ -1,16 +1,4 @@
-__all__ = [
-    "Timestep",
-    "Trajectory",
-]
+from .timestep import Timestep
+from .trajectory import Trajectory
 
-
-def __getattr__(name):
-    if name == "Timestep":
-        from .timestep import Timestep
-
-        return Timestep
-    if name == "Trajectory":
-        from .trajectory import Trajectory
-
-        return Trajectory
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+__all__ = ["Timestep", "Trajectory"]
