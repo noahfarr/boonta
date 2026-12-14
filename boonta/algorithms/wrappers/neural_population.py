@@ -134,18 +134,12 @@ class NeuralPopulation(Wrapper):
         algorithm_state = self.algorithm.update(state.algorithm_state, key, transitions)
         return state.replace(algorithm_state=algorithm_state)
 
-    def split(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:
-        algorithm, algorithm_state = self.algorithm, state.algorithm_state
-        while isinstance(algorithm, Wrapper) and not hasattr(algorithm, "split"):
-            algorithm, algorithm_state = (
-                algorithm.algorithm,
-                algorithm_state.algorithm_state,
-            )
+    def unwrap(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:
         blank = jnp.zeros((self.size,), jnp.float32)
         return {
             f"policy:{index}": (
-                Conditioned(algorithm, self.size),
-                (algorithm_state, state.strategies[index], blank),
+                Conditioned(self.algorithm, self.size),
+                (state.algorithm_state, state.strategies[index], blank),
             )
             for index in range(1, self.size)
         }

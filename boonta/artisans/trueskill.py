@@ -54,23 +54,14 @@ class Agent:
     state: PyTree = None
 
     def tree_flatten_with_keys(self):
-        algorithm, state = self.algorithm, self.state
-        while isinstance(algorithm, AlgorithmWrapper) and not hasattr(
-            algorithm, "split"
-        ):
-            algorithm, state = algorithm.algorithm, state.algorithm_state
-        if hasattr(algorithm, "split"):
-            children = [
-                (jax.tree_util.DictKey(name), Agent(child_alg, child_state))
-                for name, (child_alg, child_state) in algorithm.split(state).items()
-            ]
-            return children, tuple(k.key for k, _ in children)
-        return [(jax.tree_util.DictKey(""), Agent(algorithm, state))], None
+        children = [
+            (jax.tree_util.DictKey(name), Agent(algorithm, state))
+            for name, (algorithm, state) in self.algorithm.unwrap(self.state).items()
+        ]
+        return children, tuple(k.key for k, _ in children)
 
     @classmethod
     def tree_unflatten(cls, aux, children):
-        if aux is None:
-            return children[0]
         return dict(zip(aux, children, strict=True))
 
 

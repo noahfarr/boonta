@@ -100,7 +100,7 @@ class Population(Wrapper):
         )
         return state.replace(algorithm_states=algorithm_states)
 
-    def split(self, state: PopulationState) -> dict[str, tuple[object, PyTree]]:
+    def unwrap(self, state: PopulationState) -> dict[str, tuple[object, PyTree]]:
         return {
             f"member:{index}": (
                 self.algorithm,

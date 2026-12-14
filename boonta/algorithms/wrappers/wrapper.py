@@ -40,6 +40,9 @@ class Wrapper:
     def update(self, state, key: Key, transitions: Transition):
         return self.algorithm.update(state, key, transitions)
 
+    def unwrap(self, state) -> dict[str, tuple[Algorithm, PyTree]]:
+        return {"": (self.algorithm, state.algorithm_state)}
+
     def wraps(self, cls: type) -> bool:
         algorithm = self.algorithm
         while isinstance(algorithm, Wrapper):
