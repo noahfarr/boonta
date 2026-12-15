@@ -35,7 +35,9 @@ class TCOState(WrapperState):
 class TCO(Wrapper):
     """Trains the wrapped algorithm under a cost budget, with a cost critic and a learned price.
 
-    The cost of a trajectory has one entry per transition, on its leading time axis. The cost
+    The task is continuing: costs are rates, averaged over the steps to come. The price moves
+    with the target policy's cost from the environments' latest first observations. The cost of a
+    trajectory has one entry per transition, on its leading time axis. The cost
     critic is an ensemble with its members on a leading axis, and learns from its own buffer,
     which samples one transition at a time. Under renewal it predicts, per cost channel, the
     cost of a fresh block and of one already broken, and the channels count with their weights.
@@ -53,12 +55,10 @@ class TCO(Wrapper):
     critic_network: nn.Module = None
     optimizer: optax.GradientTransformation = None
     gamma: float = 0.99
-    continuing: bool = True
     tau: float = 1.0
     huber_delta: float = 1.0
     updates_per_step: int = 1
     buffer: Buffer = None
-    behaviour_dual: bool = False
     renewal_block: int = 1
     channel_weights: tuple[float, ...] = (1.0,)
 
@@ -138,8 +138,6 @@ class TCO(Wrapper):
             obs = jax.tree.map(lambda leaf: leaf[0], batch.observations)
             next_obs = jax.tree.map(lambda leaf: leaf[0], batch.next_observations)
             action = batch.actions[0]
-            terminated = batch.terminations[0]
-            truncated = batch.truncations[0]
             costs = self.cost(batch)[0].astype(jnp.float32)
             next_action = self.algorithm.network.apply(
                 state.algorithm_state.params,
@@ -154,33 +152,24 @@ class TCO(Wrapper):
                     axis=0,
                 )
             )
-            alive = 1.0 if self.continuing else 1.0 - terminated
-            mask = (
-                jnp.ones_like(terminated, jnp.float32)
-                if self.continuing
-                else 1.0 - truncated
-            )
             if renewal:
                 # a broken channel pays its cost and continues latched until the block renews
                 broken = (costs > 0.0).astype(jnp.float32)
                 fresh, latched = jnp.split(jnp.maximum(0.0, next_raw), 2, axis=-1)
-                alive = alive if self.continuing else alive[..., None]
                 renews = 1.0 / self.renewal_block
-                latched_target = (
-                    self.gamma * alive * (renews * fresh + (1.0 - renews) * latched)
+                latched_target = self.gamma * (
+                    renews * fresh + (1.0 - renews) * latched
                 )
                 fresh_target = (
                     broken * (costs + latched_target)
-                    + (1.0 - broken) * self.gamma * alive * fresh
+                    + (1.0 - broken) * self.gamma * fresh
                 )
                 targets = jnp.concatenate([fresh_target, latched_target], axis=-1)
                 target_value = fresh_target @ weights
             else:
-                next_cost = jnp.maximum(0.0, next_raw[..., 0])
-                targets = (
-                    (1.0 - self.gamma) * costs + self.gamma * next_cost
-                    if self.continuing
-                    else costs + self.gamma * alive * next_cost
+                # the cost rate: a discounted average over the steps to come
+                targets = (1.0 - self.gamma) * costs + self.gamma * jnp.maximum(
+                    0.0, next_raw[..., 0]
                 )
                 target_value = targets
 
@@ -196,24 +185,15 @@ class TCO(Wrapper):
                 if renewal:
                     errors = jnp.mean(errors, axis=-1)
                     values = jnp.maximum(0.0, jnp.split(raw, 2, axis=-1)[0]) @ weights
-                # summed over the members, each averaged over the transitions that count
-                loss = jnp.sum(errors * mask) / jnp.maximum(jnp.sum(mask), 1.0)
+                # summed over the members, each averaged over the transitions
+                loss = jnp.sum(jnp.mean(errors.reshape(errors.shape[0], -1), axis=-1))
                 return loss, (variables, jnp.mean(values, axis=0))
 
             (loss, (variables, value)), grads = jax.value_and_grad(
                 critic_loss_fn, has_aux=True, allow_int=True
             )(critic_params)
-            count = jnp.maximum(jnp.sum(mask), 1.0)
-            residual = target_value - value
-            target_variance = (
-                jnp.sum(
-                    (target_value - jnp.sum(target_value * mask) / count) ** 2 * mask
-                )
-                / count
-            )
-            residual_variance = (
-                jnp.sum((residual - jnp.sum(residual * mask) / count) ** 2 * mask)
-                / count
+            explained_variance = 1.0 - jnp.var(target_value - value) / (
+                jnp.var(target_value) + 1e-8
             )
             updates, critic_state = self.optimizer.update(
                 grads["params"], critic_state, critic_params["params"]
@@ -239,7 +219,7 @@ class TCO(Wrapper):
             )
             return (critic_params, target_critic_params, critic_state), (
                 loss,
-                1.0 - residual_variance / (target_variance + 1e-8),
+                explained_variance,
                 optax.tree.norm(grads["params"]),
             )
 
@@ -261,7 +241,7 @@ class TCO(Wrapper):
 
         price = jnp.exp(state.log_price)
         # a block's cost is already a total; a per-step cost adds up over the horizon
-        horizon = 1.0 if renewal or not self.continuing else 1.0 / (1.0 - self.gamma)
+        horizon = 1.0 if renewal else 1.0 / (1.0 - self.gamma)
         has_reward_weight = hasattr(self.algorithm, "reward_weight")
         cost_weight = price / (1.0 + price) if has_reward_weight else price
 
@@ -289,15 +269,12 @@ class TCO(Wrapper):
         ).sample(seed=spend_key)
         reset_raw = self.critic_network.apply(critic_params, reset_obs, reset_action)
         if renewal:
-            block_scale = (
-                self.renewal_block * (1.0 - self.gamma) if self.continuing else 1.0
-            )
+            block_scale = self.renewal_block * (1.0 - self.gamma)
             fresh = jnp.maximum(0.0, jnp.split(reset_raw, 2, axis=-1)[0]) @ weights
             target_cost = jnp.mean(block_scale * jnp.max(fresh, axis=0))
         else:
             target_cost = jnp.mean(jnp.maximum(0.0, jnp.max(reset_raw[..., 0], axis=0)))
 
-        spent = behaviour_cost if self.behaviour_dual else target_cost
         lox.log(
             {
                 "tco/price": price,
@@ -313,7 +290,7 @@ class TCO(Wrapper):
             }
         )
         updates, price_state = self.price_optimizer.update(
-            self.budget - spent, state.price_state, state.log_price
+            self.budget - target_cost, state.price_state, state.log_price
         )
         return state.replace(
             algorithm_state=algorithm_state,

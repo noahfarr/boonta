@@ -697,33 +697,6 @@ class AirHockeyState:
     steps: Array
     block: Array
     violated: Array
-    params: "ServeParams | None" = None
-
-
-@struct.dataclass
-class ServeParams:
-    puck_position: Array
-    puck_velocity: Array
-
-
-def uniform_serve(
-    num_envs: int,
-    max_x: float = 0.7,
-    max_y: float = TABLE_WIDTH / 2.0 - 0.1,
-    max_speed: float = 2.0,
-):
-    def randomize(key: Key, params: ServeParams | None) -> ServeParams:
-        del params
-        position_key, direction_key, speed_key = jax.random.split(key, 3)
-        position = jax.random.uniform(
-            position_key, (num_envs, 2), minval=-1.0, maxval=1.0
-        ) * jnp.array([max_x, max_y])
-        angle = jax.random.uniform(direction_key, (num_envs,), maxval=2.0 * jnp.pi)
-        speed = jax.random.uniform(speed_key, (num_envs,), maxval=max_speed)
-        velocity = speed[:, None] * jnp.stack([jnp.cos(angle), jnp.sin(angle)], axis=-1)
-        return ServeParams(puck_position=position, puck_velocity=velocity)
-
-    return randomize
 
 
 class AirHockey(Environment):
@@ -866,12 +839,9 @@ class AirHockey(Environment):
             initialized, state.start_side, jnp.where(choice == 0, -1.0, 1.0)
         )
         x = raw_x * side
-        velocity = jnp.zeros((self.num_envs, 2), jnp.float32)
-        if state.params is not None:
-            (x, y), velocity = state.params.puck_position.T, state.params.puck_velocity
         qpos = jnp.broadcast_to(self._default_qpos, state.qpos.shape)
         qpos = qpos.at[:, self._puck].set(jnp.stack([x, y, jnp.zeros_like(x)], axis=-1))
-        qvel = jnp.zeros_like(state.qvel).at[:, self._puck[:2]].set(velocity)
+        qvel = jnp.zeros_like(state.qvel)
         joints = qpos[:, self._joints]
         zeros = jnp.zeros_like(joints)
         start_side = jnp.where(x < 0, 1.0, -1.0)
@@ -897,7 +867,6 @@ class AirHockey(Environment):
             steps=jnp.zeros_like(state.steps),
             block=jnp.where(initialized, state.block, 0),
             violated=state.violated & initialized[:, None, None],
-            params=state.params,
         )
         state = jax.tree.map(
             lambda new, old: jnp.where(

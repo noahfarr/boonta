@@ -511,7 +511,6 @@ def charged(
     cost=lambda trajectory: jnp.zeros_like(trajectory.rewards),
     budget=0.1,
     target_temperature=0.0,
-    continuing=True,
     num_envs=32,
 ):
     """Wraps an algorithm in TCO under the given cost and budget."""
@@ -525,7 +524,6 @@ def charged(
             target_temperature=target_temperature,
             critic_network=critics(),
             optimizer=adam(),
-            continuing=continuing,
             updates_per_step=4,
             buffer=transitions(num_envs),
         )

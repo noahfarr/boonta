@@ -164,7 +164,6 @@ def make(
             target_temperature=target_temperature,
             optimizer=_optimizer(critic_learning_rate, max_grad_norm, weight_decay),
             gamma=algorithm.gamma,
-            continuing=True,
             tau=cost_tau,
             updates_per_step=cost_updates_per_step,
             # the cost critic learns one transition at a time

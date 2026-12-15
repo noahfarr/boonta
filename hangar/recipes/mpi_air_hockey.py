@@ -47,7 +47,6 @@ def make(
     model_width: int = 1024,
     game_reward: float = 1.0,
     constrained: bool = True,
-    renewal: bool = False,
     points: float = 1.0,
     penalty_learning_rate: float = 0.0003,
     initial_penalty: float = 1.0,
@@ -56,7 +55,7 @@ def make(
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = TransformReward(env, lambda reward: game_reward * reward)
     env = LogInfo(env, keys=("reach",))
-    env = Centralized(RawActions(env), renewal)
+    env = Centralized(RawActions(env), renewal=False)
     seats, obs_dim = env.observation_space().shape
     _, action_dim = env.action_space().shape
 
