@@ -112,6 +112,7 @@ tensorboard = [
     "tensorboardx>=2.6",
 ]
 trackio = [
+    "huggingface-hub>=1.31",
     "trackio>=0.47.0",
 ]
 trueskill = [
