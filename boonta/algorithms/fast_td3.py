@@ -71,8 +71,6 @@ class FastTD3State:
     target_critic_params: PyTree
     actor_optimizer_state: optax.OptState
     critic_optimizer_state: optax.OptState
-    noise_scales: Array = struct.field(metadata={"partition_spec": P("data")})
-    exploration_noise: Array = struct.field(metadata={"partition_spec": P("data")})
     buffer_state: BufferState = struct.field(metadata={"partition_spec": P("data")})
 
 
@@ -118,14 +116,21 @@ class FastTD3:
             seed=jax.random.fold_in(actor_key, 1)
         )
         critic_params = self.critic.init(critic_key, timestep.obs, action)
-        noise_scales = _sample_noise_scales(
-            noise_key,
-            timestep.reward.shape,
-            self.std_min,
-            self.std_max,
-            self.log_uniform_noise,
-        )
-        octaves = max(1, self.pink_octaves)
+        # each environment explores with its own noise scale and its own pink noise
+        carry = {
+            "noise_scales": _sample_noise_scales(
+                noise_key,
+                timestep.reward.shape,
+                self.std_min,
+                self.std_max,
+                self.log_uniform_noise,
+            ),
+            "exploration_noise": jax.random.normal(
+                init_noise_key,
+                (*action.shape, max(1, self.pink_octaves)),
+                action.dtype,
+            ),
+        }
 
         state = FastTD3State(
             update_step=jnp.array(0, dtype=jnp.int32),
@@ -134,17 +139,11 @@ class FastTD3:
             target_critic_params=critic_params,
             actor_optimizer_state=self.actor_optimizer.init(actor_params["params"]),
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
-            noise_scales=noise_scales,
-            exploration_noise=jax.random.normal(
-                init_noise_key,
-                (*action.shape, octaves),
-                action.dtype,
-            ),
             buffer_state=self.buffer.init(
                 jax.tree.map(remove_batch_axis, (timestep, action, {}))
             ),
         )
-        return state, None
+        return state, carry
 
     def step(
         self,
@@ -157,12 +156,12 @@ class FastTD3:
         action_key, noise_key, resample_key = jax.random.split(key, 3)
         fresh = _sample_noise_scales(
             resample_key,
-            state.noise_scales.shape,
+            carry["noise_scales"].shape,
             self.std_min,
             self.std_max,
             self.log_uniform_noise,
         )
-        noise_scales = jnp.where(timestep.done, fresh, state.noise_scales)
+        noise_scales = jnp.where(timestep.done, fresh, carry["noise_scales"])
 
         dist = self.actor.apply(state.params, timestep.obs, temperature=0.0)
         target_action = dist.sample(seed=action_key)
@@ -171,7 +170,7 @@ class FastTD3:
         eps = jax.random.normal(
             noise_key, (*target_action.shape, octaves), target_action.dtype
         )
-        advanced = poles * state.exploration_noise + jnp.sqrt(1.0 - poles**2) * eps
+        advanced = poles * carry["exploration_noise"] + jnp.sqrt(1.0 - poles**2) * eps
         noise_state = jnp.where(timestep.done[..., None, None], eps, advanced)
         noise = jnp.sum(noise_state, axis=-1) / jnp.sqrt(jnp.float32(octaves))
         scale = noise_scales[..., None] * temperature
@@ -181,8 +180,8 @@ class FastTD3:
             self.action_high,
         )
         return (
-            state.replace(noise_scales=noise_scales, exploration_noise=noise_state),
-            carry,
+            state,
+            {"noise_scales": noise_scales, "exploration_noise": noise_state},
             action,
             {},
         )

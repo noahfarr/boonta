@@ -1,8 +1,0 @@
-# @package artifacts.pool
-_target_: hangar.recipes.air_hockey.Pool
-name: pool
-num_steps: ${num_steps}
-num_epochs: ${num_epochs}
-num_games: 8
-steps_per_game: 2000
-log_dir: ${hydra:runtime.output_dir}/pool
