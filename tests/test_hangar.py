@@ -494,14 +494,9 @@ TRAINED_WITH = [
 
 
 def finish(run_dir, overrides, status=JobStatus.COMPLETED):
-    config = OmegaConf.create(
-        {
-            "hydra": {
-                "runtime": {"output_dir": str(run_dir)},
-                "overrides": {"task": list(overrides)},
-            }
-        }
-    )
+    (run_dir / ".hydra").mkdir(parents=True, exist_ok=True)
+    OmegaConf.save(OmegaConf.create(list(overrides)), run_dir / ".hydra/overrides.yaml")
+    config = OmegaConf.create({"hydra": {"runtime": {"output_dir": str(run_dir)}}})
     Debrief().on_job_end(config, SimpleNamespace(status=status))
 
 

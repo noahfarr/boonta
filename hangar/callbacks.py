@@ -23,55 +23,33 @@ DROPPED_OVERRIDES = (
 )
 
 
-def _evaluation_overrides(overrides) -> list[str]:
-    return [
-        override
-        for override in overrides
-        if re.split(r"[./=]", override.lstrip("+~"))[0] not in DROPPED_OVERRIDES
-    ]
-
-
-def _command(program, arguments) -> str:
-    return " \\\n    ".join(
-        [program, *(shlex.quote(argument) for argument in arguments)]
-    )
-
-
 class Debrief(Callback):
     def on_job_end(self, config, job_return, **kwargs) -> None:
-        run_dir = config.hydra.runtime.output_dir
-        if (
-            job_return.status != JobStatus.COMPLETED
-            or jax.process_index() != 0
-            or not (Path(run_dir) / "checkpoints").is_dir()
-        ):
-            return
-        command = _command(
-            "boonta evaluate",
-            [
-                f"checkpoint={run_dir}",
-                *_evaluation_overrides(config.hydra.overrides.task),
-            ],
-        )
-        print(f"\nEvaluate this run with:\n\n  {command}\n", flush=True)
+        if job_return.status == JobStatus.COMPLETED and jax.process_index() == 0:
+            self.brief(
+                "this run", "boonta evaluate", [Path(config.hydra.runtime.output_dir)]
+            )
 
     def on_multirun_end(self, config, **kwargs) -> None:
-        if not config.hydra.sweeper._target_.endswith(".BasicSweeper"):
-            return
-        sweep_dir = Path(config.hydra.sweep.dir).resolve()
-        run_dirs = sorted(
-            (path for path in sweep_dir.iterdir() if (path / "checkpoints").is_dir()),
-            key=lambda path: (len(path.name), path.name),
-        )
+        if config.hydra.sweeper._target_.endswith(".BasicSweeper"):
+            run_dirs = sorted(
+                Path(config.hydra.sweep.dir).resolve().iterdir(),
+                key=lambda path: (len(path.name), path.name),
+            )
+            self.brief("this multirun", "boonta evaluate -m", run_dirs)
+
+    def brief(self, what, program, run_dirs) -> None:
         groups = {}
         for run_dir in run_dirs:
-            overrides = OmegaConf.load(run_dir / ".hydra" / "overrides.yaml")
-            groups.setdefault(tuple(_evaluation_overrides(overrides)), []).append(
-                str(run_dir)
-            )
+            if (run_dir / "checkpoints").is_dir():
+                overrides = [
+                    override
+                    for override in OmegaConf.load(run_dir / ".hydra/overrides.yaml")
+                    if re.split(r"[./=]", override.lstrip("+~"))[0]
+                    not in DROPPED_OVERRIDES
+                ]
+                groups.setdefault(tuple(overrides), []).append(str(run_dir))
         for overrides, checkpoints in groups.items():
-            command = _command(
-                "boonta evaluate -m",
-                [f"checkpoint={','.join(checkpoints)}", *overrides],
-            )
-            print(f"\nEvaluate this multirun with:\n\n  {command}\n", flush=True)
+            arguments = [f"checkpoint={','.join(checkpoints)}", *overrides]
+            command = " \\\n    ".join([program, *map(shlex.quote, arguments)])
+            print(f"\nEvaluate {what} with:\n\n  {command}\n", flush=True)
