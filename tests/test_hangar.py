@@ -26,7 +26,7 @@ from omegaconf import OmegaConf
 
 from boonta.algorithms.wrappers import RND
 from hangar import recipes, system_monitor
-from hangar.debrief import Debrief
+from hangar.callbacks import Debrief
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"

@@ -24,6 +24,7 @@ defaults:
       - dashboard
       - orbax
   - artifact: checkpoint
+  - callback: [debrief]
   - curriculum: default
   - recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best
@@ -37,6 +38,3 @@ hydra:
     loggers:
       absl:
         level: WARNING
-  callbacks:
-    debrief:
-      _target_: hangar.debrief.Debrief
