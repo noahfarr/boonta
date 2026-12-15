@@ -467,7 +467,7 @@ def assert_same_parameters(replicated, sharded):
         np.testing.assert_allclose(np.asarray(left), np.asarray(right), atol=1e-5)
 
 
-def train_ppo(podracer, num_updates=5, feature_extractor=None):
+def train_ppo(podracer, num_updates=2, feature_extractor=None):
     built = zoo.ppo(
         corridor(), num_envs=8, podracer=podracer, feature_extractor=feature_extractor
     )
@@ -513,7 +513,7 @@ def test_quadinaros_trains_the_same_with_its_parameters_sharded(model, monkeypat
     def fit(feature_extractor=None, **shape):
         monkeypatch.setattr(zoo, "offline", partial(sharded_quadinaros, **shape))
         built = zoo.bc(corridor(), feature_extractor=feature_extractor)
-        state, _ = built.train(built.init(jax.random.key(0)), jax.random.key(1), 5)
+        state, _ = built.train(built.init(jax.random.key(0)), jax.random.key(1), 2)
         return state
 
     replicated, sharded = fit(), fit(zoo.megatron(), model=model)

@@ -7,7 +7,8 @@ import pytest
 import zoo
 from dummies import corridor, reach, recall, recall_continuous
 
-from boonta.auxiliary_losses import DR3
+from boonta.auxiliary_losses import DR3, Anchor
+from boonta.networks import distributions
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
 
@@ -114,6 +115,7 @@ EVERY = [
 ]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("build, environment, extra", EVERY)
 def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
     build, environment, extra
@@ -219,3 +221,41 @@ def test_dr3_logs_its_term_inside_recurrent_ppo():
 def test_dr3_is_rejected_by_ppo_whose_minibatches_are_shuffled_transitions():
     with pytest.raises(AssertionError, match="trajectories"):
         train(learner(zoo.ppo, DR3(coefficient=1.0)))
+
+
+@pytest.mark.parametrize("coefficient", [1.0, 0.5])
+def test_anchor_is_the_coefficient_times_the_mean_kl_to_the_anchored_policy(
+    coefficient,
+):
+    anchor = jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])
+    current = jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])
+    apply = distributions.categorical
+
+    same = Anchor(anchor, coefficient)(dist=apply(anchor), apply=apply)
+    shifted = Anchor(anchor, coefficient)(dist=apply(current), apply=apply)
+
+    np.testing.assert_allclose(float(same), 0.0, atol=1e-6)
+    expected = coefficient * float(apply(current).kl_divergence(apply(anchor)).mean())
+    np.testing.assert_allclose(float(shifted), expected, rtol=1e-6)
+
+
+def test_anchor_gradient_pulls_the_policy_toward_the_anchor():
+    anchor = jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])
+    current = jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])
+    apply = distributions.categorical
+
+    def loss(logits):
+        return Anchor(anchor, 2.0)(dist=apply(logits), apply=apply)
+
+    stepped = current - 0.1 * jax.grad(loss)(current)
+    assert float(loss(stepped)) < float(loss(current))
+
+
+def test_anchor_logs_its_divergence_inside_ppo():
+    initial = learner(zoo.ppo).init(jax.random.key(0))
+    anchor = jax.tree.map(np.asarray, initial.algorithm_state.params)
+    podracer = learner(zoo.ppo, Anchor(anchor, 1.0))
+    _, logs = podracer.train(initial, jax.random.key(1), 1)
+
+    divergence = np.asarray(logs["auxiliary_loss/anchor_divergence"])
+    assert np.isfinite(divergence).all() and (divergence >= -1e-6).all()

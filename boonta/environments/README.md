@@ -150,4 +150,4 @@ register_targets(
 
 ## Tests
 
-[`tests/test_environments.py`](../../tests/test_environments.py) builds a stack for every wrapper in `STACKS`, around the `Dial` dummy. `test_the_stacks_cover_every_wrapper` fails until a new wrapper is in that list. The stacks then check that `update` reaches the game and that the action mask shows through. A new environment gets a smoke case in `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py). Mark it with `installed(...)` if it needs an optional package, so it skips where the package is missing.
+[`tests/test_environments.py`](../../tests/test_environments.py) builds a stack for every wrapper in `STACKS`, around the `Dial` dummy. `test_the_stacks_cover_every_wrapper` fails until a new wrapper is in that list. The stacks then check that `update` reaches the game and that the action mask shows through. A new environment gets a smoke case in `CASES` in [`tests/test_hangar.py`](../../tests/test_hangar.py). Mark it with `installed(...)` if it needs an optional package, so it skips where the package is missing.

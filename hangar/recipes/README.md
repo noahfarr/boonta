@@ -155,7 +155,7 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 ## Add a recipe
 
 1. Copy the closest recipe to `<algorithm>_<suite>.py` and change what differs, including its `recipe(...)` call.
-2. Add a smoke case to `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py):
+2. Add a smoke case to `CASES` in [`tests/test_hangar.py`](../../tests/test_hangar.py):
 
    ```python
    (("ppo", "gymnax/minatar/breakout", None, False),)

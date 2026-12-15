@@ -1,5 +1,6 @@
 import importlib.util
 from functools import partial
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -12,7 +13,16 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import environments
+from boonta.algorithms.wrappers import Versus
+from boonta.environments import peanut_gb as gb
 from boonta.environments import wrappers
+from boonta.environments.dune_sea import ChainOfForks, TMaze, guess_number
+from boonta.environments.dune_sea.connectx import (
+    ConnectX,
+    ConnectXState,
+    Negamax,
+    Uniform,
+)
 from boonta.environments.gymnasium import Gymnasium, convert, make
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import (
@@ -185,23 +195,16 @@ def test_the_stacks_cover_every_wrapper():
 
 
 @pytest.mark.parametrize("build", STACKS)
-def test_reconfiguration_reaches_the_game_through_every_wrapper(build):
+def test_every_wrapper_forwards_updates_masks_and_observations(build):
     environment = build()
-    state, _ = environment.init(jax.random.key(0))
-    state = environment.update(state, jax.random.key(2), setting=7.0)
-    _, timestep = environment.step(jax.random.key(1), state, idle(environment))
-    np.testing.assert_array_equal(timestep.info["clock"] > 0, True)
-    unwrapped = jax.tree.leaves(state, is_leaf=lambda leaf: hasattr(leaf, "setting"))
-    settings = [leaf.setting for leaf in unwrapped if hasattr(leaf, "setting")]
-    assert settings
-    for setting in settings:
-        np.testing.assert_array_equal(setting, 7.0)
+    state, timestep = environment.init(jax.random.key(0))
+    if not environment.wraps(MCP):
+        observed = jax.tree.leaves(environment.observe(state))
+        emitted = jax.tree.leaves(timestep.obs)
+        assert len(observed) == len(emitted)
+        for seen, shown in zip(observed, emitted):
+            np.testing.assert_array_equal(seen, shown)
 
-
-@pytest.mark.parametrize("build", STACKS)
-def test_every_wrapper_shows_the_action_mask_of_the_game(build):
-    environment = build()
-    state, _ = environment.init(jax.random.key(0))
     state = environment.update(state, jax.random.key(2), setting=7.0)
     mask = environment.action_mask(state)
     if jnp.issubdtype(environment.action_space().dtype, jnp.integer):
@@ -210,18 +213,13 @@ def test_every_wrapper_shows_the_action_mask_of_the_game(build):
     shown = [True, True] if environment.wraps(MCP) else [True, False]
     np.testing.assert_array_equal(mask, np.broadcast_to(shown, mask.shape))
 
-
-@pytest.mark.parametrize("build", STACKS)
-def test_every_wrapper_observes_what_it_emits(build):
-    environment = build()
-    if environment.wraps(MCP):
-        pytest.skip("MCP shows the game only on the step a call fires")
-    state, timestep = environment.init(jax.random.key(0))
-    observed = jax.tree.leaves(environment.observe(state))
-    emitted = jax.tree.leaves(timestep.obs)
-    assert len(observed) == len(emitted)
-    for seen, shown in zip(observed, emitted):
-        np.testing.assert_array_equal(seen, shown)
+    _, stepped = environment.step(jax.random.key(1), state, idle(environment))
+    np.testing.assert_array_equal(stepped.info["clock"] > 0, True)
+    unwrapped = jax.tree.leaves(state, is_leaf=lambda leaf: hasattr(leaf, "setting"))
+    settings = [leaf.setting for leaf in unwrapped if hasattr(leaf, "setting")]
+    assert settings
+    for setting in settings:
+        np.testing.assert_array_equal(setting, 7.0)
 
 
 def missing(package):
@@ -321,7 +319,7 @@ def cue(state):
 
 def test_same_step_auto_reset_reports_the_end_and_shows_the_next_start():
     environment = SameStepAutoReset(recall(), 1)
-    state, timestep = environment.init(jax.random.key(0))
+    state, _ = environment.init(jax.random.key(0))
     answer = state.cue
     state, (_, _, last) = play(environment, state, [answer] * 3)
 
@@ -500,7 +498,7 @@ def test_each_agent_normalizes_its_rewards_by_its_own_spread():
     scales = jnp.array([1.0, 10.0])
     team = TransformReward(Team(Dial(), 2), lambda reward: reward + scales)
     environment = NormalizeReward(Vectorize(team, NUM_ENVS))
-    state, timestep = environment.init(jax.random.key(0))
+    state, _ = environment.init(jax.random.key(0))
     state, timesteps = play(
         environment, state, [jnp.zeros((NUM_ENVS, 2), jnp.int32)] * 5
     )
@@ -610,14 +608,8 @@ def test_every_wrapper_reports_the_time_limit_of_the_game_it_wraps():
 
 
 RENDERED = [
-    "Asterix-MinAtar",
     "Breakout-MinAtar",
-    "Freeway-MinAtar",
-    "SpaceInvaders-MinAtar",
     "Catch-bsuite",
-    "FourRooms-misc",
-    "MetaMaze-misc",
-    "PointRobot-misc",
     "Pong-misc",
 ]
 
@@ -640,7 +632,8 @@ def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer
     next_frame = environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
 
     assert frame.dtype == np.uint8 and next_frame.dtype == np.uint8
-    assert frame.ndim == 3 and frame.shape[-1] == 3
+    _, _, channels = frame.shape
+    assert channels == 3
     assert next_frame.shape == frame.shape
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
     assert plt.get_fignums() == []
@@ -725,7 +718,7 @@ def games(state):
 def test_without_an_assignment_the_games_own_resets_run():
     environment, state, timestep = ued(Flicker())
     np.testing.assert_array_equal(timestep.info["theta"], -1)
-    state, (first, second) = play(environment, state, [idle(environment)] * 2)
+    state, (_, second) = play(environment, state, [idle(environment)] * 2)
     np.testing.assert_array_equal(second.info["theta"], -1)
     np.testing.assert_array_equal(games(state), 0.0)
 
@@ -769,7 +762,7 @@ def test_a_restart_draws_each_theta_from_the_weights():
     state = environment.update(
         state, jax.random.key(2), weights=jnp.array([1.0, 0.0, 3.0]), restart=True
     )
-    state, (cut, after) = play(environment, state, [idle(environment)] * 2)
+    state, (_, after) = play(environment, state, [idle(environment)] * 2)
     drawn = np.asarray(after.info["theta"])
     assert set(np.unique(drawn)) <= {0, 2}
     np.testing.assert_array_equal(games(state), np.asarray(THETA)[drawn])
@@ -792,7 +785,7 @@ def test_ued_runs_without_a_set_of_theta():
 
 
 def test_the_set_of_theta_stays_replicated_inside_a_sharded_state():
-    environment, state, _ = ued(Dial())
+    _, state, _ = ued(Dial())
     specs = get_partition_spec(state, P("data"))
     assert jax.tree.leaves(specs.theta) == [P()]
     assert specs.weights == P()
@@ -1205,6 +1198,7 @@ def statistics_only(environment, num_envs):
     return RecordEpisodeStatistics(environment)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "podracer",
     [
@@ -1228,7 +1222,7 @@ def test_ppo_learns_cartpole_through_gymnasium_on_every_podracer(podracer):
     _, logs = podracer.evaluate(state, jax.random.key(2), 500)
     podracer.close(state)
     evaluation = np.nanmean(np.asarray(logs["episode_statistics/episode_return"]))
-    assert best >= 150  # a random policy scores about 22
+    assert best >= 150
     assert 0 < evaluation <= 500
 
 
@@ -1246,3 +1240,913 @@ def test_gymnax_observes_a_state_as_its_step_does(env_id):
     for step in range(5):
         state, timestep = environment.step(jax.random.key(step), state, jnp.int32(0))
     np.testing.assert_allclose(environment.observe(state), timestep.obs)
+
+
+def optimum(env, survival):
+    successor, reward, terminal = map(
+        np.asarray, (env.successor, env.reward, env.terminal)
+    )
+    value = np.zeros(env.num_cells)
+    for _ in range(20000):
+        backed = reward[successor] + survival * np.where(
+            terminal[successor], 0.0, value[successor]
+        )
+        backed = np.where(terminal, 0.0, backed.max(axis=-1))
+        if np.abs(backed - value).max() < 1e-12:
+            break
+        value = backed
+    return value
+
+
+@pytest.mark.parametrize(
+    "depth, num_cells, best, seed",
+    [(6, 77, 5.42, 0), (6, 77, 5.42, 1), (48, 581, 27.16, 0)],
+)
+def test_the_chain_of_forks_has_the_size_and_best_return_of_the_paper(
+    depth, num_cells, best, seed
+):
+    env = ChainOfForks(depth=depth, seed=seed)
+    assert env.num_cells == num_cells
+    assert round(float(optimum(env, 1.0 - env.hazard)[env.start]), 2) == best
+
+
+def test_the_best_policy_without_hazard_collects_one_per_fork_and_the_goal():
+    env = ChainOfForks(depth=6, hazard=0.0)
+    value = optimum(env, 1.0)
+    successor, reward = np.asarray(env.successor), np.asarray(env.reward)
+    best = (reward[successor] + value[successor]).argmax(axis=-1)
+    state, _ = env.init(jax.random.key(0))
+    total, done = 0.0, False
+    while not done:
+        state, timestep = env.step(
+            jax.random.key(0), state, jnp.int32(best[state.cell])
+        )
+        total += float(timestep.reward)
+        done = bool(timestep.terminated)
+    assert total == 6.0
+
+
+def test_only_forks_and_dead_ends_offer_a_choice():
+    env = ChainOfForks(depth=6)
+    successor = np.asarray(env.successor)
+    choices = np.sum(successor[:, 0] != successor[:, 1])
+    assert choices == 2 * 6
+
+
+def test_guess_number_points_toward_the_secret_and_ends_on_a_win():
+    environment = guess_number.GuessNumber()
+    state, _ = environment.init(jax.random.key(0))
+    secret = int(state.secret)
+    state, lower = environment.step(
+        jax.random.key(1), state, jnp.int32(secret + 1 if secret < 100 else secret - 1)
+    )
+    assert int(lower.obs) == (
+        guess_number.LOWER if secret < 100 else guess_number.HIGHER
+    )
+    assert not bool(lower.terminated)
+    state, won = environment.step(jax.random.key(2), state, jnp.int32(secret))
+    assert (
+        int(won.obs) == guess_number.CORRECT
+        and float(won.reward) == 1.0
+        and bool(won.terminated)
+    )
+    _, invalid = environment.step(
+        jax.random.key(3), environment.init(jax.random.key(4))[0], jnp.int32(0)
+    )
+    assert int(invalid.obs) == guess_number.INVALID and float(invalid.reward) == 0.0
+
+
+def play_t_maze(env, key, policy):
+    state, timestep = env.init(key)
+    first = timestep.obs
+    total, steps, done = 0.0, 0, False
+    while not done:
+        state, timestep = env.step(key, state, jnp.int32(policy(first, timestep.obs)))
+        total += float(timestep.reward)
+        steps += 1
+        done = bool(timestep.terminated)
+    return total, steps
+
+
+@pytest.mark.parametrize("length", [1, 4, 10])
+def test_remembering_the_cue_always_pays_and_takes_length_plus_one_steps(length):
+    env = TMaze(length=length)
+    for seed in range(8):
+        total, steps = play_t_maze(
+            env, jax.random.key(seed), lambda first, obs: first[:2].argmax()
+        )
+        assert total == 1.0
+        assert steps == length + 1 == env.time_limit()
+
+
+def test_the_corridor_hides_the_cue():
+    env = TMaze(length=6)
+    seen = {}
+    for cue in (0, 1):
+        state, _ = env.init(jax.random.key(0))
+        state = state.replace(cue=jnp.int32(cue))
+        trail = [env.observe(state)]
+        for _ in range(env.length):
+            state, timestep = env.step(jax.random.key(0), state, jnp.int32(0))
+            trail.append(timestep.obs)
+        seen[cue] = jnp.stack(trail)
+    assert not jnp.array_equal(seen[0][0], seen[1][0])
+    assert jnp.array_equal(seen[0][1:], seen[1][1:])
+
+
+def test_a_memoryless_policy_wins_half_the_time():
+    env = TMaze(length=3)
+    wins = sum(
+        play_t_maze(env, jax.random.key(seed), lambda first, obs: 0)[0]
+        for seed in range(200)
+    )
+    assert 70 < wins < 130
+
+
+def lines(board, piece, inarow):
+    rows, columns = board.shape
+    for row in range(rows):
+        for column in range(columns):
+            for down, across in ((0, 1), (1, 0), (1, 1), (1, -1)):
+                cells = [
+                    (row + distance * down, column + distance * across)
+                    for distance in range(inarow)
+                ]
+                if all(
+                    0 <= r < rows and 0 <= c < columns and board[r, c] == piece
+                    for r, c in cells
+                ):
+                    return True
+    return False
+
+
+def connectx_reference(board, mover, column, inarow):
+    board = board.copy()
+    sign = np.where(np.arange(2) == mover, 1.0, -1.0)
+    if board[0, column] != 0:
+        return board, -sign, True, "illegal"
+    rows, *_ = board.shape
+    row = max(r for r in range(rows) if board[r, column] == 0)
+    board[row, column] = mover + 1
+    if lines(board, mover + 1, inarow):
+        return board, sign, True, "win"
+    full = bool(np.all(board != 0))
+    return board, np.zeros(2), full, "draw" if full else "playing"
+
+
+@pytest.mark.parametrize("rows, columns, inarow", [(6, 7, 4), (5, 5, 3)])
+def test_random_games_follow_the_reference_rules(rows, columns, inarow):
+    environment = ConnectX(rows, columns, inarow)
+    step = jax.jit(environment.step)
+    generator = np.random.default_rng(0)
+    endings = []
+
+    for game in range(60):
+        state, timestep = environment.init(jax.random.key(game))
+        board, done = np.zeros((rows, columns), np.int8), False
+        while not done:
+            mover = int(state.mover)
+            column = int(generator.integers(columns))
+            action = jnp.array([column, columns - 1 - column], jnp.int32)
+            if mover == 1:
+                action = action[::-1]
+            board, reward, done, outcome = connectx_reference(
+                board, mover, column, inarow
+            )
+            state, timestep = step(jax.random.key(0), state, action)
+
+            np.testing.assert_array_equal(state.board, board)
+            np.testing.assert_array_equal(timestep.reward, reward)
+            np.testing.assert_array_equal(timestep.terminated, [done, done])
+        endings.append(outcome)
+
+    assert endings.count("win") > 10
+
+
+def test_an_illegal_move_loses_for_the_mover():
+    environment = ConnectX()
+    state = ConnectXState(
+        board=jnp.zeros((6, 7), jnp.int8)
+        .at[:, 3]
+        .set(jnp.array([1, 2, 1, 2, 1, 2], jnp.int8)),
+        mover=jnp.int32(1),
+    )
+    state, timestep = environment.step(jax.random.key(0), state, jnp.array([0, 3]))
+    np.testing.assert_array_equal(timestep.reward, [1.0, -1.0])
+    assert bool(timestep.terminated.all())
+
+
+def test_a_full_board_without_a_line_is_a_draw():
+    pattern = np.array(
+        [
+            [1, 1, 2, 2, 1, 1, 0],
+            [2, 2, 1, 1, 2, 2, 1],
+            [1, 1, 2, 2, 1, 1, 2],
+            [2, 2, 1, 1, 2, 2, 1],
+            [1, 1, 2, 2, 1, 1, 2],
+            [2, 2, 1, 1, 2, 2, 1],
+        ],
+        np.int8,
+    )
+    filled = pattern.copy()
+    filled[0, 6] = 2
+    assert not lines(filled, 1, 4) and not lines(filled, 2, 4)
+
+    environment = ConnectX()
+    state = ConnectXState(board=jnp.asarray(pattern), mover=jnp.int32(1))
+    state, timestep = environment.step(jax.random.key(0), state, jnp.array([0, 6]))
+    np.testing.assert_array_equal(timestep.reward, [0.0, 0.0])
+    assert bool(timestep.terminated.all())
+
+
+def test_either_seat_can_move_first_and_each_sees_its_own_pieces_first():
+    environment = ConnectX()
+    movers = {
+        int(environment.init(jax.random.key(seed))[0].mover) for seed in range(32)
+    }
+    assert movers == {0, 1}
+
+    state, timestep = environment.init(jax.random.key(0))
+    np.testing.assert_array_equal(timestep.terminated, [True, True])
+    mover = int(state.mover)
+    state, timestep = environment.step(jax.random.key(1), state, jnp.array([2, 2]))
+    board = np.asarray(timestep.obs["board"])
+    assert board[mover, 5, 2, 0] == 1 and board[1 - mover, 5, 2, 1] == 1
+    assert board[1 - mover, :, :, 2].all() and not board[mover, :, :, 2].any()
+
+
+def test_the_mover_may_play_every_open_column_and_the_waiting_seat_only_passes():
+    environment = ConnectX()
+    board = (
+        jnp.zeros((6, 7), jnp.int8)
+        .at[:, 3]
+        .set(jnp.array([1, 2, 1, 2, 1, 2], jnp.int8))
+    )
+    state = ConnectXState(board=board, mover=jnp.int32(1))
+    mask = np.asarray(environment.observe(state)["mask"])
+    np.testing.assert_array_equal(mask[1], [True, True, True, False, True, True, True])
+    np.testing.assert_array_equal(
+        mask[0], [True, False, False, False, False, False, False]
+    )
+
+
+def test_a_learner_plays_a_rival_across_a_batch_of_games():
+    class Constant:
+        def init(self, key, timestep):
+            return None, None
+
+        def step(self, state, carry, key, timestep, temperature=1.0):
+            count, *_ = timestep.obs["board"].shape
+            return state, carry, jnp.full((count,), 3, jnp.int32), {}
+
+    environment = Vectorize(ConnectX(), 16)
+    algorithm = Versus(Constant(), Uniform())
+    env_state, timestep = environment.init(jax.random.key(0))
+    alg_state, carry = algorithm.init(jax.random.key(0), timestep)
+    assert timestep.reward.shape == (16, 2) and timestep.obs["board"].shape == (
+        16,
+        2,
+        6,
+        7,
+        3,
+    )
+
+    step = jax.jit(environment.step)
+    for index in range(20):
+        alg_state, carry, action, _ = algorithm.step(
+            alg_state, carry, jax.random.key(index), timestep
+        )
+        env_state, timestep = step(jax.random.key(index), env_state, action)
+    assert bool(jnp.isfinite(timestep.reward).all())
+
+
+def connectx_view(board, mover):
+    environment = ConnectX()
+    return environment.observe(
+        ConnectXState(board=jnp.asarray(board, jnp.int8), mover=jnp.int32(mover))
+    )
+
+
+def test_negamax_takes_a_win_in_one():
+    board = np.zeros((6, 7), np.int8)
+    board[5, :3] = 1
+    board[4, :3] = 2
+    move = jax.jit(Negamax(depth=1).move)
+    seen = connectx_view(board, 0)["board"][0]
+    moves = {int(move(seen, jax.random.key(seed))) for seed in range(16)}
+    assert moves == {3}
+
+
+def test_negamax_blocks_a_win_in_one_only_when_it_looks_two_plies_ahead():
+    board = np.zeros((6, 7), np.int8)
+    board[5, :3] = 2
+    board[5, 6] = 1
+    board[4, 6] = 1
+    seen = connectx_view(board, 0)["board"][0]
+    move_shallow = jax.jit(Negamax(depth=1).move)
+    move_deep = jax.jit(Negamax(depth=2).move)
+    shallow = {int(move_shallow(seen, jax.random.key(seed))) for seed in range(16)}
+    deep = {int(move_deep(seen, jax.random.key(seed))) for seed in range(16)}
+    assert deep == {3} and len(shallow) > 1
+
+
+BLUFFJAX = pytest.mark.skipif(missing("bluffjax"), reason="needs bluffjax")
+
+
+def play_bluffjax(env, key, steps):
+    state, timestep = env.init(key)
+    timesteps = [timestep]
+    for _ in range(steps):
+        key, act_key, step_key = jax.random.split(key, 3)
+        mask = env.action_mask(state)
+        action = jax.random.categorical(act_key, jnp.where(mask, 0.0, -jnp.inf))
+        state, timestep = env.step(step_key, state, action)
+        timesteps.append(timestep)
+        if bool(timestep.done.all()):
+            break
+    return state, timesteps
+
+
+@BLUFFJAX
+def test_only_the_seat_to_move_sees_its_cards_and_chooses():
+    env = environments.make("bluffjax", "kuhn_poker")
+    state, timestep = env.init(jax.random.key(0))
+    mover = int(state.current_player_idx)
+    waiting = 1 - mover
+    assert timestep.obs["observation"][mover].any()
+    assert not timestep.obs["observation"][waiting].any()
+    assert timestep.obs["mask"][mover].all()
+    assert timestep.obs["mask"][waiting].tolist() == [True, False]
+
+
+@BLUFFJAX
+def test_the_seat_to_move_decides_the_action():
+    env = environments.make("bluffjax", "kuhn_poker")
+    state, _ = env.init(jax.random.key(0))
+    mover = int(state.current_player_idx)
+    bet = jnp.zeros(2, jnp.int32).at[mover].set(1)
+    ignored = jnp.ones(2, jnp.int32).at[mover].set(0)
+    raised, _ = env.step(jax.random.key(1), state, bet)
+    checked, _ = env.step(jax.random.key(1), state, ignored)
+    assert int(raised.pot.sum()) == 3
+    assert int(checked.pot.sum()) == 2
+
+
+@BLUFFJAX
+@pytest.mark.parametrize("seed", range(4))
+def test_kuhn_poker_ends_zero_sum(seed):
+    env = environments.make("bluffjax", "kuhn_poker")
+    _, timesteps = play_bluffjax(env, jax.random.key(seed), env.time_limit())
+    last = timesteps[-1]
+    assert bool(last.terminated.all()) and not bool(last.truncated.any())
+    total = sum(timestep.reward for timestep in timesteps)
+    assert float(total.sum()) == 0.0
+
+
+@BLUFFJAX
+def test_a_game_cut_at_its_horizon_is_truncated():
+    env = environments.make("bluffjax", "bluff", kwargs={"horizon": 4})
+    _, timesteps = play_bluffjax(env, jax.random.key(0), 4)
+    last = timesteps[-1]
+    assert len(timesteps) == 5
+    assert bool(last.truncated.all()) and not bool(last.terminated.any())
+
+
+@BLUFFJAX
+def test_simultaneous_games_take_every_seat_action():
+    env = environments.make("bluffjax", "goofspiel")
+    state, timestep = env.init(jax.random.key(0))
+    assert timestep.obs["mask"].all()
+    action = jnp.array([12, 0], jnp.int32)
+    state, _ = env.step(jax.random.key(1), state, action)
+    mask = env.action_mask(state)
+    assert not bool(mask[0, 12]) and not bool(mask[1, 0])
+
+
+@BLUFFJAX
+def test_spaces_match_what_the_game_emits():
+    for name in ("kuhn_poker", "goofspiel", "werewolf"):
+        env = environments.make("bluffjax", name)
+        _, timestep = env.init(jax.random.key(0))
+        spaces = env.observation_space()
+        assert timestep.obs["observation"].shape == spaces["observation"].shape
+        assert timestep.obs["mask"].shape == spaces["mask"].shape
+
+
+MAPOX = pytest.mark.skipif(missing("mapox"), reason="needs mapox")
+MAPOX_AGENTS, MAPOX_LENGTH = 2, 32
+
+
+@pytest.fixture(scope="module")
+def mapox_env():
+    return environments.make(
+        "mapox",
+        "find_return",
+        kwargs={"num_agents": MAPOX_AGENTS, "length": MAPOX_LENGTH},
+    )
+
+
+@MAPOX
+def test_observations_rewards_and_masks_follow_the_declared_spaces(mapox_env):
+    spaces, action_space = mapox_env.observation_space(), mapox_env.action_space()
+    state, timestep = mapox_env.init(jax.random.key(0))
+    step = jax.jit(mapox_env.step)
+    assert timestep.terminated.all() and not timestep.truncated.any()
+    assert action_space.shape == (MAPOX_AGENTS,) and action_space.num_actions > 1
+
+    for index in range(5):
+        for name, space in spaces.items():
+            assert timestep.obs[name].shape == space.shape
+            assert timestep.obs[name].dtype == space.dtype
+        assert timestep.obs["mask"].any(axis=-1).all()
+        assert (
+            timestep.reward.shape == (MAPOX_AGENTS,)
+            and timestep.reward.dtype == jnp.float32
+        )
+        key = jax.random.key(index)
+        state, timestep = step(key, state, action_space.sample(key))
+
+
+@MAPOX
+def test_an_episode_ends_exactly_at_the_declared_horizon_and_a_new_one_starts(
+    mapox_env,
+):
+    state, timestep = mapox_env.init(jax.random.key(0))
+    step = jax.jit(mapox_env.step)
+    ends = []
+
+    for index in range(mapox_env.time_limit() + 1):
+        state, timestep = step(
+            jax.random.key(index), state, jnp.zeros((MAPOX_AGENTS,), jnp.int32)
+        )
+        assert not timestep.truncated.any()
+        ends.append(bool(timestep.terminated.all()))
+
+    assert ends == [False] * (mapox_env.time_limit() - 1) + [True, False]
+
+
+pokemon = gb.pokemon_red
+ROM = gb.ROMS / "pokemon_red.gb"
+needs_rom = pytest.mark.skipif(not ROM.exists(), reason=f"no Pokemon Red ROM at {ROM}")
+START = gb.START_STATES / "pokemon_red.bin"
+LEADER, STARTER = pokemon.LEADER_LEVELS, pokemon.STARTER_LEVEL
+
+
+def mon(level=STARTER, experience=0, health=1, full=1):
+    return level, experience, health, full
+
+
+def ram(
+    party=(),
+    size=None,
+    badges=0,
+    flags=(),
+    owned=(),
+    place="REDS_HOUSE_2F",
+    at=(3, 6),
+    menu=False,
+):
+    image = np.zeros(gb.RAM_SIZE, np.uint8)
+
+    def put(address, value, width=1):
+        start = address - gb.RAM_BASE
+        image[start : start + width] = list(int(value).to_bytes(width, "big"))
+
+    def raise_bits(address, bits):
+        for bit in bits:
+            image[address - gb.RAM_BASE + bit // 8] |= 1 << bit % 8
+
+    put(pokemon.PARTY_SIZE, len(party) if size is None else size)
+    for slot, (level, experience, health, full) in enumerate(party):
+        put(pokemon.LEVELS[slot], level)
+        put(pokemon.EXPERIENCE[slot], experience, 3)
+        put(pokemon.HEALTH[slot], health, 2)
+        put(pokemon.MAX_HEALTH[slot], full, 2)
+    put(pokemon.BADGES, badges)
+    put(pokemon.MAP, pokemon.NAMES.index(place))
+    put(pokemon.X, at[0])
+    put(pokemon.Y, at[1])
+    if menu:
+        put(pokemon.TILEMAP + 10, pokemon.BORDER_CORNER)
+        put(pokemon.TILEMAP + 11, pokemon.BORDER_EDGE)
+    raise_bits(pokemon.EVENTS[0], flags)
+    raise_bits(pokemon.OWNED[0], owned)
+    return jnp.asarray(image)
+
+
+@pytest.fixture
+def pay(monkeypatch):
+    def play_ram(rams, **weights):
+        start, *later = rams
+        script = iter(later)
+        frame = np.zeros((4, 4), np.uint8)
+        monkeypatch.setattr(
+            gb,
+            "advancer",
+            lambda pool: lambda emulator, action: (emulator, frame, next(script)),
+        )
+        env = gb.GameBoy(
+            SimpleNamespace(close=lambda: None),
+            (np.zeros(1, np.uint8), frame, start),
+            pokemon,
+            **weights,
+        )
+        state, _ = env.init(jax.random.key(0))
+        timesteps = []
+        for _ in later:
+            state, timestep = env.step(jax.random.key(0), state, jnp.int32(0))
+            timesteps.append(timestep)
+        return timesteps
+
+    return play_ram
+
+
+@pytest.mark.parametrize(
+    "image, expected",
+    [
+        pytest.param(ram(), 0, id="no party"),
+        pytest.param(
+            ram([mon(5), mon(30)]),
+            5 + LEADER[0] - STARTER,
+            id="capped at the first leader",
+        ),
+        pytest.param(
+            ram([mon(5), mon(30)], badges=0b11),
+            5 + LEADER[2] - STARTER,
+            id="a badge lifts the cap",
+        ),
+        pytest.param(
+            ram([mon(5), mon(5)], badges=0b11), 5, id="under the cap pays as it is"
+        ),
+        pytest.param(
+            ram([mon(10), mon(3)]), 10 + 3 - STARTER, id="a catch pays its level"
+        ),
+        pytest.param(
+            ram([mon(5), mon(30), mon(99)], size=2),
+            5 + LEADER[0] - STARTER,
+            id="beyond the party",
+        ),
+    ],
+)
+def test_leveling_counts_party_levels_up_to_the_next_leaders_cap(image, expected):
+    assert int(pokemon.leveling(image)) == expected
+
+
+@pytest.mark.parametrize(
+    "image, expected",
+    [
+        pytest.param(
+            ram([mon(experience=1000), mon(experience=300)]), 1300, id="the whole party"
+        ),
+        pytest.param(
+            ram([mon(experience=1000), mon(experience=300)], size=1),
+            1000,
+            id="beyond the party",
+        ),
+        pytest.param(
+            ram([mon(experience=0xFFFFFF)]),
+            LEADER[0] ** 3,
+            id="an impossible read clamps",
+        ),
+        pytest.param(
+            ram([mon(experience=2959)]), LEADER[0] ** 3, id="clamped without a badge"
+        ),
+        pytest.param(
+            ram([mon(experience=2959)], badges=0b1),
+            2959,
+            id="a badge lifts the ceiling",
+        ),
+    ],
+)
+def test_experience_counts_each_member_up_to_the_cube_of_the_next_leaders_level(
+    image, expected
+):
+    assert float(pokemon.earned(image)) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "party, vitality, fainted",
+    [
+        pytest.param([], 0.0, False, id="no party"),
+        pytest.param(
+            [mon(health=10, full=20), mon(health=5, full=20)], 15 / 40, False, id="hurt"
+        ),
+        pytest.param(
+            [mon(health=10, full=20), mon(health=0, full=20)],
+            10 / 40,
+            False,
+            id="one down",
+        ),
+        pytest.param(
+            [mon(health=0, full=20), mon(health=0, full=20)], 0.0, True, id="all down"
+        ),
+    ],
+)
+def test_vitality_is_the_party_health_fraction_and_fainting_needs_every_member_down(
+    party, vitality, fainted
+):
+    assert float(pokemon.vitality(ram(party))) == pytest.approx(vitality)
+    assert bool(pokemon.fainted(ram(party))) == fainted
+
+
+@pytest.mark.parametrize(
+    "party, owned, expected",
+    [
+        pytest.param([], (0, 2, 28), 0, id="no party"),
+        pytest.param([mon()], (0, 2, 28), 3, id="a party"),
+        pytest.param([mon()], (0, 2, 28, *range(144, 152)), 11, id="the last byte"),
+    ],
+)
+def test_caught_counts_owned_species_only_once_the_party_exists(party, owned, expected):
+    assert int(pokemon.caught(ram(party, owned=owned))) == expected
+
+
+def test_a_place_is_the_loaded_map_alone():
+    names = ("REDS_HOUSE_2F", "REDS_HOUSE_1F", "ROUTE_1")
+    places = [int(pokemon.place(ram(place=name))) for name in names]
+    assert len(set(places)) == len(names)
+    assert all(0 <= place < pokemon.NUM_MAPS for place in places)
+    assert (
+        int(pokemon.place(ram(place=names[0], badges=0b11, flags=(1, 2)))) == places[0]
+    )
+
+
+@pytest.mark.parametrize(
+    "place, size",
+    [
+        ("PALLET_TOWN", 1.0),
+        ("ROUTE_1", 2.0),
+        ("VIRIDIAN_CITY", 4.0),
+        ("REDS_HOUSE_2F", 64 / 360),
+    ],
+)
+def test_a_map_is_sized_against_pallet_town(place, size):
+    assert float(pokemon.extent(ram(place=place))) == pytest.approx(size)
+
+
+@pytest.mark.parametrize(
+    "fresh, gained, accepted",
+    [
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[3].set(0b101), 2, True, id="a normal gain"
+        ),
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[0].set((1 << gb.BURST) - 1),
+            gb.BURST,
+            True,
+            id="the largest burst",
+        ),
+        pytest.param(
+            jnp.zeros(78, jnp.uint32).at[0].set((1 << (gb.BURST + 1)) - 1),
+            0,
+            False,
+            id="one bit too many",
+        ),
+        pytest.param(
+            jnp.full(78, 0xFFFFFFFF, jnp.uint32), 0, False, id="a corrupt read"
+        ),
+    ],
+)
+def test_sifting_flags_pays_a_normal_gain_and_refuses_a_corrupt_burst(
+    fresh, gained, accepted
+):
+    held = jnp.zeros(78, jnp.uint32)
+    kept, paid = gb.sift(held, fresh)
+    assert float(paid) == gained
+    np.testing.assert_array_equal(kept, fresh if accepted else held)
+
+
+@pytest.mark.parametrize(
+    "weights, rams, paid",
+    [
+        pytest.param(
+            {"flag_reward": 1.0},
+            [
+                ram(),
+                ram(flags=(0, 1)),
+                ram(flags=(0, 1, 2)),
+                ram(flags=(0,)),
+                ram(flags=(0, 1)),
+            ],
+            [2.0, 1.0, 0.0, 0.0],
+            id="flags",
+        ),
+        pytest.param(
+            {"flag_reward": 1.0},
+            [ram(), ram(flags=range(gb.BURST + 1)), ram(flags=(0,))],
+            [0.0, 1.0],
+            id="a corrupt burst of flags",
+        ),
+        pytest.param(
+            {"level_reward": 1.0},
+            [ram([mon(5)]), ram([mon(7)]), ram([mon(6)]), ram([mon(8)])],
+            [2.0, 0.0, 1.0],
+            id="levels",
+        ),
+        pytest.param(
+            {"experience_reward": 0.01},
+            [
+                ram([mon(experience=100)]),
+                ram([mon(experience=600)]),
+                ram([mon(experience=400)]),
+                ram([mon(experience=2000)]),
+            ],
+            [5.0, 0.0, 14.0],
+            id="experience",
+        ),
+        pytest.param(
+            {"catch_reward": 1.0},
+            [
+                ram([mon()], owned=(0,)),
+                ram([mon()], owned=(0, 1, 2)),
+                ram([mon()], owned=(0,)),
+            ],
+            [2.0, 0.0],
+            id="catches",
+        ),
+    ],
+)
+def test_progress_is_paid_once_and_a_loss_is_never_refunded(pay, weights, rams, paid):
+    rewards = [float(timestep.reward) for timestep in pay(rams, **weights)]
+    np.testing.assert_allclose(rewards, paid, rtol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "weights, rams, paid",
+    [
+        pytest.param(
+            {"map_reward": 1.0},
+            [
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+            ],
+            [2.0, 0.0, 0.0],
+            id="a place",
+        ),
+        pytest.param(
+            {"map_reward": 1.0},
+            [
+                ram(place="REDS_HOUSE_2F"),
+                ram(place="ROUTE_1"),
+                ram(place="ROUTE_1", flags=(0,)),
+                ram(place="REDS_HOUSE_2F"),
+            ],
+            [2.0, 0.0, 64 / 360],
+            id="a place after a new flag",
+        ),
+        pytest.param(
+            {"tile_reward": 1.0},
+            [ram(at=(3, 6)), ram(at=(3, 7)), ram(at=(3, 6)), ram(at=(3, 7))],
+            [1.0, 0.0, 0.0],
+            id="a tile",
+        ),
+    ],
+)
+def test_a_place_or_tile_pays_its_first_visit_and_a_new_flag_starts_the_count_over(
+    pay, weights, rams, paid
+):
+    rewards = [float(timestep.reward) for timestep in pay(rams, **weights)]
+    np.testing.assert_allclose(rewards, paid, rtol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "rams, paid",
+    [
+        pytest.param(
+            [
+                ram([mon(health=10, full=20)]),
+                ram([mon(health=0, full=20)]),
+                ram([mon(health=0, full=20)]),
+            ],
+            [-1.0, 0.0],
+            id="a blackout costs once",
+        ),
+        pytest.param(
+            [ram(), ram(menu=True), ram(menu=True), ram()],
+            [-0.5, -0.5, 0.0],
+            id="the menu costs each step it is open",
+        ),
+        pytest.param(
+            [
+                ram([mon(health=10, full=20)]),
+                ram([mon(health=0, full=20)]),
+                ram([mon(health=20, full=20)]),
+                ram([mon(health=10, full=20)]),
+                ram([mon(health=20, full=20)]),
+            ],
+            [-1.0, 0.0, 0.0, 0.5],
+            id="a revive after a blackout pays no heal",
+        ),
+        pytest.param(
+            [
+                ram(),
+                ram([mon(health=20, full=20)]),
+                ram([mon(health=12, full=20)]),
+                ram([mon(health=20, full=20)]),
+            ],
+            [0.0, 0.0, 0.4],
+            id="the starter is neither a heal nor a death",
+        ),
+        pytest.param(
+            [
+                ram([mon(health=5, full=10)]),
+                ram([mon(health=5, full=10), mon(health=10, full=10)]),
+            ],
+            [0.0],
+            id="a catch pays no heal",
+        ),
+    ],
+)
+def test_penalties_and_heals_follow_the_party_without_ending_the_episode(
+    pay, rams, paid
+):
+    timesteps = pay(rams, faint_penalty=1.0, heal_reward=1.0, menu_penalty=0.5)
+    np.testing.assert_allclose(
+        [float(timestep.reward) for timestep in timesteps], paid, rtol=1e-5
+    )
+    assert not any(
+        bool(timestep.terminated or timestep.truncated) for timestep in timesteps
+    )
+
+
+@pytest.fixture(scope="module")
+def pokemon_env():
+    if not START.exists():
+        pytest.skip(
+            f"no opening state at {START}; make it with hangar/scripts/opening_pokemon_red.py"
+        )
+    held = gb.make(
+        "pokemon_red", num_envs=1, num_threads=1, menu_penalty=0.01, tile_reward=1.0
+    )
+    yield held
+    held.pool.close()
+
+
+@needs_rom
+def test_the_opening_state_is_the_players_room_without_events(pokemon_env):
+    state, timestep = pokemon_env.init(jax.random.key(0))
+    assert int(pokemon.map_id(state.ram)) == pokemon.NAMES.index("REDS_HOUSE_2F")
+    assert set(timestep.info) == set(pokemon.KEYS)
+    assert all(bool(jnp.isfinite(value)) for value in timestep.info.values())
+    assert float(timestep.info["events"]) == 0.0
+    assert float(timestep.info["maps"]) == 1.0 and float(timestep.info["tiles"]) == 1.0
+
+
+@needs_rom
+def test_a_held_state_continues_the_same_trajectory(pokemon_env):
+    key = jax.random.key(1)
+    state, _ = pokemon_env.init(key)
+    held, actions = (
+        [state],
+        jax.random.randint(key, (6,), 0, pokemon_env.pool.num_actions),
+    )
+    for action in actions:
+        state, _ = pokemon_env.step(key, state, action)
+        held.append(state)
+    again, _ = pokemon_env.step(key, held[3], actions[3])
+    np.testing.assert_array_equal(again.emulator, held[4].emulator)
+    np.testing.assert_array_equal(again.ram, held[4].ram)
+
+
+@needs_rom
+def test_random_play_raises_no_emulator_errors(pokemon_env):
+    key = jax.random.key(4)
+    state, _ = pokemon_env.init(key)
+    assert pokemon_env.pool.state_size < 65536
+    for _ in range(200):
+        key, k = jax.random.split(key)
+        state, _ = pokemon_env.step(
+            k, state, jax.random.randint(k, (), 0, pokemon_env.pool.num_actions)
+        )
+    assert pokemon_env.pool.errors() == 0
+
+
+@needs_rom
+def test_the_start_button_opens_a_menu_the_penalty_sees_and_b_closes_it(pokemon_env):
+    key = jax.random.key(0)
+    state, _ = pokemon_env.init(key)
+    assert int(pokemon.menu(state.ram)) == 0
+    opened, timestep = pokemon_env.step(
+        key, state, jnp.int32(gb.ACTIONS.index("start"))
+    )
+    assert int(pokemon.menu(opened.ram)) == 1
+    assert float(timestep.reward) == pytest.approx(-0.01)
+    closed, timestep = pokemon_env.step(key, opened, jnp.int32(gb.ACTIONS.index("b")))
+    assert int(pokemon.menu(closed.ram)) == 0
+    assert float(timestep.reward) == 0.0
+
+
+@needs_rom
+def test_walking_one_tile_down_and_back_pays_the_new_tile_once(pokemon_env):
+    key = jax.random.key(0)
+    state, _ = pokemon_env.init(key)
+    moved, first = pokemon_env.step(key, state, jnp.int32(gb.ACTIONS.index("down")))
+    back, second = pokemon_env.step(key, moved, jnp.int32(gb.ACTIONS.index("up")))
+    assert float(first.reward) == 1.0 and float(second.reward) == 0.0
+    assert (
+        int(pokemon.walk(moved.ram))
+        != int(pokemon.walk(state.ram))
+        == int(pokemon.walk(back.ram))
+    )

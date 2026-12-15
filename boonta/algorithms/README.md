@@ -141,7 +141,7 @@ The steps below follow `BC`, the smallest algorithm, in [`bc.py`](bc.py).
    - Add a line to `LEARNERS` in [`tests/test_algorithms.py`](../../tests/test_algorithms.py), for example `pytest.param(zoo.bc, corridor, 200, id="bc-corridor")`. `test_learns` trains for that many updates and checks the return reaches the task's `solved`. Each dummy task fails untrained, so a broken algorithm cannot pass.
    - Add it to `EVERY` in [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py), with the extra keywords it passes (`{"value"}`, `{"q_values", "carry"}` and so on).
    - Add it to the other lists that apply in `test_algorithms.py`: `RECURRENT` for a carry, `REPLAYS` for a replay buffer, `BOUNDED` for targets that must stop at episode ends, `REPLAYERS` for on-policy algorithms whose update must recompute the log-probs or Q-values the rollout acted on.
-   - Add a smoke case for the recipe to `CASES` in [`tests/test_recipes.py`](../../tests/test_recipes.py).
+   - Add a smoke case for the recipe to `CASES` in [`tests/test_hangar.py`](../../tests/test_hangar.py).
 
 Run one case with
 

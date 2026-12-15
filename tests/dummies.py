@@ -341,7 +341,7 @@ def recordings(trajectories: Trajectory) -> list[SimpleNamespace]:
 
     count, *_ = trajectories.actions.shape
     return [
-        record(jax.tree.map(lambda leaf: leaf[index], trajectories))
+        record(jax.tree.map(lambda leaf, index=index: leaf[index], trajectories))
         for index in range(count)
     ]
 

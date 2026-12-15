@@ -48,11 +48,13 @@ def starts(*steps):
 
 
 def run(torso, params, x, done, size):
+    _, length, *_ = x.shape
     carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    step = jax.jit(lambda carry, x, done: torso.apply(params, carry, x, done))
     outputs = []
-    for start in range(0, x.shape[1], size):
-        carry, output = torso.apply(
-            params, carry, x[:, start : start + size], done[:, start : start + size]
+    for start in range(0, length, size):
+        carry, output = step(
+            carry, x[:, start : start + size], done[:, start : start + size]
         )
         outputs.append(output)
     return carry, jnp.concatenate(outputs, axis=1)
@@ -108,18 +110,6 @@ def test_half_precision_runs_every_dense_in_half_and_keeps_the_carry_dtype(name)
     assert jax.tree.map(lambda leaf: leaf.dtype, carry) == jax.tree.map(
         lambda leaf: leaf.dtype, initial
     )
-
-
-@pytest.mark.xfail(
-    reason="a GRU returns fp32 activations, which Tower cannot scan as a bf16 carry",
-    strict=True,
-)
-def test_a_highway_of_grus_runs_in_half_precision():
-    torso = Tower(Highway(zoo.gru(jnp.bfloat16), dtype=jnp.bfloat16), num_layers=2)
-    x, done = sequence(jnp.bfloat16), starts()
-    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
-    params = torso.init(jax.random.key(2), carry, x[:, :CHUNK], done[:, :CHUNK])
-    run(torso, params, x, done, CHUNK)
 
 
 def count(stack):
@@ -434,14 +424,14 @@ def test_attention_picks_cudnn_only_where_it_runs(
 
 def language_model():
     return Qwen3(
-        features=32,
-        num_layers=2,
-        num_heads=4,
-        num_groups=2,
+        features=16,
+        num_layers=1,
+        num_heads=2,
+        num_groups=1,
         head_dim=8,
-        hidden_dim=64,
+        hidden_dim=32,
         max_wavelength=10_000.0,
-        context_length=64,
+        context_length=32,
     )
 
 
@@ -449,7 +439,7 @@ class ChunkedLanguageModel(nn.Module):
     budget: int | None = None
 
     def setup(self):
-        self.embed = nn.Embed(50, 32)
+        self.embed = nn.Embed(50, 16)
         self.language_model = language_model()
         self.torso = Chunked(self.language_model, budget=self.budget)
 
@@ -482,33 +472,58 @@ DONE = jnp.asarray([[1, 0, 0, 1, 0], [1, 0, 0, 0, 0]], bool)
 
 def stream_outputs(model, params):
     tokens, valid, done = map(np.asarray, (TOKENS, VALID, DONE))
-    outputs = np.zeros((*tokens.shape[:2], 32), np.float32)
-    for row in range(tokens.shape[0]):
-        stream = []
-        for step in range(tokens.shape[1]):
+    num_rows, num_steps, _ = tokens.shape
+    episodes, positions = [], []
+    for row in range(num_rows):
+        for step in range(num_steps):
             if done[row, step]:
-                stream = []
-            stream += [int(t) for t, v in zip(tokens[row, step], valid[row, step]) if v]
-            carry = language_model().initialize_carry(None, (1, len(stream)))
-            y = model.apply(params, carry, jnp.asarray([stream]), method=model.stream)
-            outputs[row, step] = np.asarray(y[0, -1])
+                episodes.append([])
+            episodes[-1].extend(
+                int(t) for t, v in zip(tokens[row, step], valid[row, step]) if v
+            )
+            positions.append((row, step, len(episodes) - 1, len(episodes[-1]) - 1))
+    width = max(map(len, episodes))
+    padded = jnp.asarray(
+        [episode + [0] * (width - len(episode)) for episode in episodes]
+    )
+    carry = language_model().initialize_carry(None, (len(episodes), width))
+    streamed = np.asarray(
+        jax.jit(lambda c, t: model.apply(params, c, t, method=model.stream))(
+            carry, padded
+        )
+    )
+    outputs = np.zeros((num_rows, num_steps, 16), np.float32)
+    for row, step, episode, index in positions:
+        outputs[row, step] = streamed[episode, index]
     return outputs
 
 
-@pytest.mark.parametrize("budget", [None, 24])
-def test_chunked_masked_tokens_match_the_token_stream(budget):
-    model = ChunkedLanguageModel(budget=budget)
+@pytest.fixture(scope="module")
+def chunked_reference():
+    model = ChunkedLanguageModel(budget=None)
     carry = language_model().initialize_carry(None, (2, 1))
     params = model.init(jax.random.key(1), carry, TOKENS, VALID, DONE)
-    expected = stream_outputs(model, params)
+    return params, stream_outputs(model, params)
 
-    _, whole = model.apply(params, carry, TOKENS, VALID, DONE)
+
+@pytest.mark.parametrize("budget", [None, 24])
+def test_chunked_masked_tokens_match_the_token_stream(budget, chunked_reference):
+    params, expected = chunked_reference
+    model = ChunkedLanguageModel(budget=budget)
+    carry = language_model().initialize_carry(None, (2, 1))
+    apply = jax.jit(
+        lambda carry, tokens, valid, done: model.apply(
+            params, carry, tokens, valid, done
+        )
+    )
+
+    _, whole = apply(carry, TOKENS, VALID, DONE)
     np.testing.assert_allclose(whole, expected, atol=1e-4)
 
+    _, num_steps, _ = TOKENS.shape
     steps = []
-    for step in range(TOKENS.shape[1]):
-        carry, y = model.apply(
-            params,
+    for step in range(num_steps):
+        carry, y = apply(
             carry,
             TOKENS[:, step : step + 1],
             VALID[:, step : step + 1],

@@ -1,3 +1,5 @@
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -8,6 +10,7 @@ from boonta import Trajectory
 from boonta.buffers import (
     every_step,
     importance_weights,
+    make_blockwise_buffer,
     make_episode_buffer,
     make_prioritised_episode_buffer,
 )
@@ -36,28 +39,22 @@ def build(make, get_start_flags=None):
 
 def fill(buffer, steps):
     state = buffer.init((Step(jnp.bool_(True), jnp.float32(0)), jnp.int32(0), {}))
-    for step in range(steps):
-        state = buffer.add(
-            state,
-            Trajectory(
-                timesteps=Step(
-                    jnp.stack(
-                        [
-                            jnp.full((ROWS,), step % EPISODE == 0),
-                            jnp.full((ROWS,), (step + 1) % EPISODE == 0),
-                        ]
-                    ),
-                    jnp.stack(
-                        [
-                            jnp.full((ROWS,), float(step)),
-                            jnp.full((ROWS,), float(step + 1)),
-                        ]
-                    ),
-                ),
-                actions=jnp.zeros((1, ROWS), jnp.int32),
-                aux={},
+
+    def push(state, step):
+        pair = jnp.stack([step, step + 1])[:, None]
+        trajectory = Trajectory(
+            timesteps=Step(
+                jnp.broadcast_to(pair % EPISODE == 0, (2, ROWS)),
+                jnp.broadcast_to(pair.astype(jnp.float32), (2, ROWS)),
             ),
+            actions=jnp.zeros((1, ROWS), jnp.int32),
+            aux={},
         )
+        return buffer.add(state, trajectory), None
+
+    state, _ = jax.jit(lambda state: jax.lax.scan(push, state, jnp.arange(steps)))(
+        state
+    )
     return state
 
 
@@ -127,3 +124,51 @@ def test_importance_weights_are_largest_for_the_rarest_samples():
     weights = np.asarray(importance_weights(jnp.array([0.5, 0.1, 0.01]), size=100))
     assert weights.max() == 1.0
     assert weights[2] > weights[1] > weights[0]
+
+
+@pytest.mark.parametrize("batch_size", [4, 6])
+def test_blockwise_buffer_samples_contiguous_sequences_within_each_row_block(
+    batch_size,
+):
+    rows, time = 4, 16
+    buffer = make_blockwise_buffer(
+        max_size=rows * time,
+        min_length_time_axis=LENGTH,
+        sample_batch_size=batch_size,
+        sample_sequence_length=LENGTH,
+        add_batch_size=rows,
+        period=1,
+    )
+    state = buffer.init(
+        (Step(jnp.bool_(True), jnp.float32(0)), jnp.int32(0), {"row": jnp.int32(0)})
+    )
+
+    def push(state, step):
+        row = jnp.arange(rows, dtype=jnp.int32)
+        pair = jnp.stack([step, step + 1])[:, None]
+        values = (row[None, :] * 1000 + pair).astype(jnp.float32)
+        trajectory = Trajectory(
+            timesteps=Step(jnp.zeros((2, rows), bool), values),
+            actions=(row * 1000 + step)[None, :],
+            aux={"row": row[None, :]},
+        )
+        return buffer.add(state, trajectory), None
+
+    state, _ = jax.jit(lambda state: jax.lax.scan(push, state, jnp.arange(time)))(state)
+    sampled = buffer.sample(state, jax.random.key(0))
+
+    values = np.asarray(sampled.timesteps.value)
+    actions = np.asarray(sampled.actions)
+    sampled_rows = np.asarray(sampled.aux["row"])
+    assert values.shape == (LENGTH, batch_size)
+    assert actions.shape == (LENGTH - 1, batch_size)
+    assert sampled_rows.shape == (LENGTH - 1, batch_size)
+    np.testing.assert_array_equal(np.diff(values, axis=0), 1.0)
+    np.testing.assert_array_equal(actions, values[:-1].astype(np.int32))
+
+    blocks = math.gcd(batch_size, rows)
+    rows_per_block = rows // blocks
+    grouped = sampled_rows[0].reshape(blocks, batch_size // blocks)
+    for block in range(blocks):
+        low, high = block * rows_per_block, (block + 1) * rows_per_block
+        assert np.all((grouped[block] >= low) & (grouped[block] < high))
