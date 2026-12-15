@@ -34,9 +34,16 @@ class SGS(Pit):
     target_success_rate: float
     concentration: float
     epsilon: float
+    temperature: float
     generate_level: Callable[[Key], PyTree]
     threshold: float = 0.0
     success_key: str | None = None
+
+    def __post_init__(self):
+        assert self.epsilon > 0, f"Expected epsilon ({self.epsilon}) to be positive."
+        assert self.temperature >= 1, (
+            f"Expected temperature ({self.temperature}) to be at least 1."
+        )
 
     def success_rates(self, state: SGSState) -> Array:
         num_samples = jnp.minimum(state.num_episodes, self.window)
@@ -51,12 +58,8 @@ class SGS(Pit):
         alpha = self.concentration * self.target_success_rate
         beta = self.concentration * (1.0 - self.target_success_rate)
         scores = (rates + self.epsilon) ** alpha * (1.0 - rates + self.epsilon) ** beta
-        total = scores.sum()
-        return jnp.where(
-            total > 0,
-            scores / jnp.where(total > 0, total, 1.0),
-            1.0 / self.num_levels,
-        )
+        logits = jnp.log(jnp.maximum(scores, self.epsilon) + self.epsilon)
+        return jax.nn.softmax(logits / self.temperature)
 
     def score_episodes(
         self, state: SGSState, trajectory: Trajectory
@@ -194,8 +197,9 @@ def make(
     generate_level: Callable[[Key], PyTree],
     window: int = 100,
     target_success_rate: float = 0.5,
-    concentration: float = 2.0,
+    concentration: float = 1.0,
     epsilon: float = 1e-4,
+    temperature: float = 2.0,
     threshold: float = 0.0,
     success_key: str | None = None,
     **kwargs,
@@ -208,6 +212,7 @@ def make(
         target_success_rate=target_success_rate,
         concentration=concentration,
         epsilon=epsilon,
+        temperature=temperature,
         generate_level=generate_level,
         threshold=threshold,
         success_key=success_key,

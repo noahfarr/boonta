@@ -338,6 +338,7 @@ def sgs_pit(
     target_success_rate=0.5,
     concentration=2.0,
     epsilon=1e-4,
+    temperature=1.0,
     threshold=0.0,
     success_key=None,
 ):
@@ -349,6 +350,7 @@ def sgs_pit(
         target_success_rate=target_success_rate,
         concentration=concentration,
         epsilon=epsilon,
+        temperature=temperature,
         generate_level=lambda key: jax.random.uniform(key),
         threshold=threshold,
         success_key=success_key,
@@ -369,6 +371,32 @@ def sgs_state(rates, window=100):
     )
 
 
+def test_sgs_weights_match_the_papers_published_nut_on_bolt_trace():
+    successes = jnp.array([0, 9, 27, 51, 52, 57, 59, 32])
+    pit = sgs_pit(
+        num_levels=8,
+        window=64,
+        target_success_rate=0.5,
+        concentration=1.0,
+        epsilon=1e-4,
+        temperature=2.0,
+    )
+    weights = np.asarray(pit.sampling_weights(sgs_state(successes / 64, window=64)))
+    np.testing.assert_allclose(
+        weights[:-1] / weights[-1],
+        [0.14, 0.83, 0.99, 0.90, 0.88, 0.79, 0.73],
+        atol=0.005,
+    )
+
+
+def test_sgs_floor_keeps_unsolved_levels_reachable_at_high_concentration():
+    pit = sgs_pit(
+        target_success_rate=0.66, concentration=5.0, epsilon=1e-8, temperature=2.0
+    )
+    weights = np.asarray(pit.sampling_weights(sgs_state([0.0, 0.66, 1.0])))
+    assert weights[0] / weights[1] > 1e-4
+
+
 def test_sgs_beta_weights_peak_at_target_and_keep_a_nonzero_floor():
     rates = [0.0, 0.5, 1.0]
     weights = np.asarray(sgs_pit().sampling_weights(sgs_state(rates)))
@@ -379,17 +407,12 @@ def test_sgs_beta_weights_peak_at_target_and_keep_a_nonzero_floor():
 
     sfl = np.asarray(
         sgs_pit(
-            target_success_rate=0.5, concentration=2.0, epsilon=0.0
+            target_success_rate=0.5, concentration=2.0, epsilon=1e-12
         ).sampling_weights(sgs_state([0.0, 0.25, 0.5]))
     )
-    np.testing.assert_allclose(sfl, np.array([0.0, 0.1875, 0.25]) / 0.4375, rtol=1e-6)
-
-    fallback = np.asarray(
-        sgs_pit(
-            target_success_rate=0.5, concentration=2.0, epsilon=0.0
-        ).sampling_weights(sgs_state([0.0, 1.0, 1.0]))
+    np.testing.assert_allclose(
+        sfl, np.array([0.0, 0.1875, 0.25]) / 0.4375, rtol=1e-5, atol=1e-6
     )
-    np.testing.assert_allclose(fallback, np.full(3, 1 / 3), rtol=1e-6)
 
     shifted = np.asarray(
         sgs_pit(
