@@ -33,6 +33,7 @@ def main(cfg):
     jax.set_mesh(instantiate(cfg.mesh))
 
     num_updates = int(cfg.num_steps) // (podracer.batch_size * cfg.num_epochs)
+    steps_per_epoch = num_updates * podracer.batch_size
     assert num_updates >= 1, (
         f"num_steps ({cfg.num_steps}) over {cfg.num_epochs} "
         f"epochs is less than one update ({podracer.batch_size} steps) per epoch. "
@@ -68,11 +69,11 @@ def main(cfg):
 
     start_epoch, remainder = divmod(
         int(jax.device_get(state.step)),
-        num_updates * podracer.batch_size,
+        steps_per_epoch,
     )
     assert remainder == 0, (
         f"the checkpoint stopped at step {int(state.step)}, which is not "
-        f"an epoch boundary of this run ({num_updates * podracer.batch_size} steps per epoch)"
+        f"an epoch boundary of this run ({steps_per_epoch} steps per epoch)"
     )
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)
@@ -100,7 +101,7 @@ def main(cfg):
 
         for epoch in range(start_epoch, cfg.num_epochs):
             monitor.start()
-            state, logs = podracer.train(state, train_keys[epoch], num_updates)
+            state, logs = podracer.train(state, train_keys[epoch], steps_per_epoch)
             logs = summarize(logs)
             data = {
                 name.replace("episode_statistics/", "training/"): np.nanmean(value)
@@ -108,14 +109,10 @@ def main(cfg):
             }
             monitor.stop()
 
-            steps = (
-                np.array([epoch, epoch + 1], dtype=np.int64)
-                * num_updates
-                * podracer.batch_size
-            )
+            steps = np.array([epoch, epoch + 1], dtype=np.int64) * steps_per_epoch
             log_artifacts(artifact_keys[epoch + 1], state, logs, int(steps.max()))
 
-            data |= monitor.metrics(num_steps=num_updates * podracer.batch_size)
+            data |= monitor.metrics(num_steps=steps_per_epoch)
             logger.log(data, steps=steps)
 
             returns = data.get(cfg.metric)

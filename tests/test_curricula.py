@@ -306,7 +306,7 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     jax.set_mesh(mesh(1))
     podracer = anakin.Anakin(algorithm, environment, rollout_length=8, pit=pit, lap=lap)
     state = podracer.init(jax.random.key(0))
-    state, logs = podracer.train(state, jax.random.key(1), 12)
+    state, logs = podracer.train(state, jax.random.key(1), 12 * podracer.batch_size)
     sizes = np.asarray(logs["buffer/num_levels"])
     assert sizes.ravel()[-1] == 4
     assert (np.asarray(logs["mu/fraction"]) > 0).any()
@@ -314,7 +314,11 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     assert np.all(played_levels >= 0)
     assert int(state.pit_state.num_levels) == 4
 
-    evaluated, _ = podracer.evaluate(state, jax.random.key(2), 4)
+    evaluated, _ = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        4 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     for kept, held in zip(
         jax.tree.leaves(state.pit_state), jax.tree.leaves(evaluated.pit_state)
     ):
@@ -430,7 +434,7 @@ def test_event_driven_ewma_never_decays_unplayed_and_counts_self_play_once():
     )
     state = state.replace(pit_state=pit)
 
-    state, _ = podracer.train(state, jax.random.key(1), 1)
+    state, _ = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     pit = state.pit_state
     assert float(pit.winrates[0, 1]) == pytest.approx(0.85, abs=1e-6)
     assert float(pit.num_games[0, 1]) == pytest.approx(4.0, abs=1e-6)
@@ -489,7 +493,7 @@ def test_exploiter_reset_clears_winrate_and_does_not_retrigger_threshold():
             )
         )
     )
-    state, logs1 = podracer.train(state, jax.random.key(1), 1)
+    state, logs1 = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     assert float(logs1["learner_1/num_admitted"][0]) == 1.0
     assert float(state.algorithm_state.algorithm_states.params[1, 0]) == pytest.approx(
         0.0
@@ -498,7 +502,7 @@ def test_exploiter_reset_clears_winrate_and_does_not_retrigger_threshold():
     assert float(state.pit_state.num_games[1, 0]) == pytest.approx(0.0)
     assert not bool(state.pit_state.resets.any())
 
-    state, logs2 = podracer.train(state, jax.random.key(2), 3)
+    state, logs2 = podracer.train(state, jax.random.key(2), 3 * podracer.batch_size)
     assert float(np.asarray(logs2["learner_1/num_admitted"]).sum()) == 0.0
 
 
@@ -539,7 +543,7 @@ def test_archive_eviction_preserves_pinned_and_clears_overwritten_column():
         references=[jnp.array([-99.0], jnp.float32)],
     )
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     assert int(state.pit_state.num_policies) == 4
     pit = state.pit_state.replace(
         winrates=state.pit_state.winrates.at[0, 2].set(0.95).at[0, 3].set(0.20),
@@ -547,7 +551,7 @@ def test_archive_eviction_preserves_pinned_and_clears_overwritten_column():
     )
     state = state.replace(pit_state=pit)
 
-    state, logs = podracer.train(state, jax.random.key(2), 1)
+    state, logs = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
     assert float(logs["learner_0/num_admitted"][0]) == 1.0
     assert float(state.pit_state.params[1, 0]) == pytest.approx(-99.0)
     assert float(state.pit_state.winrates[0, 2]) == pytest.approx(0.5)
@@ -683,8 +687,14 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
     assert state.pit_state.opponents.shape == (2, 2)
     assert state.pit_state.params["params"]["head"]["kernel"].dtype == jnp.float32
 
-    state, logs = train_podracer.train(state, jax.random.key(1), 6)
-    _, _ = train_podracer.evaluate(state, jax.random.key(2), 8)
+    state, logs = train_podracer.train(
+        state, jax.random.key(1), 6 * train_podracer.batch_size
+    )
+    _, _ = train_podracer.evaluate(
+        state,
+        jax.random.key(2),
+        8 * train_podracer.environment.num_envs * train_podracer.environment.num_agents,
+    )
     train_podracer.close(state)
 
     assert int(state.pit_state.num_policies) > 3
@@ -702,7 +712,11 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
     eval_podracer = build_sac_league(num_envs=16)
     eval_init = eval_podracer.init(jax.random.key(3))
     restored = load_checkpoint(str(tmp_path / "ckpts" / "latest" / "100"), eval_init)
-    _, _ = eval_podracer.evaluate(restored, jax.random.key(4), 8)
+    _, _ = eval_podracer.evaluate(
+        restored,
+        jax.random.key(4),
+        8 * eval_podracer.environment.num_envs * eval_podracer.environment.num_agents,
+    )
     eval_podracer.close(restored)
 
     np.testing.assert_allclose(
@@ -724,7 +738,7 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
 def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
     podracer = build_sac_league(num_envs=8)
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     before = state.algorithm_state.algorithm_states
     assert int(before.buffer_state.current_index[0]) > 0
     assert int(before.buffer_state.current_index[1]) > 0
@@ -741,7 +755,7 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
             )
         )
     )
-    state, logs = podracer.train(state, jax.random.key(2), 1)
+    state, logs = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
     assert float(logs["learner_1/num_admitted"][0]) == 1.0
 
     after = state.algorithm_state.algorithm_states
@@ -949,7 +963,7 @@ def test_record_counts_only_finished_episodes_and_keeps_payoffs_antisymmetric():
 def test_evaluation_games_feed_the_payoffs_and_count_their_steps():
     podracer = build_neupl(num_envs=64, groups=16, evaluation_steps=3)
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     assert float(state.pit_state.num_games.sum()) > 0
     rollout_steps = 2 * 4 * 64 * 2
     evaluation_steps = 2 * 3 * 64 * 2
@@ -976,7 +990,7 @@ def test_learners_never_play_the_sink_and_only_face_earlier_policies():
     podracer = build_neupl(num_envs=64, groups=16)
     state = podracer.init(jax.random.key(0))
     for seed in range(1, 4):
-        state, _ = podracer.train(state, jax.random.key(seed), 2)
+        state, _ = podracer.train(state, jax.random.key(seed), 2 * podracer.batch_size)
         members = np.asarray(state.pit_state.members)
         opponents = np.asarray(state.pit_state.opponents)
         assert (members > 0).all()
@@ -1004,7 +1018,7 @@ def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
         solve_interval=5,
     )
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 150)
+    state, _ = podracer.train(state, jax.random.key(1), 150 * podracer.batch_size)
     assert neupl_policy(state, 1)[PAPER] > 0.8
     assert neupl_policy(state, 2)[SCISSORS] > 0.8
     np.testing.assert_allclose(
@@ -1016,7 +1030,7 @@ def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
 def test_neupl_runs_sharded_across_devices():
     podracer = build_neupl(num_envs=64, groups=8, devices=2)
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     assert np.isfinite(np.asarray(state.pit_state.outcomes)).all()
 
 

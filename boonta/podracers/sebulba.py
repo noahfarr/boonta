@@ -283,7 +283,13 @@ class Sebulba:
             * self.environment.num_agents
         )
 
-    def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
+    def train(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one update "
+                f"({self.batch_size} steps)"
+            )
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
         carry_sharded = NamedSharding(jax.sharding.get_mesh(), P("data"))
@@ -404,6 +410,15 @@ class Sebulba:
         )
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
+        rollout_length = num_steps // (
+            self.environment.num_envs * self.environment.num_agents
+        )
+        if rollout_length < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one step of every "
+                f"environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)"
+            )
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(
@@ -413,12 +428,12 @@ class Sebulba:
             rollout_state, key = jax.device_put(
                 (rollout_state, key), SingleDeviceSharding(device)
             )
-            return self.assess(rollout_state, key, num_steps)
+            return self.assess(rollout_state, key, rollout_length)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool
     @partial(lox.strip, tags=["training"])
-    def assess(self, state: RolloutState, key: Key, num_steps: int) -> PyTree:
+    def assess(self, state: RolloutState, key: Key, rollout_length: int) -> PyTree:
         env_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
         environment_state, timestep = self.environment.init(env_key)
         _, carry = self.algorithm.init(env_key, timestep)
@@ -433,7 +448,7 @@ class Sebulba:
                 ),
             ),
         )
-        rollout_keys = jax.random.split(rollout_key, num_steps)
+        rollout_keys = jax.random.split(rollout_key, rollout_length)
         state, _ = jax.lax.scan(
             partial(self.rollout, temperature=0.0), state, rollout_keys
         )

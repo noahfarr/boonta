@@ -1,4 +1,4 @@
-num_episodes: ${environment.num_envs}
+num_steps: null
 seed: ${trial:}
 num_processes: 1
 checkpoint: null

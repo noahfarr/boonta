@@ -34,7 +34,7 @@ def learner(build, *auxiliary_losses):
 
 def train(podracer, num_updates=1):
     state = podracer.init(jax.random.key(0))
-    return podracer.train(state, jax.random.key(1), num_updates)
+    return podracer.train(state, jax.random.key(1), num_updates * podracer.batch_size)
 
 
 def energy(weight):
@@ -69,7 +69,7 @@ def test_nothing_sown_reaches_the_params(build):
     state = podracer.init(jax.random.key(0))
     assert set(state.algorithm_state.params) == {"params"}
 
-    state, _ = podracer.train(state, jax.random.key(1), 1)
+    state, _ = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     assert set(state.algorithm_state.params) == {"params"}
 
 
@@ -141,7 +141,7 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
 
     podracer = build(environment(), auxiliary_losses=(record,))
     state = podracer.init(jax.random.key(0))
-    podracer.train(state, jax.random.key(1), 1)
+    podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
 
     assert received
     assert all(keywords == SHARED | extra for keywords in received)
@@ -254,7 +254,7 @@ def test_anchor_gradient_pulls_the_policy_toward_the_anchor():
 def test_anchor_logs_its_divergence_inside_ppo():
     initial = learner(zoo.ppo).init(jax.random.key(0))
     podracer = learner(zoo.ppo, Anchor(initial.algorithm_state.params, 1.0))
-    _, logs = podracer.train(initial, jax.random.key(1), 1)
+    _, logs = podracer.train(initial, jax.random.key(1), 1 * podracer.batch_size)
 
     divergence = np.asarray(logs["auxiliary_loss/anchor_divergence"])
     assert np.isfinite(divergence).all() and (divergence >= -1e-6).all()

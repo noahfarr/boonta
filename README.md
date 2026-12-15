@@ -49,7 +49,7 @@ algorithm = PPO(
 jax.set_mesh(mesh(jax.device_count()))
 podracer = Anakin(algorithm, env, rollout_length=16)
 state = podracer.init(jax.random.key(0))
-state, logs = podracer.train(state, jax.random.key(1), 150)
+state, logs = podracer.train(state, jax.random.key(1), 20_000_000)
 ```
 
 The same run from the command line is `uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout`, and the [QuickStart](quickstart.ipynb) builds it one part at a time.

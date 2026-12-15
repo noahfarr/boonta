@@ -39,8 +39,13 @@ def main(cfg):
         ]
     )
     monitor = SystemMonitor()
-    num_steps = environment.time_limit() + 1
-    num_rollouts = -(-int(cfg.num_episodes) // int(cfg.environment.num_envs))
+    steps_per_round = environment.num_envs * environment.num_agents
+    num_steps = (
+        (environment.time_limit() + 1) * steps_per_round
+        if cfg.num_steps is None
+        else int(cfg.num_steps)
+    )
+    num_steps -= num_steps % steps_per_round
 
     init_key, evaluate_key, artifact_key = jax.random.split(jax.random.key(cfg.seed), 3)
     state = load_checkpoint(cfg.checkpoint, podracer.init(init_key))
@@ -48,13 +53,7 @@ def main(cfg):
 
     try:
         monitor.start()
-        _, logs = zip(
-            *(
-                podracer.evaluate(state, rollout_key, num_steps)
-                for rollout_key in jax.random.split(evaluate_key, num_rollouts)
-            )
-        )
-        logs = jax.tree.map(lambda *values: np.stack(values), *logs)
+        _, logs = podracer.evaluate(state, evaluate_key, num_steps)
         data = {
             name.replace("episode_statistics/", "evaluation/"): np.nanmean(value)
             for name, value in logs.items()
@@ -65,9 +64,7 @@ def main(cfg):
             jax.random.split(artifact_key, max(len(artifacts), 1)), artifacts
         ):
             logger.log_artifact(artifact(key, podracer, state, logs), step)
-        data |= monitor.metrics(
-            num_steps=num_rollouts * int(cfg.environment.num_envs) * num_steps
-        )
+        data |= monitor.metrics(num_steps=num_steps)
         logger.log(data, steps=jnp.array([step, step]))
     finally:
         podracer.close(state)

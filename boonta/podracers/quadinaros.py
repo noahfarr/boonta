@@ -111,7 +111,14 @@ class Quadinaros:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def fit(self, state: QuadinarosState, key: Key, num_updates: int) -> PyTree:
+    def learn(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one update "
+                f"({self.batch_size} steps)"
+            )
+
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             dataset_state, trajectory = self.dataset.sample(
@@ -146,20 +153,30 @@ class Quadinaros:
         )
         return state
 
-    def train(self, state: QuadinarosState, key: Key, num_updates: int) -> PyTree:
+    def train(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         sharding = jax.tree.map(lambda leaf: leaf.sharding, state.dataset_state)
         dataset_state = self.dataset.update(
             state.dataset_state, jax.random.fold_in(key, 1), sharding
         )
-        return self.fit(state.replace(dataset_state=dataset_state), key, num_updates)
+        return self.learn(state.replace(dataset_state=dataset_state), key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool
     @partial(lox.strip, tags=["training"])
     def evaluate(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
+        rollout_length = num_steps // (
+            self.environment.num_envs * self.environment.num_agents
+        )
+        if rollout_length < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one step of every "
+                f"environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)"
+            )
+
         def evaluate_fn(state: QuadinarosState, key: Key) -> QuadinarosState:
             reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-            rollout_keys = jax.random.split(rollout_key, num_steps)
+            rollout_keys = jax.random.split(rollout_key, rollout_length)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
             state = self.pit(

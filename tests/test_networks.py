@@ -429,11 +429,15 @@ def test_running_norm_stats_survive_evaluation_and_checkpoint_roundtrip(tmp_path
         feature_extractor=FeatureExtractor(observation_extractor=RunningNorm()),
     )
     initial = podracer.init(jax.random.key(0))
-    trained, _ = podracer.train(initial, jax.random.key(1), 2)
+    trained, _ = podracer.train(initial, jax.random.key(1), 2 * podracer.batch_size)
     stats = trained.algorithm_state.params["batch_stats"]
     assert float(stats["feature_extractor"]["observation_extractor"]["count"]) > 0.0
 
-    evaluated, _ = podracer.evaluate(trained, jax.random.key(2), 4)
+    evaluated, _ = podracer.evaluate(
+        trained,
+        jax.random.key(2),
+        4 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     jax.tree.map(
         np.testing.assert_array_equal,
         stats,

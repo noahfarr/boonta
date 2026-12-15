@@ -5,14 +5,14 @@ A podracer is the training loop. It owns the devices and the sharding, calls the
 | Method | Does |
 | --- | --- |
 | `init(key)` | builds the environment and algorithm states |
-| `train(state, key, num_updates)` | runs exactly `num_updates` updates |
-| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps |
+| `train(state, key, num_steps)` | runs as many whole updates as fit in `num_steps` steps |
+| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps across all environments |
 | `close(state)` | frees the environment |
 | `batch_size` | the steps one update consumes |
 
 None of these methods return metrics. Components log with `lox.log`, and each podracer wraps `train` and `evaluate` with `lox.spool`, so both give back `(state, logs)`.
 
-Each compiled method is an ordinary `jax.jit`, with the podracer as a static argument (`@partial(jax.jit, static_argnums=0)`, which is why podracers are `@dataclass(eq=False)`), and `train` and `evaluate` stack `lox.spool` and `lox.strip` under it. Every output takes its layout from the `auto_axes` region its method ends with. On `anakin` that covers `init`, `train`, `evaluate` and `close`. `quadinaros` jits `fit` and `evaluate`, its `init` compiles `init_fn` with the dataset as an input split over `data`, and its `train` updates the dataset on the host before calling `fit`. `sebulba` jits `unroll`, `update` and `assess`, which its actors' threads and its learner call. `rollout` stays a plain method on every podracer, for an artifact that drives the loop itself, and `type(podracer).train.lower(podracer, ...)` shows a compiled program.
+Each compiled method is an ordinary `jax.jit`, with the podracer as a static argument (`@partial(jax.jit, static_argnums=0)`, which is why podracers are `@dataclass(eq=False)`), and `train` and `evaluate` stack `lox.spool` and `lox.strip` under it. Every output takes its layout from the `auto_axes` region its method ends with. On `anakin` that covers `init`, `train`, `evaluate` and `close`. `quadinaros` jits `learn` and `evaluate`, its `init` compiles `init_fn` with the dataset as an input split over `data`, and its `train` updates the dataset on the host before calling `learn`. `sebulba` jits `unroll`, `update` and `assess`, which its actors' threads and its learner call. `rollout` stays a plain method on every podracer, for an artifact that drives the loop itself, and `type(podracer).train.lower(podracer, ...)` shows a compiled program.
 
 ## Which one to use
 
@@ -32,7 +32,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 - `sebulba`: the same, times the number of actor devices.
 - `quadinaros`: the product of `batch_shape`.
 
-`hangar/main.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates, and logs `updates × batch_size`. It never asks a podracer to round a step budget.
+`train` rounds `num_steps` down to whole updates, `num_steps // batch_size` of them, and raises a `ValueError` if not even one fits. `evaluate` rounds `num_steps` down to whole steps of every environment, `num_steps // (num_envs × num_agents)` of them, with the same error. Either way `state.step` counts the steps that actually ran. `hangar/train.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates and passes each epoch's exact step count, so a run's epochs never round.
 
 The podracer counts steps into `state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds `batch_size` after every update.
 
@@ -88,7 +88,7 @@ uv run boonta podracer=sebulba mesh.offset=2 mesh.num_devices=2
 
 ## quadinaros
 
-`quadinaros` trains from a [dataset](../datasets/README.md). `train` first calls `dataset.update` on the host, then runs `fit`, a jitted scan in which every update calls `dataset.sample` for a batch of `batch_shape`. The dataset state rides in the podracer state and is split across devices. A `pit` that rewrites `dataset_state` changes what the next update samples. Training takes no environment steps, so `lap` fires only at `init` and in `evaluate`. `close` also closes the dataset.
+`quadinaros` trains from a [dataset](../datasets/README.md). `train` first calls `dataset.update` on the host, then runs `learn`, a jitted scan in which every update calls `dataset.sample` for a batch of `batch_shape`. The dataset state rides in the podracer state and is split across devices. A `pit` that rewrites `dataset_state` changes what the next update samples. Training takes no environment steps, so `lap` fires only at `init` and in `evaluate`. `close` also closes the dataset.
 
 ## Several machines
 
