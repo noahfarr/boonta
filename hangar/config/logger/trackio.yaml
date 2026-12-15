@@ -1,4 +1,4 @@
 # @package loggers.trackio
 _target_: boonta.loggers.TrackioLogger
-project: reinforcement-learning
+project: boonta
 name: ${hydra:runtime.choices.algorithm}_${environment.env_id}_${seed}
