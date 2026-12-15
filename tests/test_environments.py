@@ -859,6 +859,14 @@ def test_the_maze_draws_one_environment_through_the_recipe_stack():
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
 
 
+@JAXUED
+def test_a_jaxued_game_without_a_renderer_refuses_to_render():
+    environment = recipe_stack(control("CartPole"))()
+    state, _ = environment.init(jax.random.key(0))
+    with pytest.raises(NotImplementedError):
+        environment.render(jax.tree.map(lambda leaf: leaf[0], state))
+
+
 JAXUED_STACKS = [
     *GAMES,
     *[

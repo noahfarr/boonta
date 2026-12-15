@@ -1,5 +1,5 @@
+import dataclasses
 from collections.abc import Callable, Sequence
-from functools import cached_property
 from typing import Any
 
 import jax
@@ -16,6 +16,17 @@ def _strong_leaf(leaf: Any) -> Array:
     return jnp.asarray(leaf, jnp.asarray(leaf).dtype)
 
 
+def _unrenderable(state: Any, params: Any) -> Array:
+    raise NotImplementedError
+
+
+def _inferred_space(leaf) -> Space:
+    if jnp.issubdtype(leaf.dtype, jnp.integer):
+        bounds = jnp.iinfo(leaf.dtype)
+        return Space(leaf.shape, leaf.dtype, bounds.min, bounds.max)
+    return Space(leaf.shape, leaf.dtype, -jnp.inf, jnp.inf)
+
+
 def _convert_space(space) -> Space:
     from gymnax.environments import spaces as gymnax_spaces
 
@@ -25,10 +36,17 @@ def _convert_space(space) -> Space:
 
 
 class JaxUED(Environment):
-    def __init__(self, env, params, sample: Callable[[Key], PyTree]):
+    def __init__(
+        self,
+        env,
+        params,
+        sample: Callable[[Key], PyTree],
+        render: Callable[[Any, Any], Array] = _unrenderable,
+    ):
         self._env = env
         self._params = params
         self._sample = sample
+        self._render = render
 
     def start(self, level: PyTree, key: Key) -> Any:
         _, state = self._env.reset_env_to_level(key, level, self._params)
@@ -36,10 +54,6 @@ class JaxUED(Environment):
 
     def settle(self, state: Any) -> Any:
         return jax.tree.map(_strong_leaf, state)
-
-    def cut(self, state: Any, reward: Array, done: Array) -> Array:
-        unlimited = self._params.replace(max_steps_in_episode=jnp.iinfo(jnp.int32).max)
-        return done & ~self._env.is_terminal(state, unlimited)
 
     def init(self, key: Key) -> tuple[Any, Timestep]:
         state = self.start(self._sample(key), jax.random.fold_in(key, 1))
@@ -63,7 +77,7 @@ class JaxUED(Environment):
         )
         state = self.settle(state)
         reward = jnp.asarray(reward, jnp.float32)
-        truncated = self.cut(state, reward, done)
+        truncated = done & (state.time >= self._params.max_steps_in_episode)
         timestep = Timestep(
             obs=self.observe(state),
             reward=reward,
@@ -79,56 +93,28 @@ class JaxUED(Environment):
         return self.start(theta, key)
 
     def observe(self, state: Any) -> PyTree:
-        return self._env.get_obs(state)
+        obs = self._env.get_obs(state)
+        if dataclasses.is_dataclass(obs):
+            return {
+                field.name: getattr(obs, field.name)
+                for field in dataclasses.fields(obs)
+            }
+        return obs
 
-    def observation_space(self) -> Space:
+    def observation_space(self) -> PyTree:
         if hasattr(self._env, "observation_space"):
             return _convert_space(self._env.observation_space(self._params))
-        shape = jax.eval_shape(self.init, jax.random.key(0))[1].obs
-        return Space(shape=shape.shape, dtype=shape.dtype, low=-jnp.inf, high=jnp.inf)
+        _, timestep = jax.eval_shape(self.init, jax.random.key(0))
+        return jax.tree.map(_inferred_space, timestep.obs)
+
+    def render(self, state: Any) -> Array:
+        return self._render(getattr(state, "unwrapped", state), self._params)
 
     def action_space(self) -> Space:
         return _convert_space(self._env.action_space(self._params))
 
     def time_limit(self) -> int:
         return int(self._params.max_steps_in_episode)
-
-
-class Maze(JaxUED):
-    @cached_property
-    def _renderer(self) -> Any:
-        from jaxued.environments.maze import MazeRenderer
-
-        return MazeRenderer(self._env)
-
-    def render(self, state: Any) -> Array:
-        state = getattr(state, "unwrapped", state)
-        return self._renderer.render_state(state, self._params)
-
-    def start(self, level: PyTree, key: Key) -> Any:
-        return self.settle(self._env.init_state_from_level(level))
-
-    def cut(self, state: Any, reward: Array, done: Array) -> Array:
-        reached = reward > 0
-        return done & (state.time >= self._params.max_steps_in_episode) & ~reached
-
-    def observe(self, state: Any) -> dict[str, Array]:
-        observation = self._env.get_obs(state)
-        return {"image": observation.image, "agent_dir": observation.agent_dir}
-
-    def observation_space(self) -> dict[str, Space]:
-        if self._env.fully_obs:
-            shape = (self._env.max_height, self._env.max_width, 3)
-        else:
-            shape = (self._env.agent_view_size, self._env.agent_view_size, 3)
-        if self._env.normalize_obs:
-            image = Space(shape=shape, dtype=jnp.float32, low=0.0, high=1.0)
-        else:
-            image = Space(shape=shape, dtype=jnp.uint8, low=0, high=10)
-        return {
-            "image": image,
-            "agent_dir": Space(shape=(), dtype=jnp.uint8, low=0, high=3),
-        }
 
 
 CONTROL = {"CartPole": "cartpole", "Acrobot": "acrobot", "Pendulum": "pendulum"}
@@ -177,7 +163,7 @@ def _make_maze(
     penalize_time: bool = True,
     max_steps_in_episode: int = 250,
     levels: Sequence[str] | None = None,
-) -> Maze:
+) -> JaxUED:
     from jaxued.environments import maze
 
     kind = getattr(maze, env_id)
@@ -195,7 +181,7 @@ def _make_maze(
         sample = _prefab_sampler(levels, height, width)
     else:
         sample = maze_generator(height, width, n_walls)
-    return Maze(env, params, sample)
+    return JaxUED(env, params, sample, render=maze.MazeRenderer(env).render_state)
 
 
 def _make_control(env_id: str, max_steps_in_episode: int | None = None) -> JaxUED:
