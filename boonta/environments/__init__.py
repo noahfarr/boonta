@@ -43,6 +43,12 @@ def register_targets(lib, targets):
             jax.ffi.register_ffi_target(target, _capsule(handler()), platform=platform)
 
 
+def _air_hockey(*args, **kwargs):
+    from . import air_hockey
+
+    return air_hockey.make(*args, **kwargs)
+
+
 from . import (
     ale,
     bluffjax,
@@ -66,6 +72,7 @@ from . import (
 )
 
 registry = {
+    "air_hockey": _air_hockey,
     "ale": ale.make,
     "bluffjax": bluffjax.make,
     "brax": brax.make,

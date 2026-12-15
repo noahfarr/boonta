@@ -20,6 +20,7 @@ def main(cfg):
     if cfg.num_processes > 1:
         jax.distributed.initialize(num_processes=cfg.num_processes)
 
+    from boonta.artifacts import Metrics
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint
     from hangar.system_monitor import SystemMonitor
@@ -74,19 +75,24 @@ def main(cfg):
     scoring = instantiate(cfg.scoring)
 
     def log_artifacts(key, state, logs, step):
-        if not artifacts:
-            return
+        metrics = {}
         for artifact_key, artifact in zip(
-            jax.random.split(key, len(artifacts)), artifacts
+            jax.random.split(key, max(len(artifacts), 1)), artifacts
         ):
-            logger.log_artifact(artifact(artifact_key, podracer, state, logs), step)
+            crafted = artifact(artifact_key, podracer, state, logs)
+            if isinstance(crafted, Metrics):
+                metrics |= crafted.data
+            else:
+                logger.log_artifact(crafted, step)
+        return metrics
 
     summarize = jax.jit(lambda logs: jax.tree.map(jnp.nanmean, logs))
 
     try:
         if int(state.step) == 0:
-            logger.log(monitor.metrics(num_steps=0), steps=jnp.array([0, 0]))
-            log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
+            data = monitor.metrics(num_steps=0)
+            data |= log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
+            logger.log(data, steps=jnp.array([0, 0]))
 
         for epoch in range(int(state.step) // podracer.batch_size, num_epochs):
             monitor.start()
@@ -100,12 +106,14 @@ def main(cfg):
                 name.replace("episode_statistics/", "training/"): value
                 for name, value in logs.items()
             } | monitor.metrics(num_steps=podracer.batch_size)
+            if (epoch + 1) % artifact_interval == 0 or epoch == num_epochs - 1:
+                data |= log_artifacts(
+                    jax.random.fold_in(artifact_key, step), state, logs, step
+                )
             logger.log(data, steps=np.array([step - podracer.batch_size, step]))
             episode_returns.append(
                 float(np.asarray(data.get(cfg.metric, np.nan)).mean())
             )
-            if (epoch + 1) % artifact_interval == 0 or epoch == num_epochs - 1:
-                log_artifacts(jax.random.fold_in(artifact_key, step), state, logs, step)
     finally:
         podracer.close(state)
         logger.finish()

@@ -1,0 +1,11 @@
+namespace: air_hockey
+suite: air_hockey
+env_id: tournament
+num_envs: 8192
+# the environment serves a new rally itself when one ends
+auto_reset: null
+kwargs:
+  num_envs: ${environment.num_envs}
+  device: cuda:0
+  horizon: 1500
+  every_fault: false
