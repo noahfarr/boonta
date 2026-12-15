@@ -14,6 +14,10 @@ The website in `docs/` runs training in the browser with [whlo](https://github.c
 
 `boonta/environments/peanut_gb/ffi/vendor/peanut_gb.h` is [Peanut-GB](https://github.com/deltabeard/Peanut-GB) at commit 8e656982f0, Copyright (c) 2018-2023 Mahyar Koshkouei, licensed under MIT (`vendor/LICENSE`). Parts of it come from [SameBoy](https://github.com/LIJI32/SameBoy), Copyright (c) 2015-2019 Lior Halphon, also MIT. `sprites.patch` and `rom_read.patch` in the same directory are boonta's changes to it.
 
+## JaxUED
+
+The maze in `boonta/environments/dune_sea/maze.py` reproduces the maze of [JaxUED](https://github.com/DramaCow/jaxued) by its authors, licensed under Apache-2.0: its observations, movement, reward and level generator, and the layouts of its eight test mazes in `LEVELS` (`SixteenRooms` to `StandardMaze3`), copied from `jaxued/environments/maze/level.py`.
+
 ## Game data
 
 No game ROMs are included. The Pokémon Red environment needs a ROM you supply at `boonta/environments/peanut_gb/roms/pokemon_red.gb`, and `start_states/pokemon_red.bin` is a Peanut-GB save state for that ROM. The event flag names in `pokemon_red/flags.py` and the map names and sizes in `pokemon_red/maps.py` were read from the [pret/pokered](https://github.com/pret/pokered) disassembly. Pokémon is a trademark of Nintendo, Creatures and GAME FREAK.

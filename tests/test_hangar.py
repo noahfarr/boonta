@@ -169,10 +169,7 @@ CASES = [
     ),
     ("ppo", "kinetix/kinetix", installed("kinetix"), False),
     ("recurrent_ppo", "dune_sea/t_maze", None, False),
-    ("recurrent_ppo", "jaxued/maze", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/cartpole", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/acrobot", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/pendulum", installed("jaxued"), False),
+    ("recurrent_ppo", "dune_sea/maze", None, False),
     ("recurrent_ppo", "jumanji/sokoban", installed("jumanji"), False),
     ("ippo", "dune_sea/connectx", None, False),
     ("ippo", "bluffjax/kuhn_poker", installed("bluffjax"), False),
@@ -297,14 +294,12 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
         MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"
     ):
         configure("ppo", MINATAR, "curriculum=plr")
-    maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=plr")
-    assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/plr"
+    maze = configure("recurrent_ppo", "dune_sea/maze", "curriculum=plr")
+    assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/dune_sea/maze/plr"
     assert (
         maze.environment.num_envs
-        == configure("recurrent_ppo", "jaxued/maze").environment.num_envs
+        == configure("recurrent_ppo", "dune_sea/maze").environment.num_envs
     )
-    cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=plr")
-    assert cartpole.curriculum.replay_probability == 0.8
 
     sgs = configure("ppo", "kinetix/holdout_m", "curriculum=sgs")
     assert sgs.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/sgs"
@@ -313,10 +308,8 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
         MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/sgs"
     ):
         configure("ppo", MINATAR, "curriculum=sgs")
-    sgs_maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=sgs")
-    assert sgs_maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/sgs"
-    sgs_cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=sgs")
-    assert sgs_cartpole.curriculum.threshold == 475.0
+    sgs_maze = configure("recurrent_ppo", "dune_sea/maze", "curriculum=sgs")
+    assert sgs_maze.hydra.runtime.choices.recipe == "recurrent_ppo/dune_sea/maze/sgs"
 
 
 @pytest.mark.parametrize("overrides, seed", [((), 0), (("hydra.job.num=3",), 3)])

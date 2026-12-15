@@ -2,14 +2,12 @@ defaults:
   - /environment/auto_reset@auto_reset: same_step
   - _self_
 
-namespace: jaxued
-env_id: Maze
+namespace: dune_sea
+env_id: maze
 kwargs:
   height: 13
   width: 13
   n_walls: 25
-  agent_view_size: 5
-  normalize_obs: true
-  penalize_time: true
-  max_steps_in_episode: 250
+  view_size: 5
+  max_steps: 250
   levels: null
