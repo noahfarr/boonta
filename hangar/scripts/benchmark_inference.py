@@ -28,13 +28,15 @@ def resolve(run, num_envs):
     if path.is_dir():
         overrides = next(path.glob("**/.hydra/overrides.yaml"), None)
         if overrides is None:
-            raise FileNotFoundError(f"No .hydra/overrides.yaml found under {path}")
+            raise FileNotFoundError(f"Found no .hydra/overrides.yaml under {path}.")
         cfg = compose([*OmegaConf.load(overrides), f"environment.num_envs={num_envs}"])
         checkpoint = Path(resolve_checkpoint(path)) / "algorithm_state"
         if not checkpoint.is_dir():
             raise FileNotFoundError(
-                f"No algorithm_state checkpoint under {path}; train with "
-                "+artifact=[checkpoint] logger=orbax"
+                (
+                    f"Found no algorithm_state checkpoint under {path}. Train with "
+                    "+artifact=[checkpoint] logger=orbax."
+                )
             )
         return cfg, lambda: {"algorithm_state": load_checkpoint(checkpoint)}
 

@@ -94,7 +94,7 @@ class JaxMARL(Environment):
                     high=high,
                 )
             case _:
-                raise ValueError(f"Unsupported action space type: {type(space)}")
+                raise ValueError(f"Unsupported action space type {type(space)}.")
 
     def time_limit(self) -> int:
         return int(self._env.max_steps)

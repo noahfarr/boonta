@@ -29,7 +29,7 @@ def remove_batch_axis(x: Array) -> Array:
 
 
 def broadcast(x: Array, like: Array) -> Array:
-    assert x.ndim <= like.ndim, f"cannot broadcast {x.ndim} dims against {like.ndim}"
+    assert x.ndim <= like.ndim, f"Cannot broadcast {x.ndim} dims against {like.ndim}."
     return x.reshape(x.shape + (1,) * (like.ndim - x.ndim))
 
 

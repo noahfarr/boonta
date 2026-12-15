@@ -82,7 +82,7 @@ class TrueSkill:
         if environment.num_agents != 2:
             raise ValueError(
                 f"TrueSkill plays both seats itself, so it needs an environment with two agents, "
-                f"not {environment.num_agents}"
+                f"not {environment.num_agents}."
             )
         num_games = environment.num_envs
 
@@ -197,7 +197,7 @@ class TrueSkill:
         if float(imbalance) > 0.0:
             raise ValueError(
                 "TrueSkill scores each game by the sign of a seat's return, so the game's "
-                "rewards must be zero-sum, but the two seats' rewards did not cancel"
+                "rewards must be zero-sum, but the two seats' rewards did not cancel."
             )
         return np.asarray(scores)
 

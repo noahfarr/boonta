@@ -61,7 +61,7 @@ def space(entry):
         return LogSpace(**bounds, scale=scale(entry, width))
     if name == "logit_normal":
         return LogitSpace(**bounds, scale=scale(entry, 1.0))
-    raise ValueError(f"unknown distribution {name!r}")
+    raise ValueError(f"Unknown distribution {name!r}.")
 
 
 def scale(entry, width: float) -> float:

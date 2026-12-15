@@ -43,7 +43,7 @@ def convert(space) -> Space:
             high=space.start + space.nvec - 1,
         )
     raise ValueError(
-        f"boonta has no space for {space}; expose a Box, Discrete or MultiDiscrete space"
+        f"No boonta space matches {space}. Expose a Box, Discrete or MultiDiscrete space."
     )
 
 
@@ -55,9 +55,9 @@ class Gymnasium(Environment):
         probe = factory()
         mode = probe.metadata.get("autoreset_mode")
         assert mode == AutoresetMode.SAME_STEP, (
-            f"the vector environment resets in {mode} mode; boonta needs "
-            f"autoreset_mode=AutoresetMode.SAME_STEP, so the terminal step reports "
-            f"the episode's end with the next episode's first observation"
+            f"The vector environment resets in {mode} mode, but boonta needs "
+            f"autoreset_mode=AutoresetMode.SAME_STEP, so that the terminal step "
+            f"reports the episode's end with the next episode's first observation."
         )
         self.num_envs = probe.num_envs
         self._time_limit = probe.spec.max_episode_steps if probe.spec else None

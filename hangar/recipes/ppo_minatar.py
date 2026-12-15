@@ -122,7 +122,7 @@ def make(
             )
         else:
             raise ValueError(
-                f"the PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}"
+                f"The PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}."
             )
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)

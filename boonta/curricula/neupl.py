@@ -167,10 +167,12 @@ class NeuPL(Pit):
 
     def __post_init__(self):
         if self.size < 2:
-            raise ValueError(f"size ({self.size}) must hold the sink and one policy")
+            raise ValueError(
+                f"Expected size ({self.size}) to hold the sink and one policy."
+            )
         if min(self.match_interval, self.solve_interval, self.evaluation_steps) < 1:
             raise ValueError(
-                "match_interval, solve_interval and evaluation_steps must be >= 1"
+                "Expected match_interval, solve_interval and evaluation_steps to be at least 1."
             )
 
     def distinct(self, strategies: Array) -> Array:
@@ -210,7 +212,7 @@ class NeuPL(Pit):
         num_envs, *_ = state.timestep.terminated.shape
         if num_envs % self.groups != 0:
             raise ValueError(
-                f"num_envs ({num_envs}) must be divisible by groups ({self.groups})"
+                f"Expected num_envs ({num_envs}) to be divisible by groups ({self.groups})."
             )
         sample_key, carry_key = jax.random.split(key)
         params = state.algorithm_state.params
@@ -380,7 +382,7 @@ def make(
 ) -> tuple[Versus, Environment, NeuPL, Lap]:
     assert environment.num_agents == 2, (
         f"NeuPL seats learners against opponents, so it needs an environment with two agents, "
-        f"not {environment.num_agents}"
+        f"not {environment.num_agents}."
     )
     population = NeuralPopulation(algorithm, size=size, groups=groups)
     if opponent is None:

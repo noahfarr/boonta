@@ -21,9 +21,11 @@ class Reasoning(Wrapper):
         super().__init__(env)
         space = env.action_space()
         assert jnp.issubdtype(space.dtype, jnp.integer), (
-            f"Reasoning requires a discrete action space, got dtype {space.dtype}"
+            f"Reasoning requires a discrete action space, got dtype {space.dtype}."
         )
-        assert num_tokens >= 1, f"num_tokens ({num_tokens}) must be >= 1"
+        assert num_tokens >= 1, (
+            f"Expected num_tokens to be at least 1, got {num_tokens}."
+        )
         self._num_tokens = num_tokens
         self._cost = cost
 

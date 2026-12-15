@@ -145,7 +145,7 @@ class Qwen3Chat:
         if len(self.encode(prompt)) > self.context_length:
             self.messages.pop()
             raise ValueError(
-                f"conversation is over the {self.context_length} context limit"
+                f"The conversation is over the {self.context_length} context limit."
             )
 
         rendered_before = self.rendered

@@ -107,8 +107,8 @@ class Anakin:
         num_updates = num_steps // self.batch_size
         if num_updates < 1:
             raise ValueError(
-                f"num_steps ({num_steps}) is less than one update "
-                f"({self.batch_size} steps)"
+                f"Expected num_steps ({num_steps}) to cover at least one update "
+                f"({self.batch_size} steps)."
             )
 
         def step(state: AnakinState, key):
@@ -162,9 +162,9 @@ class Anakin:
         )
         if rollout_length < 1:
             raise ValueError(
-                f"num_steps ({num_steps}) is less than one step of every "
-                f"environment ({self.environment.num_envs} environments × "
-                f"{self.environment.num_agents} agents)"
+                f"Expected num_steps ({num_steps}) to cover at least one step of "
+                f"every environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)."
             )
 
         def evaluate_fn(state: AnakinState, key: Key) -> AnakinState:

@@ -105,7 +105,7 @@ def filter_tree(tree, fields=None, *, strict: bool = False):
     if strict and include is not None:
         missing = [pat for pat in include if pat not in matched]
         if missing:
-            raise KeyError(f"checkpoint has no fields matching {missing}")
+            raise KeyError(f"The checkpoint has no fields matching {missing}.")
     return {} if result is _DROP else result
 
 
@@ -140,7 +140,7 @@ def _pull_ssh(host: str, path: str) -> Path:
     )
     if remote is None:
         raise RuntimeError(
-            f"could not reach {host}:{path} over ssh: {found.stderr.strip()}"
+            f"Could not reach {host}:{path} over ssh: {found.stderr.strip()}"
         )
     cache = Path(os.environ.get("BOONTA_CACHE", "~/.cache/boonta")).expanduser()
     target = cache / "checkpoints" / host / remote.lstrip("/")
@@ -155,7 +155,7 @@ def _pull_ssh(host: str, path: str) -> Path:
     )
     done = subprocess.run(copy, capture_output=True, text=True)
     if done.returncode != 0:
-        raise RuntimeError(f"could not copy {host}:{remote}: {done.stderr.strip()}")
+        raise RuntimeError(f"Could not copy {host}:{remote}: {done.stderr.strip()}")
     (target / ".complete").touch()
     return target
 
@@ -169,7 +169,7 @@ def _pull_hf(uri: str) -> Path:
     if parts[0] in repo_types:
         parts = parts[1:]
     if len(parts) < 2:
-        raise ValueError(f"invalid Hugging Face checkpoint URI: {uri!r}")
+        raise ValueError(f"Invalid Hugging Face checkpoint URI {uri!r}.")
     repo_id = "/".join(parts[:2])
     subpath = "/".join(parts[2:])
     allow = [f"{subpath}/**", subpath] if subpath else None
@@ -224,7 +224,7 @@ def load_checkpoint(path, target=None, fields=None):
         return target
     resolved = Path(resolve_checkpoint(path))
     if not resolved.exists():
-        raise FileNotFoundError(f"checkpoint not found: {resolved}")
+        raise FileNotFoundError(f"Found no checkpoint at {resolved}.")
 
     include, exclude = _split_fields(fields)
 
@@ -243,7 +243,7 @@ def load_checkpoint(path, target=None, fields=None):
                     }
                     if set(wanted) != expected:
                         raise ValueError(
-                            f"checkpoint keys mismatch at {prefix}: {set(wanted)} != {expected}"
+                            f"The checkpoint keys at {prefix} do not match: {set(wanted)} != {expected}."
                         )
                 return {
                     k: align(v, node[k], f"{prefix}.{k}" if prefix else k)
@@ -294,7 +294,7 @@ def load_checkpoint(path, target=None, fields=None):
         else resolved
     )
     if not (item / "_METADATA").exists():
-        raise FileNotFoundError(f"no Orbax checkpoint under {resolved}")
+        raise FileNotFoundError(f"Found no Orbax checkpoint under {resolved}.")
     item = item.resolve()
 
     meta = ocp.StandardCheckpointHandler().metadata(item).tree
@@ -322,7 +322,9 @@ def load_checkpoint(path, target=None, fields=None):
             restored = checkpointer.restore(item, target=clean)
     else:
         if set(ocp.tree.to_flat_dict(wanted)) != set(ocp.tree.to_flat_dict(clean)):
-            raise ValueError(f"checkpoint structure mismatch for fields={fields!r}")
+            raise ValueError(
+                f"The checkpoint structure does not match fields={fields!r}."
+            )
         with ocp.PyTreeCheckpointer() as checkpointer:
             restored = checkpointer.restore(
                 item,

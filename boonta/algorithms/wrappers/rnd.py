@@ -153,7 +153,7 @@ class RND(Wrapper):
     def update(self, state: RNDState, key: Key, trajectory: Trajectory) -> RNDState:
         num_steps, num_envs = trajectory.rewards.shape
         assert num_envs % self.num_minibatches == 0, (
-            f"the {num_envs} environments do not divide into "
+            f"The {num_envs} environments do not divide into "
             f"{self.num_minibatches} minibatches. Pick a divisor of {num_envs}."
         )
         next_obs = trajectory.next_observations

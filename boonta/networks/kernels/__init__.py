@@ -39,7 +39,7 @@ def get_scan_implementation(name: str | None = None):
         return pallas if _accelerated() else associative
     if name not in IMPLEMENTATIONS:
         raise KeyError(
-            f"unknown scan implementation {name!r}, have {sorted(IMPLEMENTATIONS)}"
+            f"Unknown scan implementation {name!r}, expected one of {sorted(IMPLEMENTATIONS)}."
         )
     return IMPLEMENTATIONS[name]
 

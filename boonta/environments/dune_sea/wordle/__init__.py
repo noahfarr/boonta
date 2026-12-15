@@ -209,8 +209,8 @@ def make(
 
     missing_words = set(answer_pool) - set(guess_words)
     assert not missing_words, (
-        f"guess pool must be a superset of the answer pool; "
-        f"{len(missing_words)} answer(s) missing (e.g. {sorted(missing_words)[:5]})"
+        f"The guess pool must be a superset of the answer pool, but "
+        f"{len(missing_words)} answer(s) are missing (e.g. {sorted(missing_words)[:5]})."
     )
 
     letters = np.array(

@@ -35,7 +35,7 @@ def write_tokens(path, documents, token_budget):
             written += min(len(document), remaining)
             if written == token_budget:
                 return written
-    raise ValueError(f"{path} received only {written} of {token_budget} tokens")
+    raise ValueError(f"Only {written} of {token_budget} tokens were written to {path}.")
 
 
 def main():

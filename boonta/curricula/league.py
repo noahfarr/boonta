@@ -220,17 +220,17 @@ class League(Pit):
     def __post_init__(self):
         if self.num_initial_policies > self.capacity:
             raise ValueError(
-                f"capacity ({self.capacity}) must hold {len(self.learners)} learners "
-                f"and {len(self.references)} references"
+                f"Expected capacity ({self.capacity}) to hold {len(self.learners)} "
+                f"learners and {len(self.references)} references."
             )
         if self.lanes < 1 or self.match_interval < 1:
-            raise ValueError("lanes and match_interval must be >= 1")
+            raise ValueError("Expected lanes and match_interval to be at least 1.")
         for role in self.learners:
             if isinstance(role, MainExploiter):
                 target, *_ = role.targets
                 if not (0 <= target < len(self.learners)):
                     raise ValueError(
-                        f"MainExploiter target ({target}) must be a learner index in [0, {len(self.learners)})"
+                        f"MainExploiter target ({target}) must be a learner index in [0, {len(self.learners)})."
                     )
 
     def sample_opponents(self, key: Key, winrates: Array, num_policies: Array) -> Array:
@@ -253,7 +253,7 @@ class League(Pit):
         num_groups = num_learners * self.lanes
         if num_envs % num_groups != 0:
             raise ValueError(
-                f"num_envs ({num_envs}) must be divisible by learners*lanes ({num_groups})"
+                f"Expected num_envs ({num_envs}) to be divisible by learners × lanes ({num_groups})."
             )
         params = jax.tree.map(
             lambda leaf: (
@@ -435,7 +435,7 @@ def make(
 ) -> tuple[Versus, Environment, League, Lap]:
     assert environment.num_agents == 2, (
         f"League seats learners against opponents, so it needs an environment with two agents, "
-        f"not {environment.num_agents}"
+        f"not {environment.num_agents}."
     )
     learners = [
         learner if isinstance(learner, Role) else Role(**learner)

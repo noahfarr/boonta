@@ -18,7 +18,7 @@ class FineWeb:
         self.tokens = np.memmap(dataset_id, dtype="<u2", mode="r")
         token_count, *_ = self.tokens.shape
         if token_count <= length:
-            raise ValueError("Token file is shorter than one training window")
+            raise ValueError("The token file is shorter than one training window.")
         self.length, self.pool_size, self.seed = length, pool_size, seed
 
     def pool(self, seed):
@@ -42,7 +42,7 @@ class FineWeb:
         batch_size, length = batch_shape
         if length != self.length:
             raise ValueError(
-                f"FineWeb expects (batch, {self.length}), got {batch_shape}"
+                f"FineWeb expects (batch, {self.length}), got {batch_shape}."
             )
         indices = (state.cursor + jnp.arange(batch_size)) % self.pool_size
         tokens = jnp.swapaxes(jnp.asarray(state.windows)[indices], 0, 1)

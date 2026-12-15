@@ -95,7 +95,7 @@ class Pool:
             seed,
         )
         if self.handle < 0:
-            raise RuntimeError(f"peanut_gb: could not load {rom}")
+            raise RuntimeError(f"Could not load {rom} into peanut_gb.")
         self.state_size = int(self.lib.pokemon_state_size(self.handle))
         self.num_actions = int(self.lib.pokemon_num_actions(self.handle))
         self.obs_height = int(self.lib.pokemon_obs_height(self.handle))
@@ -133,13 +133,13 @@ class Pool:
     def save(self, slot: int = 0) -> np.ndarray:
         state = np.zeros(self.state_size, np.uint8)
         if self.lib.pokemon_save(self.handle, slot, state.ctypes.data) != 0:
-            raise RuntimeError("peanut_gb: state serialization failed")
+            raise RuntimeError("Could not serialize the peanut_gb state.")
         return state
 
     def restore(self, state, slot: int = 0) -> None:
         held = np.ascontiguousarray(np.asarray(state, np.uint8))
         if self.lib.pokemon_load(self.handle, slot, held.ctypes.data) != 0:
-            raise RuntimeError("peanut_gb: state restore failed")
+            raise RuntimeError("Could not restore the peanut_gb state.")
 
     def reset(self, slot: int = 0) -> None:
         self.lib.pokemon_reset(self.handle, slot)
@@ -417,8 +417,11 @@ def start(pool: Pool, path):
     state = np.fromfile(path, np.uint8)
     if state.size != pool.state_size:
         raise ValueError(
-            f"{path} holds {state.size} bytes but the emulator state is {pool.state_size}; "
-            "regenerate it with hangar/scripts/opening_pokemon_red.py"
+            (
+                f"The state file {path} holds {state.size} bytes, but the emulator "
+                f"state is {pool.state_size}. Regenerate it with "
+                "hangar/scripts/opening_pokemon_red.py."
+            )
         )
     pool.restore(state)
     frame, ram = pool.observe()
@@ -442,7 +445,7 @@ def make(
     rom = ROMS / f"{env_id}.gb"
     if not rom.exists():
         raise FileNotFoundError(
-            f"peanut_gb: no ROM at {rom}; boonta ships no game ROMs, supply your own"
+            f"Found no ROM at {rom}. No game ROMs ship with boonta, so supply your own."
         )
     pool = Pool(
         rom,

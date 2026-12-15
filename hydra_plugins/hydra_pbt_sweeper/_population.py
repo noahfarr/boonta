@@ -44,7 +44,7 @@ def sample(entry, rng: np.random.Generator):
         return float(1 / (1 + math.exp(-logit)))
     if name == "uniform_pow2":
         return int(2 ** rng.integers(round(math.log2(low)), round(math.log2(high)) + 1))
-    raise ValueError(f"unknown distribution {name!r}")
+    raise ValueError(f"Unknown distribution {name!r}.")
 
 
 def perturb(
@@ -159,7 +159,7 @@ class Population(Sweeper):
         )
 
     def validate(self) -> None:
-        assert self.params, "PbtSweeper requires a non-empty `params` search space"
+        assert self.params, "PbtSweeper requires a non-empty `params` search space."
 
     def span(self) -> Dict[str, int]:
         indivisible = {
@@ -170,7 +170,7 @@ class Population(Sweeper):
         if indivisible:
             raise ValueError(
                 f"PbtSweeper gives each generation an equal share of the budget, so "
-                f"generations ({self.generations}) must divide {indivisible}"
+                f"generations ({self.generations}) must divide {indivisible}."
             )
         return {
             name: value // self.generations
