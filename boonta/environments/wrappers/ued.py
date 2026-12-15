@@ -38,8 +38,8 @@ class UED(Wrapper):
         level_indices = state.level_indices
         if state.theta is not None:
             done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-            cut = ~done & (state.restart_mask | (state.level_indices < 0))
-            starting = done | cut
+            interrupted = ~done & (state.restart_mask | (state.level_indices < 0))
+            starting = done | interrupted
             drawn = jax.random.categorical(
                 jax.random.fold_in(key, 1), jnp.log(state.weights)
             ).astype(jnp.int32)
@@ -63,7 +63,7 @@ class UED(Wrapper):
                 starting.any(), start, lambda *args: args, env_state, timestep.obs
             )
             truncated = timestep.truncated | (
-                broadcast(cut, timestep.truncated) & ~timestep.terminated
+                broadcast(interrupted, timestep.truncated) & ~timestep.terminated
             )
             timestep = timestep.replace(obs=obs, truncated=truncated)
             level_indices = jnp.where(starting, drawn, level_indices)
