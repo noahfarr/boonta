@@ -15,6 +15,7 @@ import pytest
 from dummies import publish
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
+from hydra.core.utils import JobStatus
 from hydra.errors import (
     ConfigCompositionException,
     InstantiationException,
@@ -25,7 +26,7 @@ from omegaconf import OmegaConf
 
 from boonta.algorithms.wrappers import RND
 from hangar import recipes, system_monitor
-from hangar.debrief import Debrief, debrief
+from hangar.debrief import Debrief
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
@@ -492,9 +493,21 @@ TRAINED_WITH = [
 ]
 
 
+def finish(run_dir, overrides, status=JobStatus.COMPLETED):
+    config = OmegaConf.create(
+        {
+            "hydra": {
+                "runtime": {"output_dir": str(run_dir)},
+                "overrides": {"task": list(overrides)},
+            }
+        }
+    )
+    Debrief().on_job_end(config, SimpleNamespace(status=status))
+
+
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
-    debrief(run_dir, overrides)
+    finish(run_dir, overrides)
     *_, command = capsys.readouterr().out.strip().split("\n\n")
     return " ".join(part.strip() for part in command.split("\\\n"))
 
@@ -524,7 +537,7 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
 def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
-    debrief(tmp_path, TRAINED_WITH)
+    finish(tmp_path, TRAINED_WITH)
 
     printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert printed[0] == "Evaluate this run with:"
@@ -536,7 +549,15 @@ def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
 
 
 def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
-    debrief(tmp_path, TRAINED_WITH)
+    finish(tmp_path, TRAINED_WITH)
+
+    assert capsys.readouterr().out == ""
+
+
+def test_debrief_prints_nothing_for_a_run_that_failed(capsys, tmp_path):
+    (tmp_path / "checkpoints").mkdir()
+
+    finish(tmp_path, TRAINED_WITH, JobStatus.FAILED)
 
     assert capsys.readouterr().out == ""
 

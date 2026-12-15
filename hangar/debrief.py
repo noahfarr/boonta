@@ -2,6 +2,8 @@ import re
 import shlex
 from pathlib import Path
 
+import jax
+from hydra.core.utils import JobStatus
 from hydra.experimental.callback import Callback
 from omegaconf import OmegaConf
 
@@ -35,17 +37,24 @@ def _command(program, arguments) -> str:
     )
 
 
-def debrief(run_dir, overrides) -> None:
-    if not (Path(run_dir) / "checkpoints").is_dir():
-        return
-    command = _command(
-        "boonta evaluate",
-        [f"checkpoint={run_dir}", *_evaluation_overrides(overrides)],
-    )
-    print(f"\nEvaluate this run with:\n\n  {command}\n", flush=True)
-
-
 class Debrief(Callback):
+    def on_job_end(self, config, job_return, **kwargs) -> None:
+        run_dir = config.hydra.runtime.output_dir
+        if (
+            job_return.status != JobStatus.COMPLETED
+            or jax.process_index() != 0
+            or not (Path(run_dir) / "checkpoints").is_dir()
+        ):
+            return
+        command = _command(
+            "boonta evaluate",
+            [
+                f"checkpoint={run_dir}",
+                *_evaluation_overrides(config.hydra.overrides.task),
+            ],
+        )
+        print(f"\nEvaluate this run with:\n\n  {command}\n", flush=True)
+
     def on_multirun_end(self, config, **kwargs) -> None:
         if not config.hydra.sweeper._target_.endswith(".BasicSweeper"):
             return
