@@ -735,6 +735,21 @@ def test_an_episode_that_ends_replays_its_theta():
     np.testing.assert_array_equal(games(state), np.asarray(THETA)[assignment])
 
 
+def test_an_episode_that_ends_draws_from_weights_when_positive():
+    environment, state, _ = ued(Flicker())
+    state = environment.update(
+        state, jax.random.key(2), assign=jnp.zeros(NUM_ENVS, jnp.int32)
+    )
+    state, _ = play(environment, state, [idle(environment)])
+    state = environment.update(
+        state, jax.random.key(3), weights=jnp.array([0.0, 1.0, 0.0])
+    )
+    state, (finished, next_step) = play(environment, state, [idle(environment)] * 2)
+    np.testing.assert_array_equal(finished.info["theta"], 0)
+    np.testing.assert_array_equal(next_step.info["theta"], 1)
+    np.testing.assert_array_equal(games(state), np.asarray(THETA)[1])
+
+
 def test_only_the_environments_that_finished_are_reset():
     environment, state, _ = ued(Dial())
     assignment = jnp.arange(NUM_ENVS) % 3

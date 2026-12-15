@@ -85,6 +85,7 @@ The same run from the command line is `uv run boonta train algorithm=ppo environ
 
 **Curricula**
 - [PLR](https://arxiv.org/abs/2110.02439) replays the levels the agent learns most from
+- SGS (Success-Guided Sampling) concentrates resets on configurations near a target success rate via a rolling history and Beta-shaped weights
 - League trains main players, main exploiters and league exploiters as in [AlphaStar](https://www.nature.com/articles/s41586-019-1724-z) against a pool of earlier policies, picked by prioritised fictitious self-play
 
 ## Compared with other libraries
