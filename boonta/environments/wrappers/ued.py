@@ -39,34 +39,38 @@ class UED(Wrapper):
         if state.theta is not None:
             done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
             interrupted = ~done & (state.restart_mask | (state.level_indices < 0))
-            starting = done | interrupted
-            drawn = jax.random.categorical(
+            load_mask = done | interrupted
+            next_indices = jax.random.categorical(
                 jax.random.fold_in(key, 1), jnp.log(state.weights)
             ).astype(jnp.int32)
 
-            def start(env_state, obs):
-                theta = jax.tree.map(lambda leaf: leaf[drawn], state.theta)
+            def load_levels(env_state, obs):
+                next_levels = jax.tree.map(lambda leaf: leaf[next_indices], state.theta)
                 keys = jax.random.split(jax.random.fold_in(key, 2), self.num_envs)
-                started = jax.vmap(
+                loaded_states = jax.vmap(
                     lambda inner, key, level: self._env.update(inner, key, theta=level)
-                )(env_state, keys, theta)
+                )(env_state, keys, next_levels)
 
                 def select(fresh, leaf):
-                    return jnp.where(broadcast(starting, leaf), fresh, leaf)
+                    return jnp.where(broadcast(load_mask, leaf), fresh, leaf)
 
                 return (
-                    jax.tree.map(select, started, env_state),
-                    jax.tree.map(select, self._env.observe(started), obs),
+                    jax.tree.map(select, loaded_states, env_state),
+                    jax.tree.map(select, self._env.observe(loaded_states), obs),
                 )
 
             env_state, obs = jax.lax.cond(
-                starting.any(), start, lambda *args: args, env_state, timestep.obs
+                load_mask.any(),
+                load_levels,
+                lambda *args: args,
+                env_state,
+                timestep.obs,
             )
             truncated = timestep.truncated | (
                 broadcast(interrupted, timestep.truncated) & ~timestep.terminated
             )
             timestep = timestep.replace(obs=obs, truncated=truncated)
-            level_indices = jnp.where(starting, drawn, level_indices)
+            level_indices = jnp.where(load_mask, next_indices, level_indices)
         info = {**(timestep.info or {}), "theta": state.level_indices}
         state = state.replace(
             env_state=env_state,
