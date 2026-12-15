@@ -61,11 +61,12 @@ def group_relative_advantage_estimator(
     trajectory: Trajectory, gamma: float, group_size: int
 ) -> tuple[Array, Array]:
     num_steps, num_envs = trajectory.rewards.shape
-    rewards = trajectory.rewards
+    dtype = jnp.result_type(trajectory.rewards, jnp.float32)
+    rewards = trajectory.rewards.astype(dtype)
     dones = trajectory.next_dones
 
-    episode_mask = (jnp.cumsum(dones, axis=0) - dones == 0).astype(rewards.dtype)
-    discounts = gamma ** jnp.arange(num_steps, dtype=rewards.dtype)
+    episode_mask = (jnp.cumsum(dones, axis=0) - dones == 0).astype(dtype)
+    discounts = gamma ** jnp.arange(num_steps, dtype=dtype)
     returns = discounts @ (rewards * episode_mask)
 
     groups = returns.reshape(num_envs // group_size, group_size)
@@ -78,7 +79,12 @@ def group_relative_advantage_estimator(
 def q_lambda(
     trajectory: Trajectory, q_values: Array, gamma: float, lam: float
 ) -> Array:
-    reward = trajectory.rewards
+    dtype = jnp.result_type(
+        trajectory.rewards, trajectory.aux["q_values"], q_values, jnp.float32
+    )
+    reward = trajectory.rewards.astype(dtype)
+    aux_q_values = trajectory.aux["q_values"].astype(dtype)
+    q_values = q_values.astype(dtype)
     terminated = trajectory.terminations
     truncated = trajectory.truncations
 
@@ -96,15 +102,18 @@ def q_lambda(
     _, target_q_value = jax.lax.scan(
         scan_fn,
         (next_q_value, next_q_value),
-        (reward, terminated, truncated, trajectory.aux["q_values"]),
+        (reward, terminated, truncated, aux_q_values),
         reverse=True,
     )
     return target_q_value
 
 
 def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
-    soft_reward = trajectory.aux["soft_reward"]
-    value = trajectory.aux["value"]
+    dtype = jnp.result_type(
+        trajectory.aux["soft_reward"], trajectory.aux["value"], jnp.float32
+    )
+    soft_reward = trajectory.aux["soft_reward"].astype(dtype)
+    value = trajectory.aux["value"].astype(dtype)
     terminated = trajectory.terminations
     truncated = trajectory.truncations
 

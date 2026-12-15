@@ -253,8 +253,7 @@ def test_anchor_gradient_pulls_the_policy_toward_the_anchor():
 
 def test_anchor_logs_its_divergence_inside_ppo():
     initial = learner(zoo.ppo).init(jax.random.key(0))
-    anchor = jax.tree.map(np.asarray, initial.algorithm_state.params)
-    podracer = learner(zoo.ppo, Anchor(anchor, 1.0))
+    podracer = learner(zoo.ppo, Anchor(initial.algorithm_state.params, 1.0))
     _, logs = podracer.train(initial, jax.random.key(1), 1)
 
     divergence = np.asarray(logs["auxiliary_loss/anchor_divergence"])

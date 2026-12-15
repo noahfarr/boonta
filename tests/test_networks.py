@@ -20,6 +20,7 @@ from boonta.networks import (
     Network,
     Qwen3,
     RTUCell,
+    RunningNorm,
     SquashedGaussian,
     Tower,
     distributions,
@@ -385,6 +386,69 @@ def test_the_forward_pass_sows_the_features_the_head_sees():
         output, features @ head["kernel"] + head["bias"], rtol=1e-6
     )
     np.testing.assert_array_equal(network.apply(variables, obs), output)
+
+
+def test_running_norm_tracks_exact_running_statistics_and_freezes_when_immutable():
+    layer = RunningNorm()
+    first = jax.random.normal(jax.random.key(0), (64, 4)) * 3.0 + 7.0
+    second = jax.random.normal(jax.random.key(1), (32, 4)) * 5.0 - 2.0
+    variables = layer.init(jax.random.key(2), first)
+
+    np.testing.assert_allclose(layer.apply(variables, first), first, rtol=1e-6)
+
+    _, updated = layer.apply(variables, first, mutable=["batch_stats"])
+    _, updated = layer.apply(updated, second, mutable=["batch_stats"])
+    combined = np.concatenate([np.asarray(first), np.asarray(second)], axis=0)
+
+    stats = updated["batch_stats"]
+    assert float(stats["count"]) == 96.0
+    np.testing.assert_allclose(stats["mean"], combined.mean(axis=0), rtol=1e-5)
+    np.testing.assert_allclose(
+        stats["m2"] / stats["count"], combined.var(axis=0), rtol=1e-5
+    )
+
+    normalized = np.asarray(layer.apply(updated, jnp.asarray(combined)))
+    np.testing.assert_allclose(normalized.mean(axis=0), 0.0, atol=1e-5)
+    np.testing.assert_allclose(normalized.std(axis=0), 1.0, atol=1e-5)
+
+    sequence = jnp.broadcast_to(first[:, None, :], (64, 3, 4))
+    assert layer.apply(updated, sequence).shape == (64, 3, 4)
+
+
+def test_running_norm_stats_survive_evaluation_and_checkpoint_roundtrip(tmp_path):
+    from dummies import corridor
+
+    from boonta.artifacts import Checkpoint
+    from boonta.loggers import OrbaxLogger
+    from boonta.utils import load_checkpoint
+
+    podracer = zoo.ppo(
+        corridor(),
+        num_envs=8,
+        num_steps=4,
+        feature_extractor=FeatureExtractor(observation_extractor=RunningNorm()),
+    )
+    initial = podracer.init(jax.random.key(0))
+    trained, _ = podracer.train(initial, jax.random.key(1), 2)
+    stats = trained.algorithm_state.params["batch_stats"]
+    assert float(stats["feature_extractor"]["observation_extractor"]["count"]) > 0.0
+
+    evaluated, _ = podracer.evaluate(trained, jax.random.key(2), 4)
+    jax.tree.map(
+        np.testing.assert_array_equal,
+        stats,
+        evaluated.algorithm_state.params["batch_stats"],
+    )
+
+    logger = OrbaxLogger(str(tmp_path / "checkpoints"))
+    logger.log_artifact(Checkpoint()(None, None, trained, {}), step=64)
+    logger.finish()
+    restored = load_checkpoint(tmp_path, podracer.init(jax.random.key(3)))
+    jax.tree.map(
+        np.testing.assert_array_equal,
+        stats,
+        restored.algorithm_state.params["batch_stats"],
+    )
 
 
 @pytest.fixture

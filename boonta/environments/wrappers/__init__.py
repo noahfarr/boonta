@@ -8,7 +8,6 @@ from .group import Group, GroupState
 from .log_info import LogInfo
 from .mask_observation import MaskObservation
 from .mcp import MCP, MCPState
-from .normalize_observation import NormalizeObservation, NormalizeObservationState
 from .normalize_reward import NormalizeReward, NormalizeRewardState
 from .optimistic_auto_reset import OptimisticAutoReset
 from .pad_action import PadAction
@@ -48,8 +47,6 @@ __all__ = [
     "LogInfo",
     "MCPState",
     "MaskObservation",
-    "NormalizeObservation",
-    "NormalizeObservationState",
     "NormalizeReward",
     "NormalizeRewardState",
     "OptimisticAutoReset",

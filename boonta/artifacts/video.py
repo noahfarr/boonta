@@ -71,7 +71,8 @@ class Video(Artifact):
         frames = [
             np.asarray(
                 podracer.environment.render(
-                    jax.tree.map(lambda leaf: leaf[step], trajectory), **kwargs
+                    jax.tree.map(lambda leaf, step=step: leaf[step], trajectory),
+                    **kwargs,
                 ),
                 dtype=np.uint8,
             )
@@ -91,10 +92,11 @@ class Video(Artifact):
             ((0, 0), (0, height % 2), (0, width % 2), (0, 0)),
             mode="edge",
         )
+        _, height, width, _ = frames.shape
         with av.open(str(path), "w") as container:
             stream = container.add_stream("libx264", rate=max(self.fps, 1))
-            stream.height, stream.width = frames.shape[1:3]
-            stream.pix_fmt = "yuv420p"
+            stream.cctx.height, stream.cctx.width = height, width
+            stream.cctx.pix_fmt = "yuv420p"
             for frame in frames:
                 container.mux(
                     stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24"))

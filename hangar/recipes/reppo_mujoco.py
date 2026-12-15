@@ -5,12 +5,11 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.environments.wrappers import (
-    NormalizeObservation,
     NormalizeReward,
     RecordEpisodeStatistics,
 )
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
-from boonta.networks.layers import Identity, Parameter
+from boonta.networks.layers import Identity, Parameter, RunningNorm
 
 from . import recipe
 
@@ -35,6 +34,7 @@ def make(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
+                    RunningNorm(),
                     nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
                     nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.swish,
@@ -54,7 +54,7 @@ def make(
 
     critic = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Identity(),
+            observation_extractor=RunningNorm(),
             action_extractor=Identity(),
         ),
         head=nn.Sequential(
@@ -91,7 +91,6 @@ def make(
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-    env = NormalizeObservation(env)
     env = NormalizeReward(env, gamma=algorithm.gamma)
     return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 

@@ -18,7 +18,6 @@ class Mapox(Environment):
 
     def init(self, key: Key) -> tuple[Array, Timestep]:
         state, ts = self._env.reset(key)
-        action_space = self.action_space()
         timestep = Timestep(
             obs={"view": ts.obs, "mask": ts.action_mask},
             reward=jnp.zeros_like(ts.reward, dtype=jnp.float32),

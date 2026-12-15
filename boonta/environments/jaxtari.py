@@ -18,7 +18,6 @@ class Jaxtari(Environment):
         state = jax.tree.map(
             lambda leaf: jnp.asarray(leaf, jnp.result_type(leaf)), state
         )
-        action_space = self.action_space()
         timestep = Timestep(
             obs=obs,
             reward=jnp.zeros((), jnp.float32),

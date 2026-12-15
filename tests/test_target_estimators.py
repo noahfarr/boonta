@@ -70,8 +70,8 @@ def test_generalized_advantage_estimator_follows_the_recursion(weighted):
     np.testing.assert_allclose(returns, expected + values, rtol=1e-5, atol=1e-6)
 
 
-def test_generalized_advantage_estimator_accumulates_a_bf16_critic_in_fp32():
-    num_steps, num_envs = 4, 2
+def test_every_target_estimator_accumulates_bf16_inputs_in_fp32():
+    num_steps, num_envs, num_actions = 4, 2, 3
     padded = (num_steps + 1, num_envs)
     timesteps = Timestep(
         obs=jnp.zeros(padded),
@@ -79,14 +79,34 @@ def test_generalized_advantage_estimator_accumulates_a_bf16_critic_in_fp32():
         terminated=jnp.zeros(padded, bool),
         truncated=jnp.zeros(padded, bool),
     )
+    trajectory = Trajectory(
+        timesteps=timesteps,
+        actions=None,
+        aux={
+            "q_values": jnp.ones((num_steps, num_envs, num_actions), jnp.bfloat16),
+            "soft_reward": jnp.ones((num_steps, num_envs), jnp.bfloat16),
+            "value": jnp.ones((num_steps, num_envs), jnp.bfloat16),
+        },
+    )
+
     advantages, returns = generalized_advantage_estimator(
-        Trajectory(timesteps=timesteps, actions=None, aux=None),
+        trajectory,
         jnp.ones((num_steps, num_envs), jnp.bfloat16),
         jnp.ones((num_envs,), jnp.bfloat16),
         0.99,
         0.95,
     )
+    grpo_advantages, mask = group_relative_advantage_estimator(
+        trajectory, 0.99, group_size=2
+    )
+    q_targets = q_lambda(
+        trajectory, jnp.ones((num_envs, num_actions), jnp.bfloat16), 0.99, 0.8
+    )
+    soft_targets = soft_td_lambda(trajectory, 0.99, 0.8)
+
     assert advantages.dtype == returns.dtype == jnp.float32
+    assert grpo_advantages.dtype == mask.dtype == jnp.float32
+    assert q_targets.dtype == soft_targets.dtype == jnp.float32
 
 
 def test_group_relative_advantage_estimator_normalizes_masked_returns_within_each_group():
