@@ -46,7 +46,7 @@ class SGS(Pit):
             self.target_success_rate,
         )
 
-    def weights(self, state: SGSState) -> Array:
+    def sampling_weights(self, state: SGSState) -> Array:
         rates = self.success_rates(state)
         alpha = self.concentration * self.target_success_rate
         beta = self.concentration * (1.0 - self.target_success_rate)
@@ -58,7 +58,7 @@ class SGS(Pit):
             1.0 / self.num_levels,
         )
 
-    def outcomes(
+    def score_episodes(
         self, state: SGSState, trajectory: Trajectory
     ) -> tuple[Array, Array, Array]:
         timesteps = jax.tree.map(lambda leaf: leaf[1:], trajectory.timesteps)
@@ -94,7 +94,7 @@ class SGS(Pit):
         level_indices = jnp.where(dones & (levels >= 0), levels, self.num_levels)
         return episode_returns, level_indices.reshape(-1), successes.reshape(-1)
 
-    def append(
+    def update_scores(
         self, state: SGSState, level_indices: Array, successes: Array
     ) -> tuple[SGSState, Array]:
         num_new = (
@@ -140,8 +140,10 @@ class SGS(Pit):
         trajectory: Trajectory,
         algorithm_state: PyTree,
     ) -> SGSState:
-        episode_returns, level_indices, successes = self.outcomes(state, trajectory)
-        state, num_new = self.append(
+        episode_returns, level_indices, successes = self.score_episodes(
+            state, trajectory
+        )
+        state, num_new = self.update_scores(
             state.replace(episode_returns=episode_returns), level_indices, successes
         )
         self.report(state, num_new)
@@ -150,7 +152,7 @@ class SGS(Pit):
     def report(self, state: SGSState, num_new: Array) -> None:
         visited = state.num_episodes > 0
         rates = self.success_rates(state)
-        weights = self.weights(state)
+        weights = self.sampling_weights(state)
         num_visited = visited.sum()
         lox.log(
             {
@@ -168,21 +170,17 @@ class SGS(Pit):
 
     def __call__(self, key: Key, state):
         sgs_state = state.pit_state
-        weights = self.weights(sgs_state)
+        weights = self.sampling_weights(sgs_state)
 
-        def assign(node):
+        def set_levels(node):
             if isinstance(node, UEDState):
                 return self.environment.update(
-                    node,
-                    key,
-                    theta=sgs_state.levels,
-                    weights=weights,
-                    restart=jnp.any(node.playing < 0),
+                    node, key, theta=sgs_state.levels, weights=weights
                 )
             return node
 
         environment_state = jax.tree.map(
-            assign,
+            set_levels,
             state.environment_state,
             is_leaf=lambda node: isinstance(node, UEDState),
         )

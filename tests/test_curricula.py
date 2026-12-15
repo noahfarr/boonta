@@ -322,7 +322,8 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     ):
         np.testing.assert_array_equal(kept, held)
     np.testing.assert_array_equal(
-        evaluated.environment_state.env_state.upcoming, state.pit_state.level_indices
+        evaluated.environment_state.env_state.weights.argmax(axis=-1),
+        state.pit_state.level_indices,
     )
 
 
@@ -366,34 +367,34 @@ def sgs_state(rates, window=100):
 
 def test_sgs_beta_weights_peak_at_target_and_keep_a_nonzero_floor():
     rates = [0.0, 0.5, 1.0]
-    weights = np.asarray(sgs_pit().weights(sgs_state(rates)))
+    weights = np.asarray(sgs_pit().sampling_weights(sgs_state(rates)))
     np.testing.assert_allclose(weights.sum(), 1.0, rtol=1e-6)
     assert weights[1] > 0.99
     assert weights[0] > 0.0 and weights[2] > 0.0
     np.testing.assert_allclose(weights[0], weights[2], rtol=1e-6)
 
     sfl = np.asarray(
-        sgs_pit(target_success_rate=0.5, concentration=2.0, epsilon=0.0).weights(
-            sgs_state([0.0, 0.25, 0.5])
-        )
+        sgs_pit(
+            target_success_rate=0.5, concentration=2.0, epsilon=0.0
+        ).sampling_weights(sgs_state([0.0, 0.25, 0.5]))
     )
     np.testing.assert_allclose(sfl, np.array([0.0, 0.1875, 0.25]) / 0.4375, rtol=1e-6)
 
     fallback = np.asarray(
-        sgs_pit(target_success_rate=0.5, concentration=2.0, epsilon=0.0).weights(
-            sgs_state([0.0, 1.0, 1.0])
-        )
+        sgs_pit(
+            target_success_rate=0.5, concentration=2.0, epsilon=0.0
+        ).sampling_weights(sgs_state([0.0, 1.0, 1.0]))
     )
     np.testing.assert_allclose(fallback, np.full(3, 1 / 3), rtol=1e-6)
 
     shifted = np.asarray(
-        sgs_pit(target_success_rate=0.7, concentration=4.0, epsilon=1e-4).weights(
-            sgs_state([0.4, 0.7, 0.95])
-        )
+        sgs_pit(
+            target_success_rate=0.7, concentration=4.0, epsilon=1e-4
+        ).sampling_weights(sgs_state([0.4, 0.7, 0.95]))
     )
     assert shifted[1] > shifted[0] and shifted[1] > shifted[2]
 
-    uniform = np.asarray(sgs_pit(concentration=0.0).weights(sgs_state(rates)))
+    uniform = np.asarray(sgs_pit(concentration=0.0).sampling_weights(sgs_state(rates)))
     np.testing.assert_allclose(uniform, np.full(3, 1 / 3), rtol=1e-6)
 
 
@@ -436,8 +437,8 @@ def test_sgs_records_multiple_episodes_per_slot_without_collisions_or_cut_leakag
         actions=None,
         aux={},
     )
-    episode_returns, level_indices, successes = pit.outcomes(state, trajectory)
-    updated, num_new = pit.append(
+    episode_returns, level_indices, successes = pit.score_episodes(state, trajectory)
+    updated, num_new = pit.update_scores(
         state.replace(episode_returns=episode_returns), level_indices, successes
     )
     np.testing.assert_array_equal(num_new, [5, 0, 1])
@@ -445,7 +446,7 @@ def test_sgs_records_multiple_episodes_per_slot_without_collisions_or_cut_leakag
     np.testing.assert_array_equal(updated.cursors, [2, 0, 1])
     rates = np.asarray(pit.success_rates(updated))
     np.testing.assert_allclose(rates, [2 / 3, 0.5, 1.0], rtol=1e-6)
-    weights = np.asarray(pit.weights(updated))
+    weights = np.asarray(pit.sampling_weights(updated))
     assert weights[1] > weights[0] > weights[2] > 0.0
 
 
@@ -469,19 +470,19 @@ def test_sgs_carries_partial_returns_across_rollouts_and_supports_info_flag():
 
     pit = sgs_pit(num_levels=2, num_envs=2, window=4, threshold=1.5)
     state = pit.init(jax.random.key(0), None)
-    episode_returns, level_indices, successes = pit.outcomes(
+    episode_returns, level_indices, successes = pit.score_episodes(
         state, step_trajectory([1.0, 0.5], [False, False], [0, 1], [0, 0])
     )
-    state, num_new = pit.append(
+    state, num_new = pit.update_scores(
         state.replace(episode_returns=episode_returns), level_indices, successes
     )
     np.testing.assert_array_equal(num_new, [0, 0])
     np.testing.assert_allclose(state.episode_returns, [1.0, 0.5])
 
-    episode_returns, level_indices, successes = pit.outcomes(
+    episode_returns, level_indices, successes = pit.score_episodes(
         state, step_trajectory([1.0, 0.5], [True, True], [0, 1], [0, 0])
     )
-    state, num_new = pit.append(
+    state, num_new = pit.update_scores(
         state.replace(episode_returns=episode_returns), level_indices, successes
     )
     np.testing.assert_array_equal(num_new, [1, 1])
@@ -490,10 +491,10 @@ def test_sgs_carries_partial_returns_across_rollouts_and_supports_info_flag():
 
     flagged = sgs_pit(num_levels=2, num_envs=2, window=4, success_key="GoalR")
     flagged_state = flagged.init(jax.random.key(0), None)
-    episode_returns, level_indices, successes = flagged.outcomes(
+    episode_returns, level_indices, successes = flagged.score_episodes(
         flagged_state, step_trajectory([0.0, 5.0], [True, True], [0, 1], [1.0, 0.0])
     )
-    flagged_state, _ = flagged.append(
+    flagged_state, _ = flagged.update_scores(
         flagged_state.replace(episode_returns=episode_returns),
         level_indices,
         successes,
@@ -547,7 +548,7 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
     state, logs = podracer.train(state, jax.random.key(1), 60)
     pit_state = state.pit_state
     assert np.all(np.asarray(pit_state.num_episodes) > 0)
-    weights = np.asarray(pit.weights(pit_state))
+    weights = np.asarray(pit.sampling_weights(pit_state))
     assert weights[1] > weights[0] and weights[1] > weights[2]
     assert np.isfinite(np.asarray(logs["sgs/weighted_success_rate"])).all()
     assert float(np.asarray(logs["sgs/visited_fraction"]).ravel()[-1]) == 1.0
