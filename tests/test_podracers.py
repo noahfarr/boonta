@@ -331,16 +331,19 @@ def test_sebulba_trains_on_every_actor_at_once():
     assert podracer.batch_size == ACTORS * NUM_ENVS * NUM_STEPS
 
 
-def test_sebulba_actors_keep_their_environments_and_carries():
-    podracer = on_sebulba()
+@pytest.mark.parametrize("policy_lag", [0, 1, 2])
+def test_sebulba_actors_keep_their_environments_and_run_policy_lag_rollouts_ahead(
+    policy_lag,
+):
+    podracer = on_sebulba(policy_lag=policy_lag)
     state = podracer.init(jax.random.key(0))
     for _ in range(2):
         state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
+    assert len(state.next_rollouts) == policy_lag
+    played = (4 + policy_lag) * NUM_STEPS
     for actor in state.actors:
-        np.testing.assert_array_equal(
-            np.asarray(actor.environment_state.clock), 4 * NUM_STEPS
-        )
-        np.testing.assert_array_equal(np.asarray(actor.carry), 4 * NUM_STEPS)
+        np.testing.assert_array_equal(np.asarray(actor.environment_state.clock), played)
+        np.testing.assert_array_equal(np.asarray(actor.carry), played)
 
 
 @pytest.mark.parametrize(
@@ -352,6 +355,20 @@ def test_sebulba_rollouts_are_exactly_policy_lag_updates_stale(policy_lag, acted
     state = podracer.init(jax.random.key(0))
     _, logs = podracer.train(state, jax.random.key(1), 5 * podracer.batch_size)
     np.testing.assert_array_equal(np.asarray(logs["probe/acted"]), acted)
+
+
+@pytest.mark.parametrize(
+    "policy_lag, acted",
+    [(0, [0, 1, 2, 3, 4]), (1, [0, 0, 1, 2, 3]), (2, [0, 0, 0, 1, 2])],
+)
+def test_sebulba_keeps_its_policy_lag_across_train_calls(policy_lag, acted):
+    podracer = on_sebulba(policy_lag=policy_lag)
+    state = podracer.init(jax.random.key(0))
+    played = []
+    for call in range(5):
+        state, logs = podracer.train(state, jax.random.key(call), podracer.batch_size)
+        played.extend(np.asarray(logs["probe/acted"]).tolist())
+    assert played == acted
 
 
 def test_sebulba_without_a_lag_acts_with_the_newest_parameters_it_has():
@@ -369,20 +386,20 @@ def test_sebulba_refuses_a_negative_lag():
         on_sebulba(policy_lag=-1)
 
 
-@pytest.mark.parametrize("policy_lag", [1, None])
+@pytest.mark.parametrize("policy_lag", [0, 1, None])
 def test_sebulba_surfaces_an_actor_failure_instead_of_hanging(policy_lag):
     class Exploding(Dial):
         def step(self, key, state, action):
             raise RuntimeError("actor exploded")
 
     podracer = on_sebulba(environment=Exploding(), policy_lag=policy_lag)
-    state = podracer.init(jax.random.key(0))
     learner = jax.sharding.get_mesh()
     raised = []
 
     def train():
         try:
             with jax.set_mesh(learner):
+                state = podracer.init(jax.random.key(0))
                 podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
         except BaseException as error:
             raised.append(error)
