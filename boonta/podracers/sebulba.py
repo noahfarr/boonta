@@ -55,8 +55,13 @@ class Sebulba:
     rollout_length: int
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
+    policy_lag: int | None = 1
 
     def __post_init__(self):
+        if self.policy_lag is not None and self.policy_lag < 0:
+            raise ValueError(
+                f"policy_lag ({self.policy_lag}) must be at least 0, or None"
+            )
         assert not (
             isinstance(self.algorithm, Population)
             or (
@@ -264,9 +269,11 @@ class Sebulba:
         actor_key, learner_key = jax.random.split(key)
 
         parameter_queues = [queue.Queue() for _ in devices]
-        rollout_queues = [queue.Queue() for _ in devices]
+        rollout_queues = [
+            queue.Queue(maxsize=1 if self.policy_lag is None else 0) for _ in devices
+        ]
         for parameter_queue in parameter_queues:
-            for _ in range(2):
+            for _ in range(1 if self.policy_lag is None else self.policy_lag + 1):
                 parameter_queue.put(
                     (state.algorithm_state, state.pit_state, state.step)
                 )
@@ -277,7 +284,10 @@ class Sebulba:
                     jax.device_put(actor_key, SingleDeviceSharding(device)), index
                 )
                 for update in range(num_updates):
-                    parameters = parameter_queue.get()
+                    if self.policy_lag is not None or update == 0:
+                        parameters = parameter_queue.get()
+                    while self.policy_lag is None and not parameter_queue.empty():
+                        parameters = parameter_queue.get()
                     if parameters is None:
                         return
                     algorithm_state, pit_state, step = parameters
@@ -367,7 +377,13 @@ class Sebulba:
         finally:
             for parameter_queue in parameter_queues:
                 parameter_queue.put(None)
-            executor.shutdown(wait=False)
+            for worker, rollout_queue in zip(workers, rollout_queues):
+                while not worker.done():
+                    try:
+                        rollout_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        pass
+            executor.shutdown()
         return (
             SebulbaState(
                 actors=tuple(actors),
