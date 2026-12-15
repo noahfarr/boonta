@@ -56,15 +56,14 @@ class Sebulba:
     rollout_length: int
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
-    policy_lag: int | None = 1
+    policy_lag: int = 1
 
     def __post_init__(self):
-        self.condition = threading.Condition()
-        self.versions, self.version, self.stopped = {}, 0, False
-        self.threads, self.queues, self.trained = [], [], None
-        if self.policy_lag is not None and self.policy_lag < 0:
+        self.threads, self.parameters, self.rollouts = [], [], []
+        self.version, self.trained = 0, None
+        if self.policy_lag < 0:
             raise ValueError(
-                f"Expected policy_lag ({self.policy_lag}) to be at least 0, or None."
+                f"Expected policy_lag ({self.policy_lag}) to be at least 0."
             )
         assert not (
             isinstance(self.algorithm, Population)
@@ -147,93 +146,15 @@ class Sebulba:
         )
         return state, trajectory
 
-    def play(self, device, actor_state, parameters, key, mesh):
-        algorithm_state, pit_state, step = parameters
-        actor_state = jax.device_put(
-            actor_state.replace(
-                algorithm_state=algorithm_state, pit_state=pit_state, step=step
-            ),
-            SingleDeviceSharding(device),
-        )
-        initial_step = actor_state.step
-        (actor_state, trajectory), log = jax.block_until_ready(
-            self.unroll(actor_state, key)
-        )
-        rollout = (
-            trajectory,
-            jax.device_put(log, NamedSharding(mesh, P())),
-            actor_state.step - initial_step,
-        )
-        return actor_state.replace(
-            algorithm_state=None, pit_state=None, step=None
-        ), rollout
-
-    def start(self, state: SebulbaState, key: Key) -> None:
-        mesh = jax.sharding.get_mesh()
-        devices = list(self.actor_mesh.devices.flat)
-        self.condition = threading.Condition()
-        self.versions = {0: (state.algorithm_state, state.pit_state, state.step)}
-        self.version, self.stopped = 0, False
-        self.queues = [
-            queue.Queue(maxsize=max(self.policy_lag or 0, 1)) for _ in devices
-        ]
-
-        def fetch(rollout):
-            needed = 0 if self.policy_lag is None else max(rollout - self.policy_lag, 0)
-            with self.condition:
-                self.condition.wait_for(lambda: self.stopped or self.version >= needed)
-                if self.stopped:
-                    return None
-                version = self.version if self.policy_lag is None else needed
-                return version, self.versions[version]
-
-        def actor_fn(index, device, actor_state, rollouts):
-            try:
-                actor_key = jax.random.fold_in(
-                    jax.device_put(key, SingleDeviceSharding(device)), index
-                )
-                for rollout in itertools.count():
-                    fetched = fetch(rollout)
-                    if fetched is None:
-                        return
-                    version, parameters = fetched
-                    actor_state, played = self.play(
-                        device,
-                        actor_state,
-                        parameters,
-                        jax.random.fold_in(actor_key, rollout),
-                        mesh,
-                    )
-                    rollouts.put((version, actor_state, played))
-            except BaseException as error:
-                rollouts.put(error)
-
-        self.threads = [
-            threading.Thread(
-                target=actor_fn,
-                args=(index, device, actor_state, rollouts),
-                name=f"actor-{index}",
-                daemon=True,
-            )
-            for index, (device, actor_state, rollouts) in enumerate(
-                zip(devices, state.actors, self.queues)
-            )
-        ]
-        for thread in self.threads:
-            thread.start()
-
     def stop(self) -> None:
-        with self.condition:
-            self.stopped = True
-            self.condition.notify_all()
-        for thread, rollouts in zip(self.threads, self.queues):
-            while thread.is_alive():
-                try:
-                    rollouts.get(timeout=0.1)
-                except queue.Empty:
-                    pass
+        for parameters in self.parameters:
+            while not parameters.empty():
+                parameters.get()
+            parameters.put(None)
+        for thread in self.threads:
             thread.join()
-        self.threads, self.queues, self.trained = [], [], None
+        self.threads, self.parameters, self.rollouts = [], [], []
+        self.trained = None
 
     @partial(jax.jit, static_argnums=0)
     @lox.spool
@@ -358,9 +279,70 @@ class Sebulba:
             )
         mesh = jax.sharding.get_mesh()
         actor_key, learner_key = jax.random.split(key)
+
+        def actor_fn(index, device, actor_state, parameters, rollouts):
+            try:
+                key = jax.random.fold_in(
+                    jax.device_put(actor_key, SingleDeviceSharding(device)), index
+                )
+                for rollout in itertools.count():
+                    received = parameters.get()
+                    if received is None:
+                        return
+                    version, (algorithm_state, pit_state, step) = received
+                    actor_state = jax.device_put(
+                        actor_state.replace(
+                            algorithm_state=algorithm_state,
+                            pit_state=pit_state,
+                            step=step,
+                        ),
+                        SingleDeviceSharding(device),
+                    )
+                    initial_step = actor_state.step
+                    (actor_state, trajectory), log = self.unroll(
+                        actor_state, jax.random.fold_in(key, rollout)
+                    )
+                    rollouts.put(
+                        (
+                            version,
+                            actor_state.replace(
+                                algorithm_state=None, pit_state=None, step=None
+                            ),
+                            trajectory,
+                            jax.device_put(log, NamedSharding(mesh, P())),
+                            actor_state.step - initial_step,
+                        )
+                    )
+            except BaseException as error:
+                rollouts.put(error)
+
         if state is not self.trained:
             self.stop()
-            self.start(state, actor_key)
+            devices = list(self.actor_mesh.devices.flat)
+            self.version = 0
+            self.parameters = [queue.Queue() for _ in devices]
+            self.rollouts = [queue.Queue() for _ in devices]
+            for parameters in self.parameters:
+                for _ in range(self.policy_lag + 1):
+                    parameters.put(
+                        (0, (state.algorithm_state, state.pit_state, state.step))
+                    )
+            self.threads = [
+                threading.Thread(
+                    target=actor_fn, args=actor, name=f"actor-{index}", daemon=True
+                )
+                for index, actor in enumerate(
+                    zip(
+                        range(len(devices)),
+                        devices,
+                        state.actors,
+                        self.parameters,
+                        self.rollouts,
+                    )
+                )
+            ]
+            for thread in self.threads:
+                thread.start()
 
         algorithm_state, pit_state, step = (
             state.algorithm_state,
@@ -370,12 +352,13 @@ class Sebulba:
         logs = []
         try:
             for update in range(num_updates):
-                received = [rollouts.get() for rollouts in self.queues]
+                received = [rollouts.get() for rollouts in self.rollouts]
                 for item in received:
                     if isinstance(item, BaseException):
                         raise item
-                versions, actors, rollouts = zip(*received)
-                trajectories, actor_logs, rollout_steps = zip(*rollouts)
+                versions, actors, trajectories, actor_logs, rollout_steps = zip(
+                    *received
+                )
                 timesteps, actions, aux = concatenate(
                     [
                         jax.device_put(
@@ -405,15 +388,9 @@ class Sebulba:
                 lag = jnp.asarray(
                     [self.version - sum(versions) / len(versions)], jnp.float32
                 )
-                with self.condition:
-                    self.version += 1
-                    self.versions[self.version] = (algorithm_state, pit_state, step)
-                    self.versions.pop(
-                        self.version
-                        - (1 if self.policy_lag is None else self.policy_lag + 1),
-                        None,
-                    )
-                    self.condition.notify_all()
+                self.version += 1
+                for parameters in self.parameters:
+                    parameters.put((self.version, (algorithm_state, pit_state, step)))
                 logs.append(
                     concatenate(actor_logs)
                     | update_log

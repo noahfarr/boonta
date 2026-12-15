@@ -387,22 +387,12 @@ def test_sebulba_trains_the_same_from_the_same_state_twice():
     assert int(first.step) == int(second.step)
 
 
-def test_sebulba_without_a_lag_acts_with_the_newest_parameters_it_has():
-    podracer = on_sebulba(policy_lag=None)
-    state = podracer.init(jax.random.key(0))
-    _, logs = podracer.train(state, jax.random.key(1), 5 * podracer.batch_size)
-    acted = np.asarray(logs["probe/acted"])
-    assert acted[0] == 0
-    assert np.all(acted <= np.arange(5))
-    assert np.all(np.diff(acted) >= 0)
-
-
 def test_sebulba_refuses_a_negative_lag():
     with pytest.raises(ValueError, match="policy_lag"):
         on_sebulba(policy_lag=-1)
 
 
-@pytest.mark.parametrize("policy_lag", [0, 1, None])
+@pytest.mark.parametrize("policy_lag", [0, 1, 2])
 def test_sebulba_surfaces_an_actor_failure_instead_of_hanging(policy_lag):
     class Exploding(Dial):
         def step(self, key, state, action):
