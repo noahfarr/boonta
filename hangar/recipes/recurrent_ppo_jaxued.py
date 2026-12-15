@@ -124,20 +124,20 @@ recipe(
             },
         },
         "jaxued/maze": {
-            "num_steps": 245_760_000,
+            "num_steps": 500_000_000,
             "environment": {
-                "num_envs": 32,
+                "num_envs": 4096,
             },
             "podracer": {
-                "rollout_length": 256,
+                "rollout_length": 64,
             },
             "cell": {
                 "_target_": "flax.linen.OptimizedLSTMCell",
                 "features": 256,
             },
             "algorithm": {
-                "num_minibatches": 1,
-                "update_epochs": 5,
+                "num_minibatches": 8,
+                "update_epochs": 4,
                 "clip_coefficient": 0.2,
                 "clip_value_loss": True,
                 "entropy_coefficient": 0.001,
