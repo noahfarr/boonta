@@ -1,0 +1,2 @@
+debrief:
+  _target_: hangar.callbacks.Debrief

@@ -32,7 +32,6 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `podracer` | `anakin` (on-policy), `sebulba` (actor/learner split), `quadinaros` (offline) | picked by the recipe: `anakin`, or `quadinaros` for the offline ones |
 | `logger` | `dashboard`, `file`, `tensorboard`, `wandb`, `trackio`, `orbax`, `huggingface` | `dashboard` |
 | `artifact` | `checkpoint`, `video` (plays the first environment greedily each epoch and draws it as an MP4; needs an environment with `render`), `transcript` | none |
-| `callback` | `debrief` (prints the `boonta evaluate` command after each run, and one `boonta evaluate -m` after a grid multirun), in [`callbacks.py`](callbacks.py) | `debrief` |
 | `cell`, `stack` | recurrent network parts | picked by the recipes that build a stack |
 | `environment/auto_reset` | `same_step`, `optimistic` | picked by each JAX environment config; environments that reset themselves have none |
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
@@ -42,7 +41,7 @@ uv run boonta train algorithm=ppo environment=gymnax/minatar/breakout
 | `scoring` | `best`, `final`, `mean`: how a run's returns become its score for a sweeper | `best` |
 | `recipe` | `<algorithm>/<environment>/<curriculum>`, stored by the recipes in Python | picked from `algorithm`, `environment` and `curriculum` |
 
-The `dashboard` logger's layout follows the terminal dashboard of [PufferLib](https://github.com/PufferAI/PufferLib). When output is not a terminal, as in a SLURM log, it prints one plain line per epoch instead. Loggers, artifacts and callbacks combine as lists, for example `logger=[file,wandb] artifact=[checkpoint]`, and `callback=[]` turns the callbacks off. A callback is a Hydra `Callback` in [`callbacks.py`](callbacks.py), beside the resolvers in [`resolvers.py`](resolvers.py), and its config sets `# @package hydra.callbacks.<name>`. Saving checkpoints to disk takes both the `checkpoint` artifact and the `orbax` logger.
+The `dashboard` logger's layout follows the terminal dashboard of [PufferLib](https://github.com/PufferAI/PufferLib). When output is not a terminal, as in a SLURM log, it prints one plain line per epoch instead. Loggers and artifacts combine as lists, for example `logger=[file,wandb] artifact=[checkpoint]`. Hydra callbacks are picked the same way from `config/hydra/callbacks/`, beside Hydra's other groups there (`hydra/launcher`, `hydra/sweeper`): training runs `hydra/callbacks=[debrief]`, which prints the `boonta evaluate` command after each run and one `boonta evaluate -m` after a grid multirun, and `hydra/callbacks=[]` turns it off. The callbacks live in [`callbacks.py`](callbacks.py), beside the resolvers in [`resolvers.py`](resolvers.py), and each config maps the callback's name to its `_target_`, as in the [Hydra docs](https://hydra.cc/docs/experimental/callbacks/). Saving checkpoints to disk takes both the `checkpoint` artifact and the `orbax` logger.
 
 ## Recipes
 

@@ -24,7 +24,7 @@ defaults:
       - dashboard
       - orbax
   - artifact: checkpoint
-  - callback: [debrief]
+  - /hydra/callbacks: [debrief]
   - curriculum: default
   - recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best
