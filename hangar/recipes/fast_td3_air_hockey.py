@@ -219,6 +219,15 @@ recipe(
             "num_epochs": 25,
             # float32, as in the runs before main moved to bfloat16
             "dtype": "float32",
+            "metric": "trueskill/rating",
+            "artifacts": {
+                "trueskill": {
+                    "_target_": "boonta.artifacts.TrueSkill",
+                    "opponents": {
+                        "hold": {"_target_": "hangar.recipes.air_hockey.Hold"},
+                    },
+                },
+            },
         },
     },
 )
