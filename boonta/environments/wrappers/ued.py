@@ -17,10 +17,6 @@ class UEDState(WrapperState):
     level_indices: Array
 
 
-def _tag_theta(timestep: Timestep, level_indices: Array) -> Timestep:
-    return timestep.replace(info={**(timestep.info or {}), "theta": level_indices})
-
-
 class UED(Wrapper):
     def init(self, key: Key) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.init(key)
@@ -32,54 +28,52 @@ class UED(Wrapper):
             restart_mask=jnp.zeros(self.num_envs, bool),
             level_indices=level_indices,
         )
-        return state, _tag_theta(timestep, level_indices)
+        info = {**(timestep.info or {}), "theta": level_indices}
+        return state, timestep.replace(info=info)
 
     def step(
         self, key: Key, state: UEDState, action: Array
     ) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.step(key, state.env_state, action)
-        if state.theta is None:
-            state = state.replace(
-                env_state=env_state, restart_mask=jnp.zeros(self.num_envs, bool)
+        level_indices = state.level_indices
+        if state.theta is not None:
+            done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
+            cut = ~done & (state.restart_mask | (state.level_indices < 0))
+            starting = done | cut
+            drawn = jax.random.categorical(
+                jax.random.fold_in(key, 1), jnp.log(state.weights)
+            ).astype(jnp.int32)
+
+            def start(env_state, obs):
+                theta = jax.tree.map(lambda leaf: leaf[drawn], state.theta)
+                keys = jax.random.split(jax.random.fold_in(key, 2), self.num_envs)
+                started = jax.vmap(
+                    lambda inner, key, level: self._env.update(inner, key, theta=level)
+                )(env_state, keys, theta)
+
+                def select(fresh, leaf):
+                    return jnp.where(broadcast(starting, leaf), fresh, leaf)
+
+                return (
+                    jax.tree.map(select, started, env_state),
+                    jax.tree.map(select, self._env.observe(started), obs),
+                )
+
+            env_state, obs = jax.lax.cond(
+                starting.any(), start, lambda *args: args, env_state, timestep.obs
             )
-            return state, _tag_theta(timestep, state.level_indices)
-        done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-        cut = ~done & (state.restart_mask | (state.level_indices < 0))
-        starting = done | cut
-        drawn = jax.random.categorical(
-            jax.random.fold_in(key, 1), jnp.log(state.weights)
-        ).astype(jnp.int32)
-
-        def start(env_state, obs):
-            theta = jax.tree.map(lambda leaf: leaf[drawn], state.theta)
-            keys = jax.random.split(jax.random.fold_in(key, 2), self.num_envs)
-            started = jax.vmap(
-                lambda inner, key, level: self._env.update(inner, key, theta=level)
-            )(env_state, keys, theta)
-
-            def select(fresh, leaf):
-                return jnp.where(broadcast(starting, leaf), fresh, leaf)
-
-            return (
-                jax.tree.map(select, started, env_state),
-                jax.tree.map(select, self._env.observe(started), obs),
+            truncated = timestep.truncated | (
+                broadcast(cut, timestep.truncated) & ~timestep.terminated
             )
-
-        env_state, obs = jax.lax.cond(
-            starting.any(), start, lambda *args: args, env_state, timestep.obs
-        )
-        truncated = timestep.truncated | (
-            broadcast(cut, timestep.truncated) & ~timestep.terminated
-        )
-        timestep = _tag_theta(
-            timestep.replace(obs=obs, truncated=truncated), state.level_indices
-        )
+            timestep = timestep.replace(obs=obs, truncated=truncated)
+            level_indices = jnp.where(starting, drawn, level_indices)
+        info = {**(timestep.info or {}), "theta": state.level_indices}
         state = state.replace(
             env_state=env_state,
             restart_mask=jnp.zeros(self.num_envs, bool),
-            level_indices=jnp.where(starting, drawn, state.level_indices),
+            level_indices=level_indices,
         )
-        return state, timestep
+        return state, timestep.replace(info=info)
 
     def update(
         self,
