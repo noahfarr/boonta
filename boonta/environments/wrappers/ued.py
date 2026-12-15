@@ -85,7 +85,7 @@ class UED(Wrapper):
         key: Key,
         theta: PyTree = None,
         weights: Array = None,
-        restart: Array = None,
+        restart: Array = False,
         **kwargs,
     ) -> UEDState:
         if kwargs:
@@ -101,8 +101,4 @@ class UED(Wrapper):
                     jnp.asarray(weights, jnp.float32), (self.num_envs, num_levels)
                 ),
             )
-        if restart is not None:
-            state = state.replace(
-                restart_mask=state.restart_mask | jnp.asarray(restart, bool)
-            )
-        return state
+        return state.replace(restart_mask=state.restart_mask | restart)
