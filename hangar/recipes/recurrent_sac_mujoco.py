@@ -1,3 +1,5 @@
+from functools import partial
+
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -6,7 +8,7 @@ from hydra.utils import instantiate
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
-from boonta.networks.layers import Identity, Parameter
+from boonta.networks.layers import Identity, Parameter, RunningNorm
 
 from . import recipe
 
@@ -20,22 +22,24 @@ def make(
     stack,
     dtype,
     param_dtype,
-    actor_learning_rate: float = 0.0006,
-    critic_learning_rate: float = 0.0006,
-    alpha_learning_rate: float = 0.0006,
+    actor_learning_rate: float = 0.0003,
+    critic_learning_rate: float = 0.0003,
+    alpha_learning_rate: float = 0.0003,
 ):
     env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
     env = instantiate(environment.auto_reset, env)
 
+    norm = partial(nn.LayerNorm, dtype=dtype, param_dtype=param_dtype)
+
     actor = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
+                    RunningNorm(),
                     nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
-                    nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
+                    norm(),
+                    nn.swish,
                 ]
             ),
         ),
@@ -47,7 +51,7 @@ def make(
 
     critic = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=Identity(),
+            observation_extractor=RunningNorm(),
             action_extractor=Identity(),
         ),
         torso=instantiate(stack),
@@ -61,9 +65,11 @@ def make(
         )(
             [
                 nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
-                nn.relu,
+                norm(),
+                nn.swish,
                 nn.Dense(256, dtype=dtype, param_dtype=param_dtype),
-                nn.relu,
+                norm(),
+                nn.swish,
                 nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
             ]
         ),
@@ -94,6 +100,12 @@ recipe(
     },
     hyperparameters={
         "": {
+            "num_steps": 5_000_000,
+            "algorithm": {
+                "updates_per_step": 4,
+                "gamma": 0.99,
+                "tau": 0.005,
+            },
             "podracer": {
                 "rollout_length": 1,
             },
@@ -102,6 +114,7 @@ recipe(
             },
             "buffer": {
                 "max_size": 1_048_576,
+                "sample_batch_size": 64,
             },
         },
     },

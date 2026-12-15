@@ -89,7 +89,7 @@
    "learned": 150,
    "path": "build/anakin-ppo-cartpole/",
    "metric": "return",
-   "recipe": "ppo_cartpole.py"
+   "recipe": "ppo_classic_control.py"
   },
   {
    "podracer": "anakin",
@@ -154,7 +154,7 @@
    "learned": 3,
    "path": "build/anakin-pqn-breakout/",
    "metric": "return",
-   "recipe": "pqn_minatar.py"
+   "recipe": null
   },
   {
    "podracer": "anakin",
@@ -206,7 +206,7 @@
    "learned": 3,
    "path": "build/anakin-dqn-breakout/",
    "metric": "return",
-   "recipe": "dqn_minatar.py"
+   "recipe": null
   },
   {
    "podracer": "anakin",
@@ -245,7 +245,7 @@
    "learned": 150,
    "path": "build/sebulba-ppo-cartpole/",
    "metric": "return",
-   "recipe": "ppo_cartpole.py"
+   "recipe": "ppo_classic_control.py"
   },
   {
    "podracer": "sebulba",
@@ -310,7 +310,7 @@
    "learned": 3,
    "path": "build/sebulba-pqn-breakout/",
    "metric": "return",
-   "recipe": "pqn_minatar.py"
+   "recipe": null
   },
   {
    "podracer": "sebulba",
@@ -362,7 +362,7 @@
    "learned": 3,
    "path": "build/sebulba-dqn-breakout/",
    "metric": "return",
-   "recipe": "dqn_minatar.py"
+   "recipe": null
   },
   {
    "podracer": "sebulba",

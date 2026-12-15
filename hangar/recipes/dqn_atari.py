@@ -1,3 +1,5 @@
+from functools import partial
+
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -17,18 +19,22 @@ def make(
     environment,
     algorithm,
     curriculum,
+    buffer,
     num_steps,
     dtype,
     param_dtype,
-    learning_rate: float = 0.0005,
+    learning_rate: float = 0.0001,
     max_grad_norm: float = 10.0,
     exploration_start: float = 1.0,
     exploration_end: float = 0.01,
-    exploration_fraction: float = 0.2,
+    exploration_fraction: float = 0.1,
 ):
+    import ale_py
+    import gymnasium
+
+    gymnasium.register_envs(ale_py)
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = log_schedule(
         optax.linear_schedule(
@@ -39,23 +45,28 @@ def make(
         "exploration/epsilon",
     )
 
+    conv = partial(nn.Conv, padding="VALID", dtype=dtype, param_dtype=param_dtype)
+    norm = partial(nn.LayerNorm, dtype=dtype, param_dtype=param_dtype)
+
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
-                    lambda obs: obs.astype(dtype or jnp.float32),
-                    nn.Conv(
-                        16,
-                        (3, 3),
-                        padding="VALID",
-                        dtype=dtype,
-                        param_dtype=param_dtype,
+                    lambda obs: (
+                        jnp.moveaxis(obs, -3, -1).astype(dtype or jnp.float32) / 255.0
                     ),
-                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
+                    conv(32, (8, 8), strides=(4, 4)),
+                    norm(),
+                    nn.relu,
+                    conv(64, (4, 4), strides=(2, 2)),
+                    norm(),
+                    nn.relu,
+                    conv(64, (3, 3), strides=(1, 1)),
+                    norm(),
                     nn.relu,
                     Flatten(start_dim=-3),
-                    nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
-                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
+                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
+                    norm(),
                     nn.relu,
                 ]
             ),
@@ -68,6 +79,7 @@ def make(
     agent = instantiate(algorithm)(
         network=network,
         exploration_schedule=epsilon_schedule,
+        buffer=instantiate(buffer),
         optimizer=optax.chain(
             optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
@@ -81,24 +93,25 @@ def make(
 
 recipe(
     make,
-    "pqn",
-    "gymnax/minatar",
+    "dqn",
+    "gymnasium/atari",
     hyperparameters={
         "": {
-            "podracer": {
-                "rollout_length": 16,
-            },
-            "environment": {
-                "num_envs": 128,
-            },
-        },
-        "gymnax/minatar": {
-            "num_steps": 80_000_000,
+            "num_steps": 10_000_000,
             "algorithm": {
-                "num_minibatches": 16,
+                "updates_per_step": 2,
+                "gamma": 0.99,
+                "tau": 0.005,
+            },
+            "podracer": {
+                "rollout_length": 1,
             },
             "environment": {
-                "num_envs": 4096,
+                "num_envs": 16,
+            },
+            "buffer": {
+                "max_size": 100_000,
+                "sample_batch_size": 64,
             },
         },
     },

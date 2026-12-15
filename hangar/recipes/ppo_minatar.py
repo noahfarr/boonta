@@ -47,12 +47,13 @@ def make(
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    env = instantiate(environment.auto_reset, env)
+    if environment.auto_reset is not None:
+        env = instantiate(environment.auto_reset, env)
 
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
-                [lambda obs: obs.astype(jnp.float32), Flatten(start_dim=-3)]
+                [lambda obs: obs.astype(dtype or jnp.float32), Flatten(start_dim=-3)]
             ),
         ),
         head=ActorCritic(
@@ -101,10 +102,22 @@ def make(
                 ),
                 predictor_network=curiosity_network(
                     nn.Sequential(
-                        [nn.Dense(128), nn.relu, nn.Dense(128), nn.relu, nn.Dense(64)]
-                    )
+                        [
+                            nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
+                            nn.relu,
+                            nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
+                            nn.relu,
+                            nn.Dense(64, dtype=jnp.float32, param_dtype=param_dtype),
+                        ]
+                    ),
+                    dtype,
+                    param_dtype,
                 ),
-                critic_network=curiosity_network(nn.Dense(1)),
+                critic_network=curiosity_network(
+                    nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
+                    dtype,
+                    param_dtype,
+                ),
                 optimizer=optax.adam(1e-4),
             )
         else:
@@ -120,7 +133,7 @@ def make(
 recipe(
     make,
     "ppo",
-    "gymnax/minatar",
+    ["gymnax/minatar", "gymnasium/minatar"],
     groups={
         "intrinsic_reward": "none",
     },
@@ -149,6 +162,15 @@ recipe(
         },
         "gymnax/minatar": {
             "num_steps": 20_000_000,
+        },
+        "gymnasium/minatar": {
+            "num_steps": 500_000,
+            "podracer": {
+                "rollout_length": 128,
+            },
+            "environment": {
+                "num_envs": 16,
+            },
         },
         "gymnax/minatar/breakout": {
             "recipe": {

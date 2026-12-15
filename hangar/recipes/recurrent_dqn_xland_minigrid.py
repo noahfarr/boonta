@@ -1,3 +1,5 @@
+from functools import partial
+
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -12,6 +14,44 @@ from boonta.utils import log_schedule
 from . import recipe
 
 
+class Grid(nn.Module):
+    features: int
+    dtype: jnp.dtype | None = None
+    param_dtype: jnp.dtype = jnp.float32
+
+    @nn.compact
+    def __call__(self, obs):
+        embed = partial(
+            nn.Embed,
+            num_embeddings=32,
+            features=16,
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+        )
+        conv = partial(
+            nn.Conv,
+            padding="VALID",
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+        )
+        norm = partial(nn.LayerNorm, dtype=self.dtype, param_dtype=self.param_dtype)
+
+        grid = obs.astype(jnp.int32)
+        hidden = jnp.concatenate(
+            [embed()(grid[..., 0]), embed()(grid[..., 1])], axis=-1
+        )
+        hidden = nn.relu(norm()(conv(32, (2, 2))(hidden)))
+        hidden = nn.relu(norm()(conv(64, (2, 2))(hidden)))
+        hidden = Flatten(start_dim=-3)(hidden)
+        return nn.relu(
+            norm()(
+                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
+                    hidden
+                )
+            )
+        )
+
+
 def make(
     *,
     environment,
@@ -23,11 +63,11 @@ def make(
     num_steps,
     dtype,
     param_dtype,
-    learning_rate: float = 0.0005,
+    learning_rate: float = 0.0003,
     max_grad_norm: float = 10.0,
     exploration_start: float = 1.0,
     exploration_end: float = 0.01,
-    exploration_fraction: float = 0.2,
+    exploration_fraction: float = 0.1,
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
@@ -43,30 +83,13 @@ def make(
         "exploration/epsilon",
     )
 
-    torso = instantiate(stack)
-
     network = Network(
         feature_extractor=FeatureExtractor(
-            observation_extractor=nn.Sequential(
-                [
-                    lambda obs: obs.astype(dtype or jnp.float32),
-                    nn.Conv(
-                        16,
-                        (3, 3),
-                        padding="VALID",
-                        dtype=dtype,
-                        param_dtype=param_dtype,
-                    ),
-                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
-                    Flatten(start_dim=-3),
-                    nn.Dense(hidden_dim, dtype=dtype, param_dtype=param_dtype),
-                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
-                ]
+            observation_extractor=Grid(
+                features=hidden_dim, dtype=dtype, param_dtype=param_dtype
             ),
         ),
-        torso=torso,
+        torso=instantiate(stack),
         head=EpsilonGreedy(
             nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)
         ),
@@ -90,25 +113,38 @@ def make(
 recipe(
     make,
     "recurrent_dqn",
-    "gymnax/minatar",
+    "xland_minigrid",
     groups={
         "cell": "gru",
         "stack": "default",
     },
     hyperparameters={
         "": {
+            "cell": {
+                "features": 256,
+            },
+            "algorithm": {
+                "updates_per_step": 4,
+                "gamma": 0.99,
+                "tau": 0.005,
+            },
             "podracer": {
                 "rollout_length": 1,
             },
             "environment": {
-                "num_envs": 128,
+                "num_envs": 256,
             },
             "buffer": {
-                "max_size": 262_144,
+                "max_size": 524_288,
+                "sample_batch_size": 128,
+                "sample_sequence_length": 32,
             },
         },
-        "gymnax/minatar": {
-            "num_steps": 10_000_000,
+        "xland_minigrid/minigrid": {
+            "num_steps": 20_000_000,
+        },
+        "xland_minigrid/xland_minigrid": {
+            "num_steps": 1_000_000_000,
         },
     },
 )

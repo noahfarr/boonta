@@ -1,5 +1,6 @@
 namespace: gymnasium
 env_id: CartPole-v1
+auto_reset: null
 kwargs:
   num_envs: ${environment.num_envs}
   vectorization_mode: async

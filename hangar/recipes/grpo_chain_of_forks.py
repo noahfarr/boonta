@@ -4,8 +4,8 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import RecordEpisodeStatistics
-from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
+from boonta.environments.wrappers import Group, RecordEpisodeStatistics
+from boonta.networks import Categorical, FeatureExtractor, Network
 
 from . import recipe
 
@@ -15,15 +15,20 @@ def make(
     environment,
     algorithm,
     curriculum,
+    podracer,
     dtype,
     param_dtype,
-    learning_rate: float = 3e-4,
+    learning_rate: float = 0.001,
     max_grad_norm: float = 0.5,
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-
     env = instantiate(environment.auto_reset, env)
+    env = Group(
+        env,
+        num_steps=podracer.rollout_length,
+        group_size=algorithm.group_size,
+    )
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -36,11 +41,8 @@ def make(
                 ]
             ),
         ),
-        head=ActorCritic(
-            actor=Categorical(
-                nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)
-            ),
-            critic=nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
+        head=Categorical(
+            nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype)
         ),
     )
 
@@ -59,32 +61,23 @@ def make(
 
 recipe(
     make,
-    "ppo",
+    "grpo",
     "dune_sea/chain_of_forks",
     hyperparameters={
         "": {
-            "podracer": {
-                "rollout_length": 16,
-            },
-            "environment": {
-                "num_envs": 4096,
-            },
-        },
-        "dune_sea/chain_of_forks": {
             "num_steps": 20_000_000,
             "algorithm": {
-                "gamma": 0.995,
-                "gae_lambda": 0.95,
-                "num_minibatches": 8,
+                "group_size": 8,
+                "num_minibatches": 16,
                 "update_epochs": 4,
-                "entropy_coefficient": 0.01,
-                "normalize_advantage": True,
+                "kl_coefficient": 0.01,
+                "gamma": 0.995,
             },
             "podracer": {
-                "rollout_length": 8,
+                "rollout_length": 128,
             },
             "environment": {
-                "num_envs": 1024,
+                "num_envs": 512,
             },
         },
     },
