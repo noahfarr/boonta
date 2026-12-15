@@ -75,6 +75,32 @@ def test_the_file_logger_gives_every_metric_one_row_per_logged_step(tmp_path):
     )
 
 
+def test_the_file_logger_saves_at_most_once_per_interval_and_at_the_end(tmp_path):
+    logger = FileLogger(directory=tmp_path, save_interval=3600.0)
+    logger.log({"loss": np.array([1.0])}, steps=np.array([0, 100]))
+    logger.log({"loss": np.array([2.0])}, steps=np.array([100, 200]))
+    np.testing.assert_array_equal(np.load(tmp_path / "metrics.npz")["steps"], [100])
+
+    logger.finish()
+    np.testing.assert_array_equal(
+        np.load(tmp_path / "metrics.npz")["steps"], [100, 200]
+    )
+
+
+def test_the_dashboard_prints_a_line_at_most_once_per_interval_off_a_terminal(
+    capsys,
+):
+    logger = DashboardLogger(total_timesteps=300, print_interval=3600.0)
+    for step in (100, 200, 300):
+        logger.log({"loss": np.array([1.0])}, steps=np.array([step - 100, step]))
+    printed = capsys.readouterr().out
+    logger.finish()
+    finished = capsys.readouterr().out
+
+    assert logger.live is None
+    assert printed.count("\n") == 1 and finished.count("\n") == 1
+
+
 def test_the_file_logger_writes_each_video_as_an_mp4_and_nothing_else(tmp_path):
     logger = FileLogger(directory=tmp_path)
     logger.log_artifact(Video("episode", np.zeros((3, 8, 8), np.uint8)), step=100)

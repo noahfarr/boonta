@@ -97,24 +97,34 @@ def main(cfg):
             logger.log(data, steps=jnp.array([0, 0]))
             log_artifacts(artifact_keys[0], state, {}, 0)
 
+        reported, reported_step = time.monotonic(), start_epoch * steps_per_epoch
         for epoch in range(start_epoch, cfg.num_epochs):
-            monitor.start()
-            state, logs = podracer.train(state, train_keys[epoch], steps_per_epoch)
-            logs = summarize(logs)
-            data = {
-                name.replace("episode_statistics/", "training/"): np.nanmean(value)
-                for name, value in logs.items()
-            }
-            monitor.stop()
+            updates, returns = [], []
+            for update in range(num_updates):
+                monitor.start()
+                state, logs = podracer.train(
+                    state,
+                    jax.random.fold_in(train_keys[epoch], update),
+                    podracer.batch_size,
+                )
+                monitor.stop()
+                logs = summarize(logs)
+                updates.append(logs)
+                step = (epoch * num_updates + update + 1) * podracer.batch_size
+                data = {
+                    name.replace("episode_statistics/", "training/"): value
+                    for name, value in logs.items()
+                }
+                if time.monotonic() >= reported + 1.0 or update == num_updates - 1:
+                    data |= monitor.metrics(num_steps=step - reported_step)
+                    reported, reported_step = time.monotonic(), step
+                logger.log(data, steps=np.array([step - podracer.batch_size, step]))
+                if cfg.metric in data:
+                    returns.append(np.asarray(data[cfg.metric]))
 
-            steps = np.array([epoch, epoch + 1], dtype=np.int64) * steps_per_epoch
-            log_artifacts(artifact_keys[epoch + 1], state, logs, int(steps.max()))
-
-            data |= monitor.metrics(num_steps=steps_per_epoch)
-            logger.log(data, steps=steps)
-
-            returns = data.get(cfg.metric)
-            if returns is not None and np.isfinite(returns).any():
+            logs = jax.tree.map(lambda *values: jnp.stack(values), *updates)
+            log_artifacts(artifact_keys[epoch + 1], state, logs, step)
+            if returns and np.isfinite(returns).any():
                 scores.append(float(np.nanmean(returns)))
     finally:
         podracer.close(state)

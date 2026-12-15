@@ -1,3 +1,4 @@
+import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -9,9 +10,17 @@ from boonta.utils import PyTree
 
 
 class FileLogger:
-    def __init__(self, directory: str = ".", filename: str = "metrics.npz", **kwargs):
+    def __init__(
+        self,
+        directory: str = ".",
+        filename: str = "metrics.npz",
+        save_interval: float = 10.0,
+        **kwargs,
+    ):
         self.directory = Path(directory)
         self.filename = filename
+        self.save_interval = save_interval
+        self.saved = float("-inf")
         self.history = defaultdict(list)
         self.steps = []
 
@@ -26,7 +35,8 @@ class FileLogger:
             array = np.asarray(value)
             mean = np.nanmean(array) if np.isfinite(array).any() else np.float64(np.nan)
             self.history[key].append((index, mean))
-        self.save()
+        if time.monotonic() >= self.saved + self.save_interval:
+            self.save()
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
@@ -54,6 +64,7 @@ class FileLogger:
         with open(temporary, "wb") as handle:
             np.savez(handle, steps=np.asarray(self.steps), **arrays)
         temporary.replace(path)
+        self.saved = time.monotonic()
 
     def finish(self) -> None:
         if jax.process_index() == 0 and self.steps:

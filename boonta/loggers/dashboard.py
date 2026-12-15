@@ -104,7 +104,8 @@ class DashboardLogger:
     def __init__(
         self,
         total_timesteps=0,
-        refresh_per_second=10,
+        refresh_per_second=1,
+        print_interval=60.0,
         summary=None,
         num_epochs=None,
         max_rows=8,
@@ -120,6 +121,8 @@ class DashboardLogger:
         self.metrics = {}
         self.step = 0
         self.start = time.monotonic()
+        self.print_interval = print_interval
+        self.printed = float("-inf")
 
         self.console = Console(theme=THEME)
         self.progress = Progress(
@@ -161,10 +164,9 @@ class DashboardLogger:
         self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
         self.step = step
         self.progress.update(self.task, completed=step)
-        if self.live is not None:
-            self.live.refresh()
-        else:
+        if self.live is None and time.monotonic() >= self.printed + self.print_interval:
             self.console.print(self.line(), soft_wrap=True)
+            self.printed = time.monotonic()
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
@@ -202,6 +204,8 @@ class DashboardLogger:
         if self.live is not None:
             self.live.stop()
             self.console.show_cursor(True)
+        elif self.metrics:
+            self.console.print(self.line(), soft_wrap=True)
         _uncover()
         atexit.unregister(_uncover)
         if threading.current_thread() is threading.main_thread():
