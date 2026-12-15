@@ -37,3 +37,6 @@ hydra:
     loggers:
       absl:
         level: WARNING
+  callbacks:
+    debrief:
+      _target_: hangar.debrief.Debrief
