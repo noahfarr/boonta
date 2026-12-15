@@ -29,7 +29,7 @@ from boonta.curricula.plr import (
     maximum_monte_carlo,
     positive_value_loss,
 )
-from boonta.curricula.sgs import SGS
+from boonta.curricula.sgs import SGS, SGSState
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
@@ -329,8 +329,8 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
 def sgs_pit(
     num_levels=3,
     num_envs=4,
-    window=4,
-    target=0.5,
+    window=100,
+    target_success_rate=0.5,
     concentration=2.0,
     epsilon=1e-4,
     threshold=0.0,
@@ -341,7 +341,7 @@ def sgs_pit(
         num_levels=num_levels,
         num_envs=num_envs,
         window=window,
-        target=target,
+        target_success_rate=target_success_rate,
         concentration=concentration,
         epsilon=epsilon,
         generate_level=lambda key: jax.random.uniform(key),
@@ -350,42 +350,56 @@ def sgs_pit(
     )
 
 
+def sgs_state(rates, window=100):
+    rates = jnp.asarray(rates, jnp.float32)
+    num_levels, *_ = rates.shape
+    hits = jnp.round(rates * window).astype(jnp.int32)
+    outcomes = (jnp.arange(window)[None, :] < hits[:, None]).astype(jnp.float32)
+    return SGSState(
+        levels=jnp.zeros(num_levels, jnp.float32),
+        outcomes=outcomes,
+        cursors=jnp.zeros(num_levels, jnp.int32),
+        num_episodes=jnp.full(num_levels, window, jnp.int32),
+        episode_returns=jnp.zeros(1, jnp.float32),
+    )
+
+
 def test_sgs_beta_weights_peak_at_target_and_keep_a_nonzero_floor():
-    rates = jnp.array([0.0, 0.5, 1.0], jnp.float32)
-    weights = np.asarray(sgs_pit().sampling_weights(rates))
+    rates = [0.0, 0.5, 1.0]
+    weights = np.asarray(sgs_pit().weights(sgs_state(rates)))
     np.testing.assert_allclose(weights.sum(), 1.0, rtol=1e-6)
     assert weights[1] > 0.99
     assert weights[0] > 0.0 and weights[2] > 0.0
     np.testing.assert_allclose(weights[0], weights[2], rtol=1e-6)
 
     sfl = np.asarray(
-        sgs_pit(target=0.5, concentration=2.0, epsilon=0.0).sampling_weights(
-            jnp.array([0.0, 0.25, 0.5], jnp.float32)
+        sgs_pit(target_success_rate=0.5, concentration=2.0, epsilon=0.0).weights(
+            sgs_state([0.0, 0.25, 0.5])
         )
     )
     np.testing.assert_allclose(sfl, np.array([0.0, 0.1875, 0.25]) / 0.4375, rtol=1e-6)
 
     fallback = np.asarray(
-        sgs_pit(target=0.5, concentration=2.0, epsilon=0.0).sampling_weights(
-            jnp.array([0.0, 1.0, 1.0], jnp.float32)
+        sgs_pit(target_success_rate=0.5, concentration=2.0, epsilon=0.0).weights(
+            sgs_state([0.0, 1.0, 1.0])
         )
     )
     np.testing.assert_allclose(fallback, np.full(3, 1 / 3), rtol=1e-6)
 
     shifted = np.asarray(
-        sgs_pit(target=0.7, concentration=4.0, epsilon=1e-4).sampling_weights(
-            jnp.array([0.4, 0.7, 0.95], jnp.float32)
+        sgs_pit(target_success_rate=0.7, concentration=4.0, epsilon=1e-4).weights(
+            sgs_state([0.4, 0.7, 0.95])
         )
     )
     assert shifted[1] > shifted[0] and shifted[1] > shifted[2]
 
-    uniform = np.asarray(sgs_pit(concentration=0.0).sampling_weights(rates))
+    uniform = np.asarray(sgs_pit(concentration=0.0).weights(sgs_state(rates)))
     np.testing.assert_allclose(uniform, np.full(3, 1 / 3), rtol=1e-6)
 
 
 def test_sgs_records_multiple_episodes_per_slot_without_collisions_or_cut_leakage():
-    pit = sgs_pit(num_levels=3, num_envs=3, window=3, target=0.5)
-    buffer = pit.init(jax.random.key(0), None)
+    pit = sgs_pit(num_levels=3, num_envs=3, window=3, target_success_rate=0.5)
+    state = pit.init(jax.random.key(0), None)
     theta = jnp.array(
         [
             [-1, 0, 2],
@@ -422,13 +436,16 @@ def test_sgs_records_multiple_episodes_per_slot_without_collisions_or_cut_leakag
         actions=None,
         aux={},
     )
-    updated, added = pit.record(buffer, trajectory)
-    np.testing.assert_array_equal(added, [5, 0, 1])
-    np.testing.assert_array_equal(updated.counts, [5, 0, 1])
-    np.testing.assert_array_equal(updated.cursor, [2, 0, 1])
+    episode_returns, level_indices, successes = pit.outcomes(state, trajectory)
+    updated, num_new = pit.append(
+        state.replace(episode_returns=episode_returns), level_indices, successes
+    )
+    np.testing.assert_array_equal(num_new, [5, 0, 1])
+    np.testing.assert_array_equal(updated.num_episodes, [5, 0, 1])
+    np.testing.assert_array_equal(updated.cursors, [2, 0, 1])
     rates = np.asarray(pit.success_rates(updated))
     np.testing.assert_allclose(rates, [2 / 3, 0.5, 1.0], rtol=1e-6)
-    weights = np.asarray(updated.weights)
+    weights = np.asarray(pit.weights(updated))
     assert weights[1] > weights[0] > weights[2] > 0.0
 
 
@@ -450,37 +467,40 @@ def test_sgs_carries_partial_returns_across_rollouts_and_supports_info_flag():
             aux={},
         )
 
-    pit = sgs_pit(
-        num_levels=2,
-        num_envs=2,
-        window=4,
-        threshold=1.5,
+    pit = sgs_pit(num_levels=2, num_envs=2, window=4, threshold=1.5)
+    state = pit.init(jax.random.key(0), None)
+    episode_returns, level_indices, successes = pit.outcomes(
+        state, step_trajectory([1.0, 0.5], [False, False], [0, 1], [0, 0])
     )
-    buffer = pit.init(jax.random.key(0), None)
-    buffer, added = pit.record(
-        buffer, step_trajectory([1.0, 0.5], [False, False], [0, 1], [0, 0])
+    state, num_new = pit.append(
+        state.replace(episode_returns=episode_returns), level_indices, successes
     )
-    np.testing.assert_array_equal(added, [0, 0])
-    np.testing.assert_allclose(buffer.episode_returns, [1.0, 0.5])
+    np.testing.assert_array_equal(num_new, [0, 0])
+    np.testing.assert_allclose(state.episode_returns, [1.0, 0.5])
 
-    buffer, added = pit.record(
-        buffer, step_trajectory([1.0, 0.5], [True, True], [0, 1], [0, 0])
+    episode_returns, level_indices, successes = pit.outcomes(
+        state, step_trajectory([1.0, 0.5], [True, True], [0, 1], [0, 0])
     )
-    np.testing.assert_array_equal(added, [1, 1])
-    np.testing.assert_allclose(buffer.episode_returns, [0.0, 0.0])
-    np.testing.assert_allclose(pit.success_rates(buffer), [1.0, 0.0], rtol=1e-6)
+    state, num_new = pit.append(
+        state.replace(episode_returns=episode_returns), level_indices, successes
+    )
+    np.testing.assert_array_equal(num_new, [1, 1])
+    np.testing.assert_allclose(state.episode_returns, [0.0, 0.0])
+    np.testing.assert_allclose(pit.success_rates(state), [1.0, 0.0], rtol=1e-6)
 
-    flagged = sgs_pit(
-        num_levels=2,
-        num_envs=2,
-        window=4,
-        success_key="GoalR",
+    flagged = sgs_pit(num_levels=2, num_envs=2, window=4, success_key="GoalR")
+    flagged_state = flagged.init(jax.random.key(0), None)
+    episode_returns, level_indices, successes = flagged.outcomes(
+        flagged_state, step_trajectory([0.0, 5.0], [True, True], [0, 1], [1.0, 0.0])
     )
-    buf = flagged.init(jax.random.key(0), None)
-    buf, _ = flagged.record(
-        buf, step_trajectory([0.0, 5.0], [True, True], [0, 1], [1.0, 0.0])
+    flagged_state, _ = flagged.append(
+        flagged_state.replace(episode_returns=episode_returns),
+        level_indices,
+        successes,
     )
-    np.testing.assert_allclose(flagged.success_rates(buf), [1.0, 0.0], rtol=1e-6)
+    np.testing.assert_allclose(
+        flagged.success_rates(flagged_state), [1.0, 0.0], rtol=1e-6
+    )
 
 
 class Frontier(Dial):
@@ -505,7 +525,7 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
         environment,
         num_levels=3,
         window=64,
-        target=0.5,
+        target_success_rate=0.5,
         concentration=2.0,
         epsilon=1e-3,
         generate_level=generate,
@@ -519,18 +539,19 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
     )
     specs = get_partition_spec(state).pit_state
     assert specs.levels == P()
-    assert specs.history == P()
-    assert specs.weights == P()
+    assert specs.outcomes == P()
+    assert specs.cursors == P()
+    assert specs.num_episodes == P()
     assert specs.episode_returns == P("data")
 
     state, logs = podracer.train(state, jax.random.key(1), 60)
     pit_state = state.pit_state
-    assert np.all(np.asarray(pit_state.counts) > 0)
-    weights = np.asarray(pit_state.weights)
+    assert np.all(np.asarray(pit_state.num_episodes) > 0)
+    weights = np.asarray(pit.weights(pit_state))
     assert weights[1] > weights[0] and weights[1] > weights[2]
     assert np.isfinite(np.asarray(logs["sgs/weighted_success_rate"])).all()
     assert float(np.asarray(logs["sgs/visited_fraction"]).ravel()[-1]) == 1.0
-    assert float(np.asarray(logs["sgs/effective_slots"]).ravel()[-1]) < 2.5
+    assert float(np.asarray(logs["sgs/effective_levels"]).ravel()[-1]) < 2.5
 
     evaluated, _ = podracer.evaluate(state, jax.random.key(2), 4)
     for kept, held in zip(

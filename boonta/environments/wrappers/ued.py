@@ -67,10 +67,15 @@ class UED(Wrapper):
         ).astype(jnp.int32)
         return jnp.where(weighted, sampled, fallback)
 
-    def replay_finished(self, key: Key, state: UEDState, env_state, timestep: Timestep):
-        done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-        target = self.sample_theta(jax.random.fold_in(key, 1), state, state.playing)
-        env_state, chosen, obs = self.start_theta(key, state, env_state, target, done)
+    def reset_finished(
+        self, key: Key, state: UEDState, env_state, timestep: Timestep, done: Array
+    ):
+        next_playing = self.sample_theta(
+            jax.random.fold_in(key, 1), state, state.playing
+        )
+        env_state, chosen, obs = self.start_theta(
+            key, state, env_state, next_playing, done
+        )
         obs = jax.tree.map(
             lambda fresh, leaf: jnp.where(broadcast(chosen, leaf), fresh, leaf),
             obs,
@@ -79,7 +84,7 @@ class UED(Wrapper):
         return (
             env_state,
             timestep.replace(obs=obs),
-            jnp.where(chosen, target, state.playing),
+            jnp.where(chosen, next_playing, state.playing),
         )
 
     def restart_theta(
@@ -111,10 +116,11 @@ class UED(Wrapper):
         env_state, timestep = self._env.step(key, state.env_state, action)
         playing = state.playing
         if state.theta is not None:
+            done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
             env_state, timestep, playing = jax.lax.cond(
-                jnp.any(playing >= 0),
-                lambda: self.replay_finished(
-                    jax.random.fold_in(key, 2), state, env_state, timestep
+                jnp.any(done & (playing >= 0)),
+                lambda: self.reset_finished(
+                    jax.random.fold_in(key, 2), state, env_state, timestep, done
                 ),
                 lambda: (env_state, timestep, playing),
             )
@@ -153,10 +159,10 @@ class UED(Wrapper):
         if weights is not None:
             state = state.replace(weights=jnp.asarray(weights, jnp.float32))
         if restart is not False:
-            flag = jnp.asarray(restart, bool)
+            restarting = jnp.asarray(restart, bool)
             state = state.replace(
-                restarting=state.restarting | flag,
-                assigned=jnp.where(flag, jnp.bool_(False), state.assigned),
+                restarting=state.restarting | restarting,
+                assigned=jnp.where(restarting, jnp.bool_(False), state.assigned),
             )
         if assign is not None:
             state = state.replace(

@@ -17,12 +17,11 @@ from boonta.utils.typing import Environment
 
 
 @struct.dataclass
-class SuccessBuffer:
+class SGSState:
     levels: PyTree
-    history: Array
-    cursor: Array
-    counts: Array
-    weights: Array
+    outcomes: Array
+    cursors: Array
+    num_episodes: Array
     episode_returns: Array = struct.field(metadata={"partition_spec": P("data")})
 
 
@@ -32,117 +31,126 @@ class SGS(Pit):
     num_levels: int
     num_envs: int
     window: int
-    target: float
+    target_success_rate: float
     concentration: float
     epsilon: float
     generate_level: Callable[[Key], PyTree]
     threshold: float = 0.0
     success_key: str | None = None
 
-    def success_rates(self, buffer: SuccessBuffer) -> Array:
-        filled = jnp.minimum(buffer.counts, self.window)
+    def success_rates(self, state: SGSState) -> Array:
+        num_samples = jnp.minimum(state.num_episodes, self.window)
         return jnp.where(
-            filled > 0,
-            buffer.history.sum(axis=-1) / jnp.maximum(filled, 1),
-            self.target,
+            num_samples > 0,
+            state.outcomes.sum(axis=-1) / jnp.maximum(num_samples, 1),
+            self.target_success_rate,
         )
 
-    def sampling_weights(self, rates: Array) -> Array:
-        raw = (rates + self.epsilon) ** (self.concentration * self.target) * (
-            1.0 - rates + self.epsilon
-        ) ** (self.concentration * (1.0 - self.target))
-        total = raw.sum()
+    def weights(self, state: SGSState) -> Array:
+        rates = self.success_rates(state)
+        alpha = self.concentration * self.target_success_rate
+        beta = self.concentration * (1.0 - self.target_success_rate)
+        scores = (rates + self.epsilon) ** alpha * (1.0 - rates + self.epsilon) ** beta
+        total = scores.sum()
         return jnp.where(
             total > 0,
-            raw / jnp.where(total > 0, total, 1.0),
+            scores / jnp.where(total > 0, total, 1.0),
             1.0 / self.num_levels,
         )
 
-    def record(
-        self, buffer: SuccessBuffer, trajectory: Trajectory
-    ) -> tuple[SuccessBuffer, Array]:
-        steps = jax.tree.map(lambda leaf: leaf[1:], trajectory.timesteps)
-        num_steps, num_envs, *_ = steps.reward.shape
-        rewards = (
-            steps.reward.astype(jnp.float32)
-            .reshape(num_steps, num_envs, -1)
-            .mean(axis=-1)
-        )
-        dones = steps.done.reshape(num_steps, num_envs, -1).all(axis=-1)
+    def outcomes(
+        self, state: SGSState, trajectory: Trajectory
+    ) -> tuple[Array, Array, Array]:
+        timesteps = jax.tree.map(lambda leaf: leaf[1:], trajectory.timesteps)
+        num_steps, num_envs, *_ = timesteps.reward.shape
+        dones = timesteps.done.reshape(num_steps, num_envs, -1).all(axis=-1)
 
-        def accumulate(running, step):
-            reward, done = step
-            running = running + reward
-            return jnp.where(done, 0.0, running), running
+        if self.success_key is not None:
+            episode_returns = state.episode_returns
+            metric = jnp.asarray(timesteps.info[self.success_key], jnp.float32)
+        else:
+            rewards = (
+                timesteps.reward.astype(jnp.float32)
+                .reshape(num_steps, num_envs, -1)
+                .mean(axis=-1)
+            )
 
-        episode_returns, completed = jax.lax.scan(
-            accumulate, buffer.episode_returns, (rewards, dones)
-        )
-        signal = (
-            jnp.asarray(steps.info[self.success_key], jnp.float32)
-            if self.success_key is not None
-            else completed
-        )
-        outcomes = (
-            (signal > self.threshold)
+            def accumulate(episode_returns, step):
+                reward, done = step
+                episode_returns = episode_returns + reward
+                return jnp.where(done, 0.0, episode_returns), episode_returns
+
+            episode_returns, metric = jax.lax.scan(
+                accumulate, state.episode_returns, (rewards, dones)
+            )
+
+        successes = (
+            (metric > self.threshold)
             .astype(jnp.float32)
             .reshape(num_steps, num_envs, -1)
             .mean(axis=-1)
         )
-        theta = steps.info["theta"].reshape(num_steps, num_envs)
-        slots = jnp.where(dones & (theta >= 0), theta, self.num_levels).reshape(-1)
-        flat_outcomes = outcomes.reshape(-1)
+        levels = timesteps.info["theta"].reshape(num_steps, num_envs)
+        level_indices = jnp.where(dones & (levels >= 0), levels, self.num_levels)
+        return episode_returns, level_indices.reshape(-1), successes.reshape(-1)
 
-        added = jnp.zeros(self.num_levels, jnp.int32).at[slots].add(1, mode="drop")
-        order = jnp.argsort(slots, stable=True)
-        sorted_slots = slots[order]
-        sorted_outcomes = flat_outcomes[order]
-        starts = jnp.cumsum(added) - added
-        safe_slots = jnp.minimum(sorted_slots, self.num_levels - 1)
-        num_events, *_ = sorted_slots.shape
-        offsets = jnp.arange(num_events, dtype=jnp.int32) - starts[safe_slots]
-        keep = (sorted_slots < self.num_levels) & (
-            offsets >= added[safe_slots] - self.window
+    def append(
+        self, state: SGSState, level_indices: Array, successes: Array
+    ) -> tuple[SGSState, Array]:
+        num_new = (
+            jnp.zeros(self.num_levels, jnp.int32).at[level_indices].add(1, mode="drop")
         )
-        columns = (buffer.cursor[safe_slots] + offsets) % self.window
-        history = buffer.history.at[
-            jnp.where(keep, sorted_slots, self.num_levels), columns
-        ].set(sorted_outcomes, mode="drop")
-
-        buffer = buffer.replace(
-            history=history,
-            cursor=(buffer.cursor + added) % self.window,
-            counts=buffer.counts + added,
-            episode_returns=episode_returns,
+        order = jnp.argsort(level_indices, stable=True)
+        level_indices = level_indices[order]
+        successes = successes[order]
+        group_starts = jnp.cumsum(num_new) - num_new
+        clamped = jnp.minimum(level_indices, self.num_levels - 1)
+        num_transitions, *_ = level_indices.shape
+        offsets = jnp.arange(num_transitions, dtype=jnp.int32) - group_starts[clamped]
+        in_window = (level_indices < self.num_levels) & (
+            offsets >= num_new[clamped] - self.window
         )
-        weights = self.sampling_weights(self.success_rates(buffer))
-        return buffer.replace(weights=weights), added
+        positions = (state.cursors[clamped] + offsets) % self.window
+        outcomes = state.outcomes.at[
+            jnp.where(in_window, level_indices, self.num_levels), positions
+        ].set(successes, mode="drop")
+        return (
+            state.replace(
+                outcomes=outcomes,
+                cursors=(state.cursors + num_new) % self.window,
+                num_episodes=state.num_episodes + num_new,
+            ),
+            num_new,
+        )
 
-    def init(self, key: Key, state: PyTree) -> SuccessBuffer:
+    def init(self, key: Key, state: PyTree) -> SGSState:
         levels = jax.vmap(self.generate_level)(jax.random.split(key, self.num_levels))
-        return SuccessBuffer(
+        return SGSState(
             levels=levels,
-            history=jnp.zeros((self.num_levels, self.window), jnp.float32),
-            cursor=jnp.zeros(self.num_levels, jnp.int32),
-            counts=jnp.zeros(self.num_levels, jnp.int32),
-            weights=jnp.full(self.num_levels, 1.0 / self.num_levels, jnp.float32),
+            outcomes=jnp.zeros((self.num_levels, self.window), jnp.float32),
+            cursors=jnp.zeros(self.num_levels, jnp.int32),
+            num_episodes=jnp.zeros(self.num_levels, jnp.int32),
             episode_returns=jnp.zeros(self.num_envs, jnp.float32),
         )
 
     def update(
         self,
-        buffer: SuccessBuffer,
+        state: SGSState,
         key: Key,
         trajectory: Trajectory,
         algorithm_state: PyTree,
-    ) -> SuccessBuffer:
-        buffer, added = self.record(buffer, trajectory)
-        self.report(buffer, added)
-        return buffer
+    ) -> SGSState:
+        episode_returns, level_indices, successes = self.outcomes(state, trajectory)
+        state, num_new = self.append(
+            state.replace(episode_returns=episode_returns), level_indices, successes
+        )
+        self.report(state, num_new)
+        return state
 
-    def report(self, buffer: SuccessBuffer, added: Array) -> None:
-        visited = buffer.counts > 0
-        rates = self.success_rates(buffer)
+    def report(self, state: SGSState, num_new: Array) -> None:
+        visited = state.num_episodes > 0
+        rates = self.success_rates(state)
+        weights = self.weights(state)
         num_visited = visited.sum()
         lox.log(
             {
@@ -151,23 +159,24 @@ class SGS(Pit):
                     jnp.where(visited, rates, 0.0).sum() / jnp.maximum(num_visited, 1),
                     jnp.nan,
                 ),
-                "sgs/weighted_success_rate": (buffer.weights * rates).sum(),
+                "sgs/weighted_success_rate": (weights * rates).sum(),
                 "sgs/visited_fraction": visited.mean(),
-                "sgs/episodes": added.sum(),
-                "sgs/effective_slots": 1.0 / jnp.sum(buffer.weights**2),
+                "sgs/num_episodes": num_new.sum(),
+                "sgs/effective_levels": 1.0 / jnp.sum(weights**2),
             }
         )
 
     def __call__(self, key: Key, state):
-        buffer = state.pit_state
+        sgs_state = state.pit_state
+        weights = self.weights(sgs_state)
 
         def assign(node):
             if isinstance(node, UEDState):
                 return self.environment.update(
                     node,
                     key,
-                    theta=buffer.levels,
-                    weights=buffer.weights,
+                    theta=sgs_state.levels,
+                    weights=weights,
                     restart=jnp.any(node.playing < 0),
                 )
             return node
@@ -186,7 +195,7 @@ def make(
     num_levels: int,
     generate_level: Callable[[Key], PyTree],
     window: int = 100,
-    target: float = 0.5,
+    target_success_rate: float = 0.5,
     concentration: float = 2.0,
     epsilon: float = 1e-4,
     threshold: float = 0.0,
@@ -198,7 +207,7 @@ def make(
         num_levels=num_levels,
         num_envs=environment.num_envs,
         window=window,
-        target=target,
+        target_success_rate=target_success_rate,
         concentration=concentration,
         epsilon=epsilon,
         generate_level=generate_level,

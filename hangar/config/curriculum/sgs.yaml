@@ -2,7 +2,7 @@ _target_: boonta.curricula.sgs.make
 _partial_: true
 num_levels: 4000
 window: 100
-target: 0.5
+target_success_rate: 0.5
 concentration: 2.0
 epsilon: 1e-4
 threshold: 0.0
