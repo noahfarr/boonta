@@ -351,7 +351,7 @@ def build_quadinaros(directory, combo):
         racer = racer_for(arrays)
         state = jax.tree.unflatten(treedef, args[: len(leaves)])
         state = state.replace(dataset_state=racer.dataset.init())
-        state, logs = racer.fit(state, wrap(args[-1]), updates * racer.batch_size)
+        state, logs = racer.learn(state, wrap(args[-1]), updates * racer.batch_size)
         fitted = tuple(jax.tree.leaves(state.replace(dataset_state=None)))
         if "loss" not in combo:
             return fitted
