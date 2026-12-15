@@ -26,7 +26,7 @@ from boonta.utils import (
 )
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit, count_rollout_steps, count_updates
+from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
@@ -284,7 +284,12 @@ class Sebulba:
         )
 
     def train(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
-        num_updates = count_updates(num_steps, self.batch_size)
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one update "
+                f"({self.batch_size} steps)"
+            )
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
         carry_sharded = NamedSharding(jax.sharding.get_mesh(), P("data"))
@@ -405,6 +410,13 @@ class Sebulba:
         )
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
+        width = self.environment.num_envs * self.environment.num_agents
+        rollout_length = num_steps // width
+        if rollout_length < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one step of every "
+                f"environment ({width} steps)"
+            )
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
         rollout_state = actor_state.board(
@@ -414,9 +426,7 @@ class Sebulba:
             rollout_state, key = jax.device_put(
                 (rollout_state, key), SingleDeviceSharding(device)
             )
-            return self.assess(
-                rollout_state, key, count_rollout_steps(num_steps, self.environment)
-            )
+            return self.assess(rollout_state, key, rollout_length)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool

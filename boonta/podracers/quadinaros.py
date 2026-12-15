@@ -16,7 +16,7 @@ from boonta.datasets import Dataset, DatasetState
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit, count_rollout_steps, count_updates
+from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
@@ -112,7 +112,12 @@ class Quadinaros:
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
     def fit(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
-        num_updates = count_updates(num_steps, self.batch_size)
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one update "
+                f"({self.batch_size} steps)"
+            )
 
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
@@ -159,7 +164,13 @@ class Quadinaros:
     @lox.spool
     @partial(lox.strip, tags=["training"])
     def evaluate(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
-        rollout_length = count_rollout_steps(num_steps, self.environment)
+        width = self.environment.num_envs * self.environment.num_agents
+        rollout_length = num_steps // width
+        if rollout_length < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one step of every "
+                f"environment ({width} steps)"
+            )
 
         def evaluate_fn(state: QuadinarosState, key: Key) -> QuadinarosState:
             reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)

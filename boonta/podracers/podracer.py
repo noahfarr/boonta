@@ -47,36 +47,6 @@ class Pit(Lap):
         return state
 
 
-def count_updates(num_steps: int, batch_size: int) -> int:
-    """The whole updates of `batch_size` steps that fit in `num_steps`.
-
-    A budget that is not a multiple of `batch_size` is rounded down, and the
-    state's step counter reports the steps that actually ran.
-    """
-    num_updates = int(num_steps) // batch_size
-    if num_updates < 1:
-        raise ValueError(
-            f"num_steps ({num_steps}) is less than one update ({batch_size} steps)"
-        )
-    return num_updates
-
-
-def count_rollout_steps(num_steps: int, environment) -> int:
-    """The steps each environment plays so that all of them play `num_steps` in total.
-
-    One step of the batched environment counts `num_envs * num_agents` steps.
-    A budget that is not a multiple of that is rounded down.
-    """
-    width = environment.num_envs * environment.num_agents
-    length = int(num_steps) // width
-    if length < 1:
-        raise ValueError(
-            f"num_steps ({num_steps}) is less than one step of every environment "
-            f"({width} steps)"
-        )
-    return length
-
-
 class Podracer(Protocol[State]):
     @property
     def batch_size(self) -> int: ...

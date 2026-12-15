@@ -14,7 +14,7 @@ from boonta.algorithms import Algorithm
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit, count_rollout_steps, count_updates
+from .podracer import Lap, Pit
 
 
 @struct.dataclass(frozen=True)
@@ -104,7 +104,12 @@ class Anakin:
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
     def train(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
-        num_updates = count_updates(num_steps, self.batch_size)
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one update "
+                f"({self.batch_size} steps)"
+            )
 
         def step(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
@@ -152,7 +157,13 @@ class Anakin:
     @lox.spool
     @partial(lox.strip, tags=["training"])
     def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
-        rollout_length = count_rollout_steps(num_steps, self.environment)
+        width = self.environment.num_envs * self.environment.num_agents
+        rollout_length = num_steps // width
+        if rollout_length < 1:
+            raise ValueError(
+                f"num_steps ({num_steps}) is less than one step of every "
+                f"environment ({width} steps)"
+            )
 
         def evaluate_fn(state: AnakinState, key: Key) -> AnakinState:
             reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
