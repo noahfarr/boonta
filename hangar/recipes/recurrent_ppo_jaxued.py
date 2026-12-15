@@ -167,5 +167,17 @@ recipe(
                 },
             },
         },
+        "sgs": {
+            "jaxued/maze": {
+                "curriculum": {
+                    "generate_level": {
+                        "_target_": "boonta.environments.jaxued.maze_generator",
+                        "height": "${environment.kwargs.height}",
+                        "width": "${environment.kwargs.width}",
+                        "n_walls": "${environment.kwargs.n_walls}",
+                    },
+                },
+            },
+        },
     },
 )

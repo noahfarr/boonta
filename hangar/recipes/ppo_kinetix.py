@@ -110,5 +110,15 @@ recipe(
                 },
             },
         },
+        "sgs": {
+            "kinetix": {
+                "curriculum": {
+                    "generate_level": {
+                        "_target_": "boonta.environments.kinetix.level_sampler",
+                    },
+                    "success_key": "GoalR",
+                },
+            },
+        },
     },
 )

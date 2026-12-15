@@ -1,0 +1,11 @@
+_target_: boonta.curricula.sgs.make
+_partial_: true
+num_levels: 4000
+window: 100
+target_success_rate: 0.5
+concentration: 1.0
+epsilon: 1e-4
+temperature: 2.0
+threshold: 0.0
+success_key: null
+generate_level: ???

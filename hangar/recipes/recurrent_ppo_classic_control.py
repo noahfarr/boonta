@@ -213,5 +213,30 @@ recipe(
                 },
             },
         },
+        "sgs": {
+            "jaxued": {
+                "curriculum": {
+                    "generate_level": {
+                        "_target_": "boonta.environments.jaxued.control_generator",
+                        "env_id": "${environment.env_id}",
+                    },
+                },
+            },
+            "jaxued/cartpole": {
+                "curriculum": {
+                    "threshold": 475.0,
+                },
+            },
+            "jaxued/acrobot": {
+                "curriculum": {
+                    "threshold": -100.0,
+                },
+            },
+            "jaxued/pendulum": {
+                "curriculum": {
+                    "threshold": -200.0,
+                },
+            },
+        },
     },
 )

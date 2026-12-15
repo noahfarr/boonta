@@ -12,120 +12,72 @@ from .wrapper import Wrapper, WrapperState
 @struct.dataclass
 class UEDState(WrapperState):
     theta: PyTree = struct.field(metadata={"partition_spec": P()})
-    weights: Array = struct.field(metadata={"partition_spec": P()})
-    restarting: Array = struct.field(metadata={"partition_spec": P()})
-    assigned: Array = struct.field(metadata={"partition_spec": P()})
-    upcoming: Array
-    playing: Array
-
-
-def _tag_theta(timestep: Timestep, playing: Array) -> Timestep:
-    return timestep.replace(info={**(timestep.info or {}), "theta": playing})
+    weights: Array
+    restart_mask: Array
+    level_indices: Array
 
 
 class UED(Wrapper):
     def init(self, key: Key) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.init(key)
-        playing = jnp.full(self.num_envs, -1, jnp.int32)
+        level_indices = jnp.full(self.num_envs, -1, jnp.int32)
         state = UEDState(
             env_state,
             theta=None,
             weights=None,
-            restarting=jnp.bool_(False),
-            assigned=jnp.bool_(False),
-            upcoming=playing,
-            playing=playing,
+            restart_mask=jnp.zeros(self.num_envs, bool),
+            level_indices=level_indices,
         )
-        return state, _tag_theta(timestep, playing)
-
-    def start_theta(
-        self, key: Key, state: UEDState, env_state, index: Array, chosen: Array
-    ):
-        theta = jax.tree.map(lambda leaf: leaf[jnp.maximum(index, 0)], state.theta)
-        keys = jax.random.split(key, self.num_envs)
-        started = jax.vmap(
-            lambda inner, key, level: self._env.update(inner, key, theta=level)
-        )(env_state, keys, theta)
-        obs = self._env.observe(started)
-        chosen = chosen & (index >= 0)
-
-        def select(fresh, leaf):
-            return jnp.where(broadcast(chosen, leaf), fresh, leaf)
-
-        return jax.tree.map(select, started, env_state), chosen, obs
-
-    def replay_finished(self, key: Key, state: UEDState, env_state, timestep: Timestep):
-        done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-        env_state, chosen, obs = self.start_theta(
-            key, state, env_state, state.playing, done
-        )
-        obs = jax.tree.map(
-            lambda fresh, leaf: jnp.where(broadcast(chosen, leaf), fresh, leaf),
-            obs,
-            timestep.obs,
-        )
-        return env_state, timestep.replace(obs=obs)
-
-    def restart_theta(self, key: Key, state: UEDState, env_state, timestep: Timestep):
-        drawn = jnp.full(self.num_envs, -1, jnp.int32)
-        if state.weights is not None:
-            weighted = state.weights.sum() > 0
-            num_slots, *_ = state.weights.shape
-            sampled = jax.random.choice(
-                key,
-                num_slots,
-                (self.num_envs,),
-                p=jnp.where(weighted, state.weights, 1.0),
-            ).astype(jnp.int32)
-            drawn = jnp.where(weighted, sampled, drawn)
-        index = jnp.where(state.assigned, state.upcoming, drawn)
-        env_state, chosen, obs = self.start_theta(
-            jax.random.fold_in(key, 1),
-            state,
-            env_state,
-            index,
-            jnp.ones(self.num_envs, bool),
-        )
-        obs = jax.tree.map(
-            lambda fresh, leaf: jnp.where(broadcast(chosen, leaf), fresh, leaf),
-            obs,
-            timestep.obs,
-        )
-        truncated = timestep.truncated | (
-            broadcast(chosen, timestep.truncated) & ~timestep.terminated
-        )
-        timestep = timestep.replace(obs=obs, truncated=truncated)
-        return env_state, timestep, jnp.where(chosen, index, state.playing)
+        info = {**(timestep.info or {}), "theta": level_indices}
+        return state, timestep.replace(info=info)
 
     def step(
         self, key: Key, state: UEDState, action: Array
     ) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.step(key, state.env_state, action)
+        level_indices = state.level_indices
         if state.theta is not None:
-            env_state, timestep = jax.lax.cond(
-                jnp.any(state.playing >= 0),
-                lambda: self.replay_finished(
-                    jax.random.fold_in(key, 2), state, env_state, timestep
-                ),
-                lambda: (env_state, timestep),
+            done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
+            interrupted = ~done & (state.restart_mask | (state.level_indices < 0))
+            load_mask = done | interrupted
+            next_indices = jax.random.categorical(
+                jax.random.fold_in(key, 1), jnp.log(state.weights)
+            ).astype(jnp.int32)
+
+            def load_levels(env_state, obs):
+                next_levels = jax.tree.map(lambda leaf: leaf[next_indices], state.theta)
+                keys = jax.random.split(jax.random.fold_in(key, 2), self.num_envs)
+                loaded_states = jax.vmap(
+                    lambda inner, key, level: self._env.update(inner, key, theta=level)
+                )(env_state, keys, next_levels)
+
+                def select(fresh, leaf):
+                    return jnp.where(broadcast(load_mask, leaf), fresh, leaf)
+
+                return (
+                    jax.tree.map(select, loaded_states, env_state),
+                    jax.tree.map(select, self._env.observe(loaded_states), obs),
+                )
+
+            env_state, obs = jax.lax.cond(
+                load_mask.any(),
+                load_levels,
+                lambda *args: args,
+                env_state,
+                timestep.obs,
             )
-            env_state, timestep, playing = jax.lax.cond(
-                state.restarting,
-                lambda: self.restart_theta(
-                    jax.random.fold_in(key, 1), state, env_state, timestep
-                ),
-                lambda: (env_state, timestep, state.playing),
+            truncated = timestep.truncated | (
+                broadcast(interrupted, timestep.truncated) & ~timestep.terminated
             )
-        else:
-            playing = state.playing
-        timestep = _tag_theta(timestep, state.playing)
+            timestep = timestep.replace(obs=obs, truncated=truncated)
+            level_indices = jnp.where(load_mask, next_indices, level_indices)
+        info = {**(timestep.info or {}), "theta": state.level_indices}
         state = state.replace(
             env_state=env_state,
-            playing=playing,
-            restarting=jnp.bool_(False),
-            assigned=jnp.bool_(False),
+            restart_mask=jnp.zeros(self.num_envs, bool),
+            level_indices=level_indices,
         )
-        return state, timestep
+        return state, timestep.replace(info=info)
 
     def update(
         self,
@@ -133,8 +85,7 @@ class UED(Wrapper):
         key: Key,
         theta: PyTree = None,
         weights: Array = None,
-        restart: bool = False,
-        assign: Array = None,
+        restart_mask: Array = False,
         **kwargs,
     ) -> UEDState:
         if kwargs:
@@ -142,22 +93,12 @@ class UED(Wrapper):
                 env_state=self._env.update(state.env_state, key, **kwargs)
             )
         if theta is not None:
-            state = state.replace(theta=theta)
-        if weights is not None:
-            state = state.replace(weights=jnp.asarray(weights, jnp.float32))
-        if restart:
-            state = state.replace(restarting=jnp.bool_(True), assigned=jnp.bool_(False))
-        if assign is not None:
+            assert weights is not None, "Expected weights alongside theta."
+            num_levels, *_ = jax.tree.leaves(theta)[0].shape
             state = state.replace(
-                restarting=jnp.bool_(True),
-                assigned=jnp.bool_(True),
-                upcoming=jnp.asarray(assign, jnp.int32),
+                theta=theta,
+                weights=jnp.broadcast_to(
+                    jnp.asarray(weights, jnp.float32), (self.num_envs, num_levels)
+                ),
             )
-        if state.theta is not None and state.weights is not None:
-            num_slots, *_ = state.weights.shape
-            for leaf in jax.tree.leaves(state.theta):
-                leaf_slots, *_ = leaf.shape
-                assert leaf_slots == num_slots, (
-                    "Expected theta and weights to hold one entry per slot."
-                )
-        return state
+        return state.replace(restart_mask=state.restart_mask | restart_mask)

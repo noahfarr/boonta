@@ -687,22 +687,31 @@ class Flicker(Dial):
 
 
 THETA = jnp.array([10.0, 20.0, 30.0])
+ASSIGNMENT = jnp.arange(NUM_ENVS) % 3
+EVERY = jnp.ones(NUM_ENVS, bool)
 
 
 def ued(game):
     environment = UED(SameStepAutoReset(game, NUM_ENVS))
     state, timestep = environment.init(jax.random.key(0))
-    state = environment.update(
-        state, jax.random.key(1), theta=THETA, weights=jnp.zeros(3)
-    )
     return environment, state, timestep
+
+
+def assign(environment, state, assignment, restart_mask=False):
+    return environment.update(
+        state,
+        jax.random.key(2),
+        theta=THETA,
+        weights=jax.nn.one_hot(assignment, 3),
+        restart_mask=restart_mask,
+    )
 
 
 def games(state):
     return state.env_state.params
 
 
-def test_without_an_assignment_the_games_own_resets_run():
+def test_without_a_pool_the_games_own_resets_run():
     environment, state, timestep = ued(Flicker())
     np.testing.assert_array_equal(timestep.info["theta"], -1)
     state, (_, second) = play(environment, state, [idle(environment)] * 2)
@@ -710,44 +719,51 @@ def test_without_an_assignment_the_games_own_resets_run():
     np.testing.assert_array_equal(games(state), 0.0)
 
 
-def test_an_assignment_cuts_every_episode_on_the_next_step_and_starts_each_theta():
+def test_the_first_step_with_a_pool_cuts_every_episode_and_starts_its_draw():
     environment, state, _ = ued(Dial())
     state, _ = play(environment, state, [idle(environment)] * 2)
-    assignment = jnp.arange(NUM_ENVS) % 3
-    state = environment.update(state, jax.random.key(2), assign=assignment)
+    state = assign(environment, state, ASSIGNMENT)
     state, (cut, after) = play(environment, state, [idle(environment)] * 2)
     np.testing.assert_array_equal(cut.truncated, True)
     np.testing.assert_array_equal(cut.info["theta"], -1)
     np.testing.assert_array_equal(cut.obs[:, 0], 0.0)
     np.testing.assert_array_equal(after.truncated, False)
-    np.testing.assert_array_equal(after.info["theta"], assignment)
-    np.testing.assert_array_equal(games(state), np.asarray(THETA)[assignment])
+    np.testing.assert_array_equal(after.info["theta"], ASSIGNMENT)
+    np.testing.assert_array_equal(games(state), np.asarray(THETA)[ASSIGNMENT])
 
 
-def test_an_episode_that_ends_replays_its_theta():
+def test_an_episode_that_ends_draws_again_from_its_row():
     environment, state, _ = ued(Flicker())
-    assignment = jnp.arange(NUM_ENVS) % 3
-    state = environment.update(state, jax.random.key(2), assign=assignment)
+    state = assign(environment, state, ASSIGNMENT)
     state, timesteps = play(environment, state, [idle(environment)] * 4)
     for timestep in timesteps[1:]:
-        np.testing.assert_array_equal(timestep.info["theta"], assignment)
+        np.testing.assert_array_equal(timestep.info["theta"], ASSIGNMENT)
         np.testing.assert_array_equal(timestep.obs[:, 0], 0.0)
-    np.testing.assert_array_equal(games(state), np.asarray(THETA)[assignment])
+    state = assign(environment, state, jnp.ones(NUM_ENVS, jnp.int32))
+    state, (finished, next_step) = play(environment, state, [idle(environment)] * 2)
+    np.testing.assert_array_equal(finished.info["theta"], ASSIGNMENT)
+    np.testing.assert_array_equal(next_step.info["theta"], 1)
+    np.testing.assert_array_equal(games(state), np.asarray(THETA)[1])
 
 
-def test_only_the_environments_that_finished_are_reset():
+def test_only_the_environments_that_finished_or_were_cut_start_again():
     environment, state, _ = ued(Dial())
-    assignment = jnp.arange(NUM_ENVS) % 3
-    state = environment.update(state, jax.random.key(2), assign=assignment)
-    state, (_, second) = play(environment, state, [idle(environment)] * 2)
-    np.testing.assert_array_equal(second.obs[:, 0], 1.0)
-    np.testing.assert_array_equal(games(state), np.asarray(THETA)[assignment])
+    state = assign(environment, state, ASSIGNMENT)
+    state, _ = play(environment, state, [idle(environment)] * 2)
+    restart_mask = jnp.arange(NUM_ENVS) % 2 == 0
+    state = assign(environment, state, jnp.zeros(NUM_ENVS, jnp.int32), restart_mask)
+    state, (cut, after) = play(environment, state, [idle(environment)] * 2)
+    np.testing.assert_array_equal(cut.truncated, restart_mask)
+    np.testing.assert_array_equal(
+        after.info["theta"], jnp.where(restart_mask, 0, ASSIGNMENT)
+    )
+    np.testing.assert_array_equal(after.obs[:, 0], jnp.where(restart_mask, 1.0, 3.0))
 
 
-def test_a_restart_draws_each_theta_from_the_weights():
+def test_a_shared_row_draws_each_theta_from_the_weights():
     environment, state, _ = ued(Dial())
     state = environment.update(
-        state, jax.random.key(2), weights=jnp.array([1.0, 0.0, 3.0]), restart=True
+        state, jax.random.key(2), theta=THETA, weights=jnp.array([1.0, 0.0, 3.0])
     )
     state, (_, after) = play(environment, state, [idle(environment)] * 2)
     drawn = np.asarray(after.info["theta"])
@@ -755,28 +771,23 @@ def test_a_restart_draws_each_theta_from_the_weights():
     np.testing.assert_array_equal(games(state), np.asarray(THETA)[drawn])
 
 
-def test_a_restart_without_weights_leaves_every_game_alone():
+def test_a_restart_without_a_pool_leaves_every_game_alone():
     environment, state, _ = ued(Dial())
-    state = environment.update(state, jax.random.key(2), restart=True)
+    state = environment.update(state, jax.random.key(2), restart_mask=EVERY)
     state, (cut, after) = play(environment, state, [idle(environment)] * 2)
     np.testing.assert_array_equal(cut.truncated, False)
     np.testing.assert_array_equal(after.info["theta"], -1)
     np.testing.assert_array_equal(after.obs[:, 0], 2.0)
 
 
-def test_ued_runs_without_a_set_of_theta():
-    environment = UED(SameStepAutoReset(Dial(), NUM_ENVS))
-    state, _ = environment.init(jax.random.key(0))
-    state, (first,) = play(environment, state, [idle(environment)])
-    np.testing.assert_array_equal(first.info["theta"], -1)
-
-
-def test_the_set_of_theta_stays_replicated_inside_a_sharded_state():
-    _, state, _ = ued(Dial())
+def test_the_pool_stays_replicated_inside_a_sharded_state():
+    environment, state, _ = ued(Dial())
+    state = assign(environment, state, ASSIGNMENT)
     specs = get_partition_spec(state, P("data"))
     assert jax.tree.leaves(specs.theta) == [P()]
-    assert specs.weights == P()
-    assert specs.playing == P("data")
+    assert specs.weights == P("data")
+    assert specs.restart_mask == P("data")
+    assert specs.level_indices == P("data")
 
 
 JAXUED = pytest.mark.skipif(

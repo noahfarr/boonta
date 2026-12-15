@@ -316,7 +316,11 @@ class PLR(Pit):
         def assign(node):
             if isinstance(node, UEDState):
                 return self.environment.update(
-                    node, key, theta=buffer.levels, assign=buffer.level_indices
+                    node,
+                    key,
+                    theta=buffer.levels,
+                    weights=jax.nn.one_hot(buffer.level_indices, self.num_slots),
+                    restart_mask=jnp.ones(self.num_envs, bool),
                 )
             return node
 
