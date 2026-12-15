@@ -697,13 +697,13 @@ def ued(game):
     return environment, state, timestep
 
 
-def assign(environment, state, assignment, restart=None):
+def assign(environment, state, assignment, restart_mask=False):
     return environment.update(
         state,
         jax.random.key(2),
         theta=THETA,
         weights=jax.nn.one_hot(assignment, 3),
-        restart=restart,
+        restart_mask=restart_mask,
     )
 
 
@@ -750,14 +750,14 @@ def test_only_the_environments_that_finished_or_were_cut_start_again():
     environment, state, _ = ued(Dial())
     state = assign(environment, state, ASSIGNMENT)
     state, _ = play(environment, state, [idle(environment)] * 2)
-    restart = jnp.arange(NUM_ENVS) % 2 == 0
-    state = assign(environment, state, jnp.zeros(NUM_ENVS, jnp.int32), restart)
+    restart_mask = jnp.arange(NUM_ENVS) % 2 == 0
+    state = assign(environment, state, jnp.zeros(NUM_ENVS, jnp.int32), restart_mask)
     state, (cut, after) = play(environment, state, [idle(environment)] * 2)
-    np.testing.assert_array_equal(cut.truncated, restart)
+    np.testing.assert_array_equal(cut.truncated, restart_mask)
     np.testing.assert_array_equal(
-        after.info["theta"], jnp.where(restart, 0, ASSIGNMENT)
+        after.info["theta"], jnp.where(restart_mask, 0, ASSIGNMENT)
     )
-    np.testing.assert_array_equal(after.obs[:, 0], jnp.where(restart, 1.0, 3.0))
+    np.testing.assert_array_equal(after.obs[:, 0], jnp.where(restart_mask, 1.0, 3.0))
 
 
 def test_a_shared_row_draws_each_theta_from_the_weights():
@@ -773,7 +773,7 @@ def test_a_shared_row_draws_each_theta_from_the_weights():
 
 def test_a_restart_without_a_pool_leaves_every_game_alone():
     environment, state, _ = ued(Dial())
-    state = environment.update(state, jax.random.key(2), restart=EVERY)
+    state = environment.update(state, jax.random.key(2), restart_mask=EVERY)
     state, (cut, after) = play(environment, state, [idle(environment)] * 2)
     np.testing.assert_array_equal(cut.truncated, False)
     np.testing.assert_array_equal(after.info["theta"], -1)

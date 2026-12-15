@@ -320,7 +320,7 @@ class PLR(Pit):
                     key,
                     theta=buffer.levels,
                     weights=jax.nn.one_hot(buffer.level_indices, self.num_slots),
-                    restart=jnp.ones(self.num_envs, bool),
+                    restart_mask=jnp.ones(self.num_envs, bool),
                 )
             return node
 
