@@ -12,7 +12,7 @@ from boonta.environments.wrappers import (
     SameStepAutoReset,
     TransformAction,
 )
-from boonta.networks import Categorical, SquashedGaussian
+from boonta.networks import SquashedGaussian
 from boonta.networks.layers import Flatten
 from boonta.podracers import anakin
 
@@ -35,7 +35,7 @@ def make(
     podracer,
     dtype,
     param_dtype,
-    learning_rate: float = 0.01,
+    learning_rate: float = 0.02,
     hidden_sizes: tuple[int, ...] = (64, 64),
 ):
     if get_method(podracer._target_) is not anakin.Anakin:
@@ -43,27 +43,15 @@ def make(
 
     env = environments.make(**environment)
     action_space = env.action_space()
-    widths = tuple(hidden_sizes)
-    if jnp.issubdtype(action_space.dtype, jnp.integer):
-        network = Categorical(
-            mlp(
-                widths + (action_space.num_actions,),
-                dtype=dtype,
-                param_dtype=param_dtype,
-            )
+    low, high = action_space.low, action_space.high
+    network = SquashedGaussian(
+        mlp(
+            (*hidden_sizes, 2 * math.prod(action_space.shape)),
+            dtype=dtype,
+            param_dtype=param_dtype,
         )
-    else:
-        low, high = action_space.low, action_space.high
-        network = SquashedGaussian(
-            mlp(
-                widths + (2 * math.prod(action_space.shape),),
-                dtype=dtype,
-                param_dtype=param_dtype,
-            )
-        )
-        env = TransformAction(
-            env, lambda action: low + (action + 1.0) * 0.5 * (high - low)
-        )
+    )
+    env = TransformAction(env, lambda action: low + (action + 1.0) * 0.5 * (high - low))
 
     agent = instantiate(algorithm)(
         network=network,
@@ -80,20 +68,21 @@ def make(
 recipe(
     make,
     "eggroll",
-    ["brax/mujoco", "gymnax/classic_control", "gymnax/minatar"],
+    "brax/mujoco",
     hyperparameters={
         "": {
+            "num_steps": 100_000_000,
             "metric": "eggroll/fitness_mean",
+            "algorithm": {
+                "population_size": 256,
+                "rank": 1,
+                "sigma": 0.05,
+            },
             "podracer": {
-                "rollout_length": 500,
+                "rollout_length": 1000,
             },
             "environment": {
-                "num_envs": 256,
-            },
-        },
-        "gymnax/minatar/breakout": {
-            "podracer": {
-                "rollout_length": 64,
+                "num_envs": 512,
             },
         },
     },

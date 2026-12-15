@@ -40,7 +40,7 @@ from boonta.networks.perturbations import (
 )
 from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import remove_feature_axis
-from hangar.recipes.eggroll_gymnax import mlp
+from hangar.recipes.eggroll_mujoco import mlp
 
 LEARNERS = [
     pytest.param(zoo.ppo, corridor, 100, id="ppo-corridor"),

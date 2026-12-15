@@ -193,17 +193,15 @@ scales both the policy temperature and the perturbation, so evaluation at
 temperature 0 plays the greedy, unperturbed policy.
 
 ```sh
-python -m hangar.train algorithm=eggroll environment=gymnax/classic_control/cartpole
+uv run boonta train algorithm=eggroll environment=brax/mujoco/halfcheetah
 ```
 
-The recipe covers single-agent Gymnax classic control, MinAtar and Brax. It
-picks `Categorical` for discrete actions and `SquashedGaussian` for continuous
-ones, whose actions it rescales from [-1, 1] to the environment's bounds.
+The recipe covers Brax MuJoCo continuous control with `SquashedGaussian`, whose
+actions it rescales from [-1, 1] to the environment's bounds.
 `algorithm.population_size` must be even and divide `environment.num_envs`.
 Each candidate gets `num_envs / population_size` rollouts, and fitness
-averages their first episode returns up to `podracer.rollout_length`. For
-Brax, set that horizon to 1000 to score full-length episodes under the default
-environment limit.
+averages their first episode returns up to `podracer.rollout_length`, set to
+1000 to score full-length episodes under the default environment limit.
 
 ## Flow-GRPO
 

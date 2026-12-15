@@ -102,43 +102,6 @@ def kinetix_environment(env_id=None):
     return static, env
 
 
-def kinetix_dataset(directory):
-    import zarr
-
-    trajectories, steps = 8, 8
-    static, env = kinetix_environment()
-    env_state, _ = env.init(jax.random.key(0))
-    width = static.num_motor_bindings + static.num_thruster_bindings
-    fields = {
-        "env_state/" + jax.tree_util.keystr(path, simple=True, separator="/"): np.stack(
-            [np.asarray(leaf)] * steps
-        )
-        for path, leaf in jax.tree_util.tree_flatten_with_path(env_state)[0]
-    }
-    fields |= {
-        "action": np.ones((steps, width), np.int32),
-        "action_mask": np.ones((steps, width), bool),
-        "done": np.eye(steps, dtype=bool)[-1],
-    }
-    records = np.zeros(
-        trajectories,
-        [
-            (name, value.dtype, (steps, 1, *value.shape[1:]))
-            for name, value in fields.items()
-        ],
-    )
-    for name, value in fields.items():
-        records[name] = value[:, None]
-    group = zarr.open_group(str(directory), mode="w")
-    for shard in ("shard_000", "shard_001"):
-        group.array(shard, records)
-    return [
-        f"dataset.dataset_id={directory}",
-        "dataset.kwargs.batch_size=4",
-        f"podracer.batch_shape=[4,{steps}]",
-    ]
-
-
 def few_resets(directory):
     return ["environment.auto_reset.ratio=8"]
 
@@ -168,25 +131,27 @@ MINATAR = "gymnax/minatar/breakout"
 HOPPER = "brax/mujoco/hopper"
 
 CASES = [
-    ("ppo", "gymnasium/cartpole", installed("gymnasium"), False),
-    ("ppo", "gymnasium/atari/breakout", installed("ale_py"), False),
-    ("dqn", "gymnasium/minatar/breakout", installed("minatar"), False),
+    ("ppo", "gymnasium/classic_control/cartpole", installed("gymnasium"), False),
     ("ppo", "gymnax/classic_control/cartpole", None, False),
-    ("ppo", "gymnax/bsuite/deep_sea", None, False),
-    ("ppo", "dune_sea/chain_of_forks", None, False),
-    ("recurrent_ppo", "dune_sea/t_maze", None, False),
+    ("ppo", "gymnasium/minatar/breakout", installed("minatar"), False),
     ("ppo", MINATAR, None, False),
-    ("dqn", MINATAR, None, False),
-    ("pqn", MINATAR, None, False),
-    ("grpo", MINATAR, None, False),
-    ("eggroll", MINATAR, None, small_population),
-    ("eggroll", "gymnax/classic_control/cartpole", None, small_population),
+    ("ppo", "gymnax/bsuite/deep_sea", None, False),
+    ("dqn", "gymnasium/atari/breakout", installed("ale_py"), False),
+    ("pqn", "jaxtari/pong", installed("jaxtari"), few_resets),
+    ("grpo", "dune_sea/chain_of_forks", None, False),
+    (
+        "recurrent_pqn",
+        "craftax/craftax_classic/symbolic",
+        installed("craftax"),
+        few_resets,
+    ),
+    (
+        "recurrent_dqn",
+        "xland_minigrid/minigrid/empty_5x5",
+        installed("xminigrid"),
+        False,
+    ),
     ("eggroll", HOPPER, installed("brax"), small_population),
-    ("recurrent_ppo", MINATAR, None, False),
-    ("recurrent_dqn", MINATAR, None, False),
-    ("recurrent_pqn", MINATAR, None, False),
-    ("ppo", HOPPER, installed("brax"), False),
-    ("sac", HOPPER, installed("brax"), False),
     ("reppo", HOPPER, installed("brax"), False),
     ("recurrent_sac", HOPPER, installed("brax"), False),
     ("bc", HOPPER, installed("brax"), hopper_dataset),
@@ -194,28 +159,22 @@ CASES = [
     ("iql", HOPPER, installed("brax"), hopper_dataset),
     ("bc", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
     ("iql", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
-    ("recurrent_bc", "kinetix/kinetix", installed("kinetix", "zarr"), kinetix_dataset),
-    ("ppo", "kinetix/kinetix", installed("kinetix"), False),
-    ("recurrent_ppo", "kinetix/kinetix", installed("kinetix"), False),
-    ("recurrent_ppo", "jaxued/maze", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/cartpole", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/acrobot", installed("jaxued"), False),
-    ("recurrent_ppo", "jaxued/pendulum", installed("jaxued"), False),
-    ("ppo", "jumanji/sokoban", installed("jumanji"), False),
-    ("recurrent_ppo", "jumanji/sokoban", installed("jumanji"), False),
     (
-        "ppo",
+        "sac",
         "mujoco_playground/dm_control_suite/cartpole_balance",
         installed("mujoco_playground"),
         False,
     ),
-    ("ppo", "craftax/craftax_classic/symbolic", installed("craftax"), few_resets),
-    ("ppo", "jaxtari/pong", installed("jaxtari"), few_resets),
-    ("ppo", "xland_minigrid/minigrid/empty_5x5", installed("xminigrid"), False),
+    ("ppo", "kinetix/kinetix", installed("kinetix"), False),
+    ("recurrent_ppo", "dune_sea/t_maze", None, False),
+    ("recurrent_ppo", "jaxued/maze", installed("jaxued"), False),
+    ("recurrent_ppo", "jaxued/cartpole", installed("jaxued"), False),
+    ("recurrent_ppo", "jaxued/acrobot", installed("jaxued"), False),
+    ("recurrent_ppo", "jaxued/pendulum", installed("jaxued"), False),
+    ("recurrent_ppo", "jumanji/sokoban", installed("jumanji"), False),
     ("ippo", "dune_sea/connectx", None, False),
     ("ippo", "bluffjax/kuhn_poker", installed("bluffjax"), False),
     ("ippo", "bluffjax/goofspiel", installed("bluffjax"), False),
-    ("ippo", "jaxmarl/smax/3m", installed("jaxmarl"), False),
     ("mappo", "jaxmarl/smax/3m", installed("jaxmarl"), False),
     ("ippo", "mapox/find_return", installed("mapox"), False),
     (
@@ -237,7 +196,6 @@ CASES = [
         installed("pynes") or supplied("BOONTA_SMB_ROM"),
         False,
     ),
-    ("recurrent_ppo", "dune_sea/wordle", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_grpo", "dune_sea/wordle", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_grpo", "dune_sea/guess_number", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_bc", "fineweb", None, fineweb_dataset),
@@ -287,7 +245,7 @@ def test_a_combination_no_recipe_serves_fails_to_compose():
     ):
         configure("dqn", "brax/mujoco/ant")
     with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
-        configure("dqn", MINATAR, "intrinsic_reward=rnd")
+        configure("ppo", "gymnax/classic_control/cartpole", "intrinsic_reward=rnd")
     with pytest.raises(ConfigCompositionException, match="recipe.encodr"):
         configure("ppo", MINATAR, "recipe.encodr=linear")
 
@@ -355,7 +313,7 @@ def test_a_sweep_seeds_each_trial_with_its_number(overrides, seed):
 
 
 def test_only_carbs_sweeps_the_search_space():
-    assert "search_space" not in configure("dqn", MINATAR)
+    assert "search_space" not in configure("ppo", "gymnax/classic_control/cartpole")
     plain = configure("ippo", "dune_sea/connectx", "hydra.mode=MULTIRUN")
     assert len(plain.search_space) == 13
     assert plain.hydra.sweeper.params is None
@@ -423,10 +381,9 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
     podracer.close(state)
 
 
-@pytest.mark.parametrize("algorithm", ["recurrent_ppo", "recurrent_grpo"])
-def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch):
-    cfg = configure(algorithm, "dune_sea/wordle", "recipe.repo_id=someone/else")
-    recipe = importlib.import_module(f"hangar.recipes.{algorithm}_wordle")
+def test_a_wordle_recipe_loads_the_model_its_config_names(monkeypatch):
+    cfg = configure("recurrent_grpo", "dune_sea/wordle", "recipe.repo_id=someone/else")
+    recipe = importlib.import_module("hangar.recipes.recurrent_grpo_wordle")
     loaded = []
 
     def refuse(repo_id):
@@ -443,7 +400,9 @@ def test_a_wordle_recipe_loads_the_model_its_config_names(algorithm, monkeypatch
     "environment, missing",
     [
         pytest.param(MINATAR, installed("gymnax"), id="minatar"),
-        pytest.param("brax/mujoco/hopper", installed("brax"), id="brax"),
+        pytest.param(
+            "gymnax/classic_control/cartpole", installed("gymnax"), id="classic_control"
+        ),
     ],
 )
 def test_the_ppo_recipes_build_separate_actor_and_critic_networks(environment, missing):
@@ -463,60 +422,8 @@ def test_brax_and_gymnasium_hopper_read_the_same_minari_dataset(environment):
 
 
 KINETIX = pytest.mark.skipif(
-    installed("kinetix", "zarr") is not None, reason=str(installed("kinetix", "zarr"))
+    installed("kinetix") is not None, reason=str(installed("kinetix"))
 )
-
-
-@KINETIX
-@pytest.mark.parametrize("prior", [False, True])
-def test_kinetix_entities_see_the_previous_action_only_when_asked(prior):
-    import jax.numpy as jnp
-
-    from hangar.recipes.recurrent_bc_kinetix import Entities, cardinality
-
-    static, env = kinetix_environment()
-    _, timestep = env.init(jax.random.key(0))
-    values = cardinality(static)
-    obs = {
-        "entities": jax.tree.map(lambda leaf: leaf[None, None], timestep.obs),
-        "mask": jnp.ones((1, 1, len(values)), bool),
-    }
-    action = jnp.zeros((1, 1, len(values)), jnp.int32)
-    entities = Entities(
-        features=16, num_layers=1, num_heads=2, values=values, prior=prior
-    )
-    params = entities.init(jax.random.key(0), obs, action)
-    assert ("Embed_0" in params["params"]) == prior
-
-
-@KINETIX
-def test_kinetix_evaluation_reports_a_success_rate():
-    import jax.numpy as jnp
-    import lox
-
-    from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
-    from hangar.recipes.recurrent_bc_kinetix import Scored, cardinality
-
-    static, env = kinetix_environment()
-    time_limit = env.time_limit()
-    env = Scored(RecordEpisodeStatistics(SameStepAutoReset(env, num_envs=4)))
-    action = jnp.zeros((4, len(cardinality(static))), jnp.int32)
-
-    def roll(key):
-        state, _ = env.init(key)
-
-        def once(state, key):
-            state, _ = env.step(key, state, action)
-            return state, None
-
-        state, _ = jax.lax.scan(once, state, jax.random.split(key, time_limit + 1))
-        return state
-
-    _, logs = jax.jit(lox.spool(roll))(jax.random.key(0))
-    rates = np.asarray(logs["episode_statistics/success_rate"])
-    finished = rates[~np.isnan(rates)]
-    assert finished.size
-    assert np.all(np.isin(finished, [0.0, 1.0]))
 
 
 @KINETIX
@@ -548,28 +455,6 @@ def test_kinetix_holdout_draws_distinct_levels():
         np.asarray(env.init(jax.random.key(seed))[1].obs.polygons) for seed in range(12)
     ]
     assert any(not np.array_equal(seen[0], other) for other in seen[1:])
-
-
-@pytest.mark.slow
-@KINETIX
-def test_kinetix_evaluates_on_the_levels_the_dataset_reserved(tmp_path):
-    overrides = kinetix_dataset(tmp_path) + [
-        "environment.num_envs=4",
-        "+dataset.kwargs.val_shards=1",
-    ]
-    cfg = configure("recurrent_bc", "kinetix/holdout_levels", *overrides)
-    HydraConfig.instance().set_config(cfg)
-    podracer = recipes.make(cfg)
-
-    _, reference = kinetix_environment()[1].init(jax.random.key(0))
-    state = podracer.init(jax.random.key(1))
-    polygons = np.asarray(state.timestep.obs["entities"].polygons)
-    np.testing.assert_allclose(
-        polygons, np.broadcast_to(reference.obs.polygons, polygons.shape)
-    )
-
-    state, _ = podracer.evaluate(state, jax.random.key(2), 4)
-    podracer.close(state)
 
 
 def test_importing_every_recipe_leaves_jax_uninitialised():

@@ -122,11 +122,13 @@ def make(
                 nn.Dense(
                     num_actions,
                     use_bias=False,
-                    dtype=dtype,
+                    dtype=jnp.float32,
                     param_dtype=param_dtype,
                 )
             ),
-            critic=nn.Dense(1, use_bias=False, dtype=dtype, param_dtype=param_dtype),
+            critic=nn.Dense(
+                1, use_bias=False, dtype=jnp.float32, param_dtype=param_dtype
+            ),
         ),
     )
 

@@ -72,10 +72,8 @@ THRESHOLDS = {
 SEBULBA_STEPS = {"dqn": 8}
 
 RECIPES = {
-    ("ppo", "cartpole"): "ppo_cartpole.py",
+    ("ppo", "cartpole"): "ppo_classic_control.py",
     ("ppo", "breakout"): "ppo_minatar.py",
-    ("pqn", "breakout"): "pqn_minatar.py",
-    ("dqn", "breakout"): "dqn_minatar.py",
     ("ppo", "kinetix"): "ppo_kinetix.py",
 }
 
