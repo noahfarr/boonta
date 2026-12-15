@@ -410,12 +410,14 @@ class Sebulba:
         )
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
-        width = self.environment.num_envs * self.environment.num_agents
-        rollout_length = num_steps // width
+        rollout_length = num_steps // (
+            self.environment.num_envs * self.environment.num_agents
+        )
         if rollout_length < 1:
             raise ValueError(
                 f"num_steps ({num_steps}) is less than one step of every "
-                f"environment ({width} steps)"
+                f"environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)"
             )
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
