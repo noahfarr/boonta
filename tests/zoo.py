@@ -10,9 +10,11 @@ from jax.sharding import NamedSharding
 
 from boonta.algorithms.bc import BC
 from boonta.algorithms.dqn import DQN
+from boonta.algorithms.fast_td3 import FastTD3
 from boonta.algorithms.flow_grpo import FlowGRPO
 from boonta.algorithms.grpo import GRPO
 from boonta.algorithms.iql import IQL
+from boonta.algorithms.mpi import MPI, WorldModel
 from boonta.algorithms.ppo import PPO
 from boonta.algorithms.pqn import PQN
 from boonta.algorithms.recurrent_bc import RecurrentBC
@@ -23,7 +25,7 @@ from boonta.algorithms.recurrent_pqn import RecurrentPQN
 from boonta.algorithms.recurrent_sac import RecurrentSAC
 from boonta.algorithms.reppo import REPPO
 from boonta.algorithms.sac import SAC
-from boonta.algorithms.wrappers import Magnet
+from boonta.algorithms.wrappers import TCO, Magnet
 from boonta.buffers import make_blockwise_buffer
 from boonta.environments.wrappers import (
     Group,
@@ -37,12 +39,14 @@ from boonta.networks import (
     Categorical,
     EpsilonGreedy,
     FeatureExtractor,
+    FixedGaussian,
     Gaussian,
     Highway,
     MinGRUCell,
     Network,
     RTUCell,
     SelfAttention,
+    SquashedDeterministic,
     SquashedGaussian,
     Tower,
     causal_attention_mask,
@@ -447,6 +451,141 @@ def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
         critic_optimizer=optax.adam(1e-3),
         alpha_optimizer=optax.adam(1e-3),
         auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)
+
+
+def fast_td3(environment, num_envs=32, podracer=online, auxiliary_losses=()):
+    def distributional_critics():
+        return Network(
+            feature_extractor=FeatureExtractor(
+                observation_extractor=Identity(), action_extractor=Identity()
+            ),
+            head=nn.vmap(
+                nn.Sequential,
+                in_axes=None,
+                out_axes=0,
+                variable_axes={"params": 0},
+                split_rngs={"params": True},
+                axis_size=2,
+            )(
+                [
+                    nn.Dense(WIDTH),
+                    nn.LayerNorm(),
+                    nn.relu,
+                    nn.Dense(WIDTH),
+                    nn.LayerNorm(),
+                    nn.relu,
+                    nn.Dense(51),
+                ]
+            ),
+        )
+
+    algorithm = FastTD3(
+        updates_per_step=4,
+        gamma=0.99,
+        tau=0.05,
+        policy_frequency=2,
+        policy_noise=0.1,
+        noise_clip=0.3,
+        std_min=0.05,
+        std_max=0.4,
+        vmin=-1.0,
+        vmax=2.0,
+        num_atoms=51,
+        actor=Network(
+            feature_extractor=encoder(),
+            head=SquashedDeterministic(nn.Dense(action_dim(environment))),
+        ),
+        critic=distributional_critics(),
+        buffer=transitions(num_envs),
+        actor_optimizer=optax.adam(1e-3),
+        critic_optimizer=optax.adam(1e-3),
+        auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)
+
+
+def charged(
+    podracer=online,
+    cost=lambda trajectory: jnp.zeros_like(trajectory.rewards),
+    budget=0.1,
+    target_temperature=0.0,
+    continuing=True,
+    num_envs=32,
+):
+    """Wraps an algorithm in TCO under the given cost and budget."""
+
+    def make(algorithm, environment, *args, **kwargs):
+        algorithm = TCO(
+            algorithm,
+            cost=cost,
+            budget=budget,
+            price_optimizer=optax.sign_sgd(0.5),
+            target_temperature=target_temperature,
+            critic_network=critics(),
+            optimizer=adam(),
+            continuing=continuing,
+            updates_per_step=4,
+            buffer=transitions(num_envs),
+        )
+        return podracer(algorithm, environment, *args, **kwargs)
+
+    return make
+
+
+def mpi(
+    environment,
+    num_envs=8,
+    podracer=online,
+    horizon=4,
+    length=1,
+    ensemble_size=2,
+    termination=False,
+    cost=None,
+    budget=0.0,
+):
+    agents = getattr(environment, "num_agents", 1)
+    # several agents' spaces are seated: the features are on the last axis
+    *_, width = environment.observation_space().shape
+    *_, actions = environment.action_space().shape
+
+    def mlp(outputs):
+        return nn.Sequential(
+            [nn.Dense(WIDTH), nn.relu, nn.Dense(WIDTH), nn.relu, nn.Dense(outputs)]
+        )
+
+    algorithm = MPI(
+        horizon=horizon,
+        gamma=0.99,
+        td_lambda=0.95,
+        world_model_updates=4,
+        policy_updates=4,
+        ensemble_size=ensemble_size,
+        target_disagreement=0.01,
+        multi_agent=agents > 1,
+        budget=budget,
+        actor=Network(
+            feature_extractor=encoder(),
+            head=FixedGaussian(nn.Sequential([nn.Dense(actions), nn.tanh]), scale=0.3),
+        ),
+        critic=Network(feature_extractor=encoder(), head=nn.Dense(1)),
+        world_model=WorldModel(
+            dynamics=mlp(agents * width),
+            reward=mlp(agents),
+            termination=mlp(agents) if termination else None,
+            cost=mlp(agents) if cost is not None else None,
+        ),
+        # windows of length transitions hold one more timestep
+        buffer=transitions(num_envs, batch_size=64)
+        if length == 1
+        else trajectories(num_envs, length=length + 1),
+        actor_optimizer=adam(1e-3),
+        critic_optimizer=adam(1e-3),
+        world_model_optimizer=adam(1e-3),
+        penalty=Parameter(),
+        penalty_optimizer=optax.adam(3e-4),
+        cost=cost,
     )
     return podracer(algorithm, wrap(environment, num_envs), num_envs, 1)
 

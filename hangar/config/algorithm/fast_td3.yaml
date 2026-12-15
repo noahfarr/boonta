@@ -1,0 +1,22 @@
+# @package _global_
+
+defaults:
+  - /buffer: transition
+
+algorithm:
+  _target_: boonta.algorithms.fast_td3.FastTD3
+  _partial_: true
+  updates_per_step: 8
+  gamma: 0.99
+  tau: 0.05
+  policy_frequency: 2
+  policy_noise: 0.1
+  noise_clip: 0.3
+  std_min: 0.01
+  std_max: 0.25
+  vmin: -4.0
+  vmax: 8.0
+  num_atoms: 101
+  action_low: -1.0
+  action_high: 1.0
+  cdq: true
