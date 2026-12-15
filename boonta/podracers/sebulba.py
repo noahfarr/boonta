@@ -59,7 +59,7 @@ class Sebulba:
     policy_lag: int | None = 1
 
     def __post_init__(self):
-        self.published = threading.Condition()
+        self.condition = threading.Condition()
         self.versions, self.version, self.stopped = {}, 0, False
         self.threads, self.queues, self.trained = [], [], None
         if self.policy_lag is not None and self.policy_lag < 0:
@@ -171,7 +171,7 @@ class Sebulba:
     def start(self, state: SebulbaState, key: Key) -> None:
         mesh = jax.sharding.get_mesh()
         devices = list(self.actor_mesh.devices.flat)
-        self.published = threading.Condition()
+        self.condition = threading.Condition()
         self.versions = {0: (state.algorithm_state, state.pit_state, state.step)}
         self.version, self.stopped = 0, False
         self.queues = [
@@ -180,8 +180,8 @@ class Sebulba:
 
         def fetch(rollout):
             needed = 0 if self.policy_lag is None else max(rollout - self.policy_lag, 0)
-            with self.published:
-                self.published.wait_for(lambda: self.stopped or self.version >= needed)
+            with self.condition:
+                self.condition.wait_for(lambda: self.stopped or self.version >= needed)
                 if self.stopped:
                     return None
                 version = self.version if self.policy_lag is None else needed
@@ -223,9 +223,9 @@ class Sebulba:
             thread.start()
 
     def stop(self) -> None:
-        with self.published:
+        with self.condition:
             self.stopped = True
-            self.published.notify_all()
+            self.condition.notify_all()
         for thread, rollouts in zip(self.threads, self.queues):
             while thread.is_alive():
                 try:
@@ -405,7 +405,7 @@ class Sebulba:
                 lag = jnp.asarray(
                     [self.version - sum(versions) / len(versions)], jnp.float32
                 )
-                with self.published:
+                with self.condition:
                     self.version += 1
                     self.versions[self.version] = (algorithm_state, pit_state, step)
                     self.versions.pop(
@@ -413,7 +413,7 @@ class Sebulba:
                         - (1 if self.policy_lag is None else self.policy_lag + 1),
                         None,
                     )
-                    self.published.notify_all()
+                    self.condition.notify_all()
                 logs.append(
                     concatenate(actor_logs)
                     | update_log
