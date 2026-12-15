@@ -5,7 +5,6 @@ import hydra
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
@@ -23,7 +22,6 @@ def main(cfg):
 
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint
-    from hangar.debrief import debrief
     from hangar.system_monitor import SystemMonitor
 
     start = time.monotonic()
@@ -123,14 +121,10 @@ def main(cfg):
         logger.finish()
         jax.set_mesh(None)
 
-    result = {
+    return {
         "score": scoring(scores) if scores else float("-inf"),
         "cost": time.monotonic() - start,
     }
-    if jax.process_index() == 0:
-        hydra_cfg = HydraConfig.get()
-        debrief(hydra_cfg.runtime.output_dir, list(hydra_cfg.overrides.task))
-    return result
 
 
 if __name__ == "__main__":

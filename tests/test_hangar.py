@@ -15,16 +15,18 @@ import pytest
 from dummies import publish
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
+from hydra.core.utils import JobStatus
 from hydra.errors import (
     ConfigCompositionException,
     InstantiationException,
     MissingConfigException,
 )
 from hydra.utils import instantiate
+from omegaconf import OmegaConf
 
 from boonta.algorithms.wrappers import RND
 from hangar import recipes, system_monitor
-from hangar.debrief import debrief
+from hangar.callbacks import PrintEvaluateCommandCallback
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
@@ -491,9 +493,16 @@ TRAINED_WITH = [
 ]
 
 
+def finish(run_dir, overrides, status=JobStatus.COMPLETED):
+    (run_dir / ".hydra").mkdir(parents=True, exist_ok=True)
+    OmegaConf.save(OmegaConf.create(list(overrides)), run_dir / ".hydra/overrides.yaml")
+    config = OmegaConf.create({"hydra": {"runtime": {"output_dir": str(run_dir)}}})
+    PrintEvaluateCommandCallback().on_job_end(config, SimpleNamespace(status=status))
+
+
 def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
-    debrief(run_dir, overrides)
+    finish(run_dir, overrides)
     *_, command = capsys.readouterr().out.strip().split("\n\n")
     return " ".join(part.strip() for part in command.split("\\\n"))
 
@@ -520,10 +529,10 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
     )
 
 
-def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
+def test_a_run_prints_only_the_evaluation_command(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
-    debrief(tmp_path, TRAINED_WITH)
+    finish(tmp_path, TRAINED_WITH)
 
     printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert printed[0] == "Evaluate this run with:"
@@ -534,10 +543,78 @@ def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
     ]
 
 
-def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
-    debrief(tmp_path, TRAINED_WITH)
+def test_a_run_without_a_checkpoint_prints_nothing(capsys, tmp_path):
+    finish(tmp_path, TRAINED_WITH)
 
     assert capsys.readouterr().out == ""
+
+
+def test_a_run_that_failed_prints_nothing(capsys, tmp_path):
+    (tmp_path / "checkpoints").mkdir()
+
+    finish(tmp_path, TRAINED_WITH, JobStatus.FAILED)
+
+    assert capsys.readouterr().out == ""
+
+
+def trained_run(sweep_dir, name, overrides, checkpoints=True):
+    run_dir = sweep_dir / name
+    (run_dir / ".hydra").mkdir(parents=True)
+    OmegaConf.save(OmegaConf.create(overrides), run_dir / ".hydra" / "overrides.yaml")
+    if checkpoints:
+        (run_dir / "checkpoints").mkdir()
+    return run_dir
+
+
+def multirun_commands(capsys, sweep_dir, sweeper="BasicSweeper"):
+    config = OmegaConf.create(
+        {
+            "hydra": {
+                "sweep": {"dir": str(sweep_dir)},
+                "sweeper": {"_target_": f"hydra.plugins.{sweeper}"},
+            }
+        }
+    )
+    PrintEvaluateCommandCallback().on_multirun_end(config)
+    return [
+        " ".join(part.strip() for part in block.split("\\\n"))
+        for block in capsys.readouterr().out.strip().split("\n\n")[1::2]
+    ]
+
+
+def test_a_multirun_ends_with_one_evaluation_multirun_over_its_checkpoints(
+    capsys, tmp_path
+):
+    runs = [
+        trained_run(tmp_path, str(index), [*TRAINED_WITH, f"curriculum={name}"])
+        for index, name in enumerate(["default", "sgs", "plr"] * 4)
+    ]
+    trained_run(tmp_path, "12", TRAINED_WITH, checkpoints=False)
+
+    (command,) = multirun_commands(capsys, tmp_path)
+
+    assert command == (
+        f"boonta evaluate -m checkpoint={','.join(map(str, runs))} "
+        "algorithm=ippo environment=dune_sea/oasis environment.kwargs.num_agents=8"
+    )
+
+
+def test_runs_that_shape_the_model_differently_get_their_own_evaluation_multirun(
+    capsys, tmp_path
+):
+    small = trained_run(tmp_path, "0", ["environment.kwargs.num_agents=2"])
+    large = trained_run(tmp_path, "1", ["environment.kwargs.num_agents=8"])
+
+    assert multirun_commands(capsys, tmp_path) == [
+        f"boonta evaluate -m checkpoint={small} environment.kwargs.num_agents=2",
+        f"boonta evaluate -m checkpoint={large} environment.kwargs.num_agents=8",
+    ]
+
+
+def test_a_search_sweeper_prints_no_evaluation_multirun(capsys, tmp_path):
+    trained_run(tmp_path, "0", TRAINED_WITH)
+
+    assert multirun_commands(capsys, tmp_path, "CarbsSweeper") == []
 
 
 def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):
