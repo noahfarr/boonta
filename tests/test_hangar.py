@@ -732,7 +732,12 @@ def evaluate(directory: Path, overrides: list[str]) -> np.ndarray:
         *overrides,
     ]
     finished = subprocess.run(
-        command, env=environment, capture_output=True, text=True, timeout=600
+        command,
+        check=False,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     assert finished.returncode == 0, finished.stderr[-4000:]
     with np.load(directory / "metrics.npz") as metrics:

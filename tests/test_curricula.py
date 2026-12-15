@@ -645,7 +645,11 @@ def build_sac_league(num_envs: int):
         actor=actor,
         critic=zoo.critics(),
         alpha=Parameter(),
-        buffer=zoo.transitions(envs_per_learner, capacity=128, batch_size=16),
+        buffer=zoo.transitions(
+            envs_per_learner,
+            capacity=16 * envs_per_learner,
+            batch_size=2 * envs_per_learner,
+        ),
         actor_optimizer=optax.adam(1e-3),
         critic_optimizer=optax.adam(1e-3),
         alpha_optimizer=optax.adam(1e-3),
@@ -718,7 +722,7 @@ def test_league_multi_lane_with_sac_and_checkpoint_roundtrip(tmp_path):
 
 
 def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
-    podracer = build_sac_league(num_envs=16)
+    podracer = build_sac_league(num_envs=8)
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 3)
     before = state.algorithm_state.algorithm_states
@@ -826,8 +830,10 @@ def rock(params):
     def bias(path, leaf):
         if leaf.shape == (3,):
             return jnp.array([8.0, 0.0, 0.0], leaf.dtype)
-        if leaf.ndim == 2 and leaf.shape[-1] == 3:
-            return jnp.zeros_like(leaf)
+        if leaf.ndim == 2:
+            _, width = leaf.shape
+            if width == 3:
+                return jnp.zeros_like(leaf)
         return leaf
 
     return jax.tree_util.tree_map_with_path(bias, params)

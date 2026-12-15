@@ -319,7 +319,7 @@ def cue(state):
 
 def test_same_step_auto_reset_reports_the_end_and_shows_the_next_start():
     environment = SameStepAutoReset(recall(), 1)
-    state, timestep = environment.init(jax.random.key(0))
+    state, _ = environment.init(jax.random.key(0))
     answer = state.cue
     state, (_, _, last) = play(environment, state, [answer] * 3)
 
@@ -498,7 +498,7 @@ def test_each_agent_normalizes_its_rewards_by_its_own_spread():
     scales = jnp.array([1.0, 10.0])
     team = TransformReward(Team(Dial(), 2), lambda reward: reward + scales)
     environment = NormalizeReward(Vectorize(team, NUM_ENVS))
-    state, timestep = environment.init(jax.random.key(0))
+    state, _ = environment.init(jax.random.key(0))
     state, timesteps = play(
         environment, state, [jnp.zeros((NUM_ENVS, 2), jnp.int32)] * 5
     )
@@ -632,7 +632,8 @@ def test_gymnax_draws_one_environment_through_its_wrappers_with_its_own_renderer
     next_frame = environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
 
     assert frame.dtype == np.uint8 and next_frame.dtype == np.uint8
-    assert frame.ndim == 3 and frame.shape[-1] == 3
+    _, _, channels = frame.shape
+    assert channels == 3
     assert next_frame.shape == frame.shape
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
     assert plt.get_fignums() == []
@@ -717,7 +718,7 @@ def games(state):
 def test_without_an_assignment_the_games_own_resets_run():
     environment, state, timestep = ued(Flicker())
     np.testing.assert_array_equal(timestep.info["theta"], -1)
-    state, (first, second) = play(environment, state, [idle(environment)] * 2)
+    state, (_, second) = play(environment, state, [idle(environment)] * 2)
     np.testing.assert_array_equal(second.info["theta"], -1)
     np.testing.assert_array_equal(games(state), 0.0)
 
@@ -761,7 +762,7 @@ def test_a_restart_draws_each_theta_from_the_weights():
     state = environment.update(
         state, jax.random.key(2), weights=jnp.array([1.0, 0.0, 3.0]), restart=True
     )
-    state, (cut, after) = play(environment, state, [idle(environment)] * 2)
+    state, (_, after) = play(environment, state, [idle(environment)] * 2)
     drawn = np.asarray(after.info["theta"])
     assert set(np.unique(drawn)) <= {0, 2}
     np.testing.assert_array_equal(games(state), np.asarray(THETA)[drawn])
@@ -784,7 +785,7 @@ def test_ued_runs_without_a_set_of_theta():
 
 
 def test_the_set_of_theta_stays_replicated_inside_a_sharded_state():
-    environment, state, _ = ued(Dial())
+    _, state, _ = ued(Dial())
     specs = get_partition_spec(state, P("data"))
     assert jax.tree.leaves(specs.theta) == [P()]
     assert specs.weights == P()

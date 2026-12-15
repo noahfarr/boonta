@@ -21,6 +21,7 @@ from boonta.algorithms.wrappers.versus import VersusState
 from boonta.artifacts import Checkpoint
 from boonta.loggers import OrbaxLogger
 from boonta.utils import (
+    EMA,
     get_partition_spec,
     load_checkpoint,
     permute,
@@ -56,7 +57,7 @@ def build_podracer(build, num_envs=NUM_ENVS):
 
 def train(podracer):
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 1)
     return state
 
 
@@ -228,14 +229,14 @@ def test_resume_fails_when_a_saved_parameter_changed_shape(tmp_path):
     podracer = build_podracer(zoo.recurrent_ppo)
     save(tmp_path, podracer.init(jax.random.key(0)))
     fresh = podracer.init(jax.random.key(0))
-    wrong = jax.tree.map(
-        lambda leaf: (
-            jnp.zeros((leaf.shape[0] + 1, *leaf.shape[1:]), leaf.dtype)
-            if leaf.ndim
-            else leaf
-        ),
-        fresh.algorithm_state.params,
-    )
+
+    def widen(leaf):
+        if not leaf.ndim:
+            return leaf
+        first, *rest = leaf.shape
+        return jnp.zeros((first + 1, *rest), leaf.dtype)
+
+    wrong = jax.tree.map(widen, fresh.algorithm_state.params)
 
     with pytest.raises(ValueError, match="stored shape"):
         load_checkpoint(
@@ -277,7 +278,8 @@ def test_a_recurrent_checkpoint_holds_no_carry_and_loads_into_a_different_env_co
     assert "carry" not in raw and "carry" not in raw["algorithm_state"]
     assert_restored(trained.algorithm_state.params, loaded.algorithm_state.params)
     assert int(loaded.step) == int(trained.step)
-    assert loaded.carry.shape[0] == 2 * NUM_ENVS
+    num_envs, *_ = loaded.carry.shape
+    assert num_envs == 2 * NUM_ENVS
 
 
 def test_save_and_load_checkpoint_roundtrips_with_hf_uri(tmp_path, monkeypatch):
@@ -479,3 +481,51 @@ def test_permute_is_uniform_over_all_permutations():
     assert len(counts) == 24
     assert min(counts.values()) > 850
     assert max(counts.values()) < 1150
+
+
+def test_ema_bias_corrects_running_statistics_and_tracks_pytrees():
+    first = {
+        "a": jnp.asarray([[1.0, 2.0], [3.0, 6.0]]),
+        "b": jnp.asarray([10.0, 20.0]),
+    }
+    second = {
+        "a": jnp.asarray([[5.0, 4.0], [7.0, 8.0]]),
+        "b": jnp.asarray([30.0, 40.0]),
+    }
+    decay = 0.9
+    ema = EMA.blank(first, axis=(0,), decay=decay).absorb(first, axis=(0,))
+
+    mean, var = ema.settled()
+    for key in ("a", "b"):
+        np.testing.assert_allclose(mean[key], np.mean(first[key], axis=0), rtol=1e-5)
+        np.testing.assert_allclose(var[key], np.var(first[key], axis=0), rtol=1e-5)
+
+    ema = ema.absorb(second, axis=(0,))
+    mean, var = ema.settled()
+    correction = 1.0 - decay**2
+    for key in ("a", "b"):
+        expected_mean = (
+            decay * (1.0 - decay) * np.mean(first[key], axis=0)
+            + (1.0 - decay) * np.mean(second[key], axis=0)
+        ) / correction
+        expected_var = (
+            decay * (1.0 - decay) * np.var(first[key], axis=0)
+            + (1.0 - decay) * np.var(second[key], axis=0)
+        ) / correction
+        np.testing.assert_allclose(mean[key], expected_mean, rtol=1e-5)
+        np.testing.assert_allclose(var[key], expected_var, rtol=1e-5)
+
+
+def test_ema_whitens_and_scales_arrays():
+    batch = jax.random.normal(jax.random.key(0), (64, 3)) * 5.0 + 12.0
+    ema = EMA.blank(batch, axis=(0,)).absorb(batch, axis=(0,))
+
+    whitened = np.asarray(ema.whiten(batch))
+    np.testing.assert_allclose(whitened.mean(axis=0), 0.0, atol=1e-5)
+    np.testing.assert_allclose(whitened.std(axis=0), 1.0, atol=1e-4)
+
+    clipped = np.asarray(ema.whiten(batch, clip=0.5))
+    assert np.all(np.abs(clipped) <= 0.5)
+    np.testing.assert_allclose(
+        ema.scale(batch), batch / ema.spread(), rtol=1e-6, atol=1e-6
+    )

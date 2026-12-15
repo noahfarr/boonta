@@ -170,7 +170,7 @@ def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
     dataset.close()
 
     found = runs(np.asarray(pool.timesteps.reward[:, 1]))
-    *complete, (_, last) = found
+    *complete, (_, _) = found
     assert sum(len(steps) for _, steps in found) == 20
     for _, steps in found:
         np.testing.assert_array_equal(steps, np.arange(1, len(steps) + 1))

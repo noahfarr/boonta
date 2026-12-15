@@ -48,11 +48,13 @@ def starts(*steps):
 
 
 def run(torso, params, x, done, size):
+    _, length, *_ = x.shape
     carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    step = jax.jit(lambda carry, x, done: torso.apply(params, carry, x, done))
     outputs = []
-    for start in range(0, x.shape[1], size):
-        carry, output = torso.apply(
-            params, carry, x[:, start : start + size], done[:, start : start + size]
+    for start in range(0, length, size):
+        carry, output = step(
+            carry, x[:, start : start + size], done[:, start : start + size]
         )
         outputs.append(output)
     return carry, jnp.concatenate(outputs, axis=1)
@@ -470,16 +472,29 @@ DONE = jnp.asarray([[1, 0, 0, 1, 0], [1, 0, 0, 0, 0]], bool)
 
 def stream_outputs(model, params):
     tokens, valid, done = map(np.asarray, (TOKENS, VALID, DONE))
-    outputs = np.zeros((*tokens.shape[:2], 16), np.float32)
-    for row in range(tokens.shape[0]):
-        stream = []
-        for step in range(tokens.shape[1]):
+    num_rows, num_steps, _ = tokens.shape
+    episodes, positions = [], []
+    for row in range(num_rows):
+        for step in range(num_steps):
             if done[row, step]:
-                stream = []
-            stream += [int(t) for t, v in zip(tokens[row, step], valid[row, step]) if v]
-            carry = language_model().initialize_carry(None, (1, len(stream)))
-            y = model.apply(params, carry, jnp.asarray([stream]), method=model.stream)
-            outputs[row, step] = np.asarray(y[0, -1])
+                episodes.append([])
+            episodes[-1].extend(
+                int(t) for t, v in zip(tokens[row, step], valid[row, step]) if v
+            )
+            positions.append((row, step, len(episodes) - 1, len(episodes[-1]) - 1))
+    width = max(map(len, episodes))
+    padded = jnp.asarray(
+        [episode + [0] * (width - len(episode)) for episode in episodes]
+    )
+    carry = language_model().initialize_carry(None, (len(episodes), width))
+    streamed = np.asarray(
+        jax.jit(lambda c, t: model.apply(params, c, t, method=model.stream))(
+            carry, padded
+        )
+    )
+    outputs = np.zeros((num_rows, num_steps, 16), np.float32)
+    for row, step, episode, index in positions:
+        outputs[row, step] = streamed[episode, index]
     return outputs
 
 
@@ -505,8 +520,9 @@ def test_chunked_masked_tokens_match_the_token_stream(budget, chunked_reference)
     _, whole = apply(carry, TOKENS, VALID, DONE)
     np.testing.assert_allclose(whole, expected, atol=1e-4)
 
+    _, num_steps, _ = TOKENS.shape
     steps = []
-    for step in range(TOKENS.shape[1]):
+    for step in range(num_steps):
         carry, y = apply(
             carry,
             TOKENS[:, step : step + 1],
