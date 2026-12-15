@@ -26,7 +26,7 @@ from omegaconf import OmegaConf
 
 from boonta.algorithms.wrappers import RND
 from hangar import recipes, system_monitor
-from hangar.callbacks import Debrief
+from hangar.callbacks import PrintEvaluateCommandCallback
 
 ROOT = Path(__file__).parents[1]
 CONFIG = ROOT / "hangar/config"
@@ -497,7 +497,7 @@ def finish(run_dir, overrides, status=JobStatus.COMPLETED):
     (run_dir / ".hydra").mkdir(parents=True, exist_ok=True)
     OmegaConf.save(OmegaConf.create(list(overrides)), run_dir / ".hydra/overrides.yaml")
     config = OmegaConf.create({"hydra": {"runtime": {"output_dir": str(run_dir)}}})
-    Debrief().on_job_end(config, SimpleNamespace(status=status))
+    PrintEvaluateCommandCallback().on_job_end(config, SimpleNamespace(status=status))
 
 
 def evaluation_command(capsys, run_dir, overrides):
@@ -529,7 +529,7 @@ def test_the_evaluation_command_quotes_what_the_shell_would_expand(capsys, tmp_p
     )
 
 
-def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
+def test_a_run_prints_only_the_evaluation_command(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
     finish(tmp_path, TRAINED_WITH)
@@ -543,13 +543,13 @@ def test_debrief_prints_only_the_evaluation_command(capsys, tmp_path):
     ]
 
 
-def test_debrief_prints_nothing_without_a_checkpoint(capsys, tmp_path):
+def test_a_run_without_a_checkpoint_prints_nothing(capsys, tmp_path):
     finish(tmp_path, TRAINED_WITH)
 
     assert capsys.readouterr().out == ""
 
 
-def test_debrief_prints_nothing_for_a_run_that_failed(capsys, tmp_path):
+def test_a_run_that_failed_prints_nothing(capsys, tmp_path):
     (tmp_path / "checkpoints").mkdir()
 
     finish(tmp_path, TRAINED_WITH, JobStatus.FAILED)
@@ -575,7 +575,7 @@ def multirun_commands(capsys, sweep_dir, sweeper="BasicSweeper"):
             }
         }
     )
-    Debrief().on_multirun_end(config)
+    PrintEvaluateCommandCallback().on_multirun_end(config)
     return [
         " ".join(part.strip() for part in block.split("\\\n"))
         for block in capsys.readouterr().out.strip().split("\n\n")[1::2]

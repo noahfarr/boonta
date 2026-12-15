@@ -23,10 +23,10 @@ DROPPED_OVERRIDES = (
 )
 
 
-class Debrief(Callback):
+class PrintEvaluateCommandCallback(Callback):
     def on_job_end(self, config, job_return, **kwargs) -> None:
         if job_return.status == JobStatus.COMPLETED and jax.process_index() == 0:
-            self.brief(
+            self.print_command(
                 "this run", "boonta evaluate", [Path(config.hydra.runtime.output_dir)]
             )
 
@@ -36,9 +36,9 @@ class Debrief(Callback):
                 Path(config.hydra.sweep.dir).resolve().iterdir(),
                 key=lambda path: (len(path.name), path.name),
             )
-            self.brief("this multirun", "boonta evaluate -m", run_dirs)
+            self.print_command("this multirun", "boonta evaluate -m", run_dirs)
 
-    def brief(self, what, program, run_dirs) -> None:
+    def print_command(self, what, program, run_dirs) -> None:
         groups = {}
         for run_dir in run_dirs:
             if (run_dir / "checkpoints").is_dir():
