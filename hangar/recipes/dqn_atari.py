@@ -1,5 +1,3 @@
-from functools import partial
-
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -45,9 +43,6 @@ def make(
         "exploration/epsilon",
     )
 
-    conv = partial(nn.Conv, padding="VALID", dtype=dtype, param_dtype=param_dtype)
-    norm = partial(nn.LayerNorm, dtype=dtype, param_dtype=param_dtype)
-
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
@@ -55,18 +50,39 @@ def make(
                     lambda obs: (
                         jnp.moveaxis(obs, -3, -1).astype(dtype or jnp.float32) / 255.0
                     ),
-                    conv(32, (8, 8), strides=(4, 4)),
-                    norm(),
+                    nn.Conv(
+                        32,
+                        (8, 8),
+                        strides=(4, 4),
+                        padding="VALID",
+                        dtype=dtype,
+                        param_dtype=param_dtype,
+                    ),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    conv(64, (4, 4), strides=(2, 2)),
-                    norm(),
+                    nn.Conv(
+                        64,
+                        (4, 4),
+                        strides=(2, 2),
+                        padding="VALID",
+                        dtype=dtype,
+                        param_dtype=param_dtype,
+                    ),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
-                    conv(64, (3, 3), strides=(1, 1)),
-                    norm(),
+                    nn.Conv(
+                        64,
+                        (3, 3),
+                        strides=(1, 1),
+                        padding="VALID",
+                        dtype=dtype,
+                        param_dtype=param_dtype,
+                    ),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     Flatten(start_dim=-3),
                     nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),

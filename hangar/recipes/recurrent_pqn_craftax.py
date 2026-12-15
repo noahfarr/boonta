@@ -1,5 +1,3 @@
-from functools import partial
-
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -55,17 +53,15 @@ def make(
         "optimizer/learning_rate",
     )
 
-    norm = partial(nn.LayerNorm, dtype=dtype, param_dtype=param_dtype)
-
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
                     nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     nn.Dense(hidden_dim, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
@@ -74,7 +70,7 @@ def make(
         head=EpsilonGreedy(
             nn.Sequential(
                 [
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.Dense(num_actions, dtype=jnp.float32, param_dtype=param_dtype),
                 ]
             )

@@ -1,5 +1,3 @@
-from functools import partial
-
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -31,17 +29,15 @@ def make(
     num_actions = env.action_space().num_actions
     env = instantiate(environment.auto_reset, env)
 
-    norm = partial(nn.LayerNorm, dtype=dtype, param_dtype=param_dtype)
-
     actor = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=nn.Sequential(
                 [
                     nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),
@@ -55,10 +51,10 @@ def make(
                 [
                     Flatten(start_dim=-2),
                     nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                     nn.Dense(128, dtype=dtype, param_dtype=param_dtype),
-                    norm(),
+                    nn.LayerNorm(dtype=dtype, param_dtype=param_dtype),
                     nn.relu,
                 ]
             ),

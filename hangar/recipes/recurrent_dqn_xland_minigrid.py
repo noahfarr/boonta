@@ -1,5 +1,3 @@
-from functools import partial
-
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
@@ -21,34 +19,46 @@ class Grid(nn.Module):
 
     @nn.compact
     def __call__(self, obs):
-        embed = partial(
-            nn.Embed,
+        grid = obs.astype(jnp.int32)
+        tiles = nn.Embed(
             num_embeddings=32,
             features=16,
             dtype=self.dtype,
             param_dtype=self.param_dtype,
-        )
-        conv = partial(
-            nn.Conv,
+        )(grid[..., 0])
+        colors = nn.Embed(
+            num_embeddings=32,
+            features=16,
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+        )(grid[..., 1])
+        hidden = jnp.concatenate([tiles, colors], axis=-1)
+        hidden = nn.Conv(
+            32,
+            (2, 2),
             padding="VALID",
             dtype=self.dtype,
             param_dtype=self.param_dtype,
+        )(hidden)
+        hidden = nn.relu(
+            nn.LayerNorm(dtype=self.dtype, param_dtype=self.param_dtype)(hidden)
         )
-        norm = partial(nn.LayerNorm, dtype=self.dtype, param_dtype=self.param_dtype)
-
-        grid = obs.astype(jnp.int32)
-        hidden = jnp.concatenate(
-            [embed()(grid[..., 0]), embed()(grid[..., 1])], axis=-1
+        hidden = nn.Conv(
+            64,
+            (2, 2),
+            padding="VALID",
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+        )(hidden)
+        hidden = nn.relu(
+            nn.LayerNorm(dtype=self.dtype, param_dtype=self.param_dtype)(hidden)
         )
-        hidden = nn.relu(norm()(conv(32, (2, 2))(hidden)))
-        hidden = nn.relu(norm()(conv(64, (2, 2))(hidden)))
         hidden = Flatten(start_dim=-3)(hidden)
+        hidden = nn.Dense(
+            self.features, dtype=self.dtype, param_dtype=self.param_dtype
+        )(hidden)
         return nn.relu(
-            norm()(
-                nn.Dense(self.features, dtype=self.dtype, param_dtype=self.param_dtype)(
-                    hidden
-                )
-            )
+            nn.LayerNorm(dtype=self.dtype, param_dtype=self.param_dtype)(hidden)
         )
 
 
