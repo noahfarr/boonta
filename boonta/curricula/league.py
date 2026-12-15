@@ -265,7 +265,7 @@ class League(Pit):
         )
         for offset, reference in enumerate(self.references):
             params = jax.tree.map(
-                lambda table, value: table.at[num_learners + offset].set(
+                lambda table, value, offset=offset: table.at[num_learners + offset].set(
                     jnp.asarray(value, table.dtype)
                 ),
                 params,
@@ -330,7 +330,7 @@ class League(Pit):
                 probs, state.winrates[index], state.num_games[index], num_rounds[index]
             )
             if self.num_initial_policies < self.capacity:
-                params = jax.tree.map(lambda leaf: leaf[index], live)
+                params = jax.tree.map(lambda leaf, index=index: leaf[index], live)
                 state = state.archive(
                     params, self.num_initial_policies, eviction_weights, admit
                 )
@@ -387,11 +387,13 @@ class League(Pit):
             if (
                 restarted := role.reset(
                     live,
-                    jax.tree.map(lambda leaf: leaf[index], pit_state.initial_states),
+                    jax.tree.map(
+                        lambda leaf, index=index: leaf[index], pit_state.initial_states
+                    ),
                 )
             )
             is not None
-            else jax.tree.map(lambda leaf: leaf[index], live)
+            else jax.tree.map(lambda leaf, index=index: leaf[index], live)
             for index, role in enumerate(self.learners)
         ]
         target = jax.tree.map(lambda *leaves: jnp.stack(leaves), *targets)

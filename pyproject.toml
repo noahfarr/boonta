@@ -265,3 +265,21 @@ pythonpath = ["tests"]
 markers = [
     "slow: end-to-end training, multi-process, and cross-algorithm compilation tests",
 ]
+
+[tool.ruff]
+extend-exclude = [
+    "docs",
+    "outputs",
+    "sweeps",
+    "*.ipynb",
+    "*.md",
+    "boonta/environments/*/ffi/vendor",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501", "E731", "B008", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"boonta/environments/__init__.py" = ["E402"]
+"hangar/scripts/benchmark_boonta.py" = ["E402"]

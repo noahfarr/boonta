@@ -48,6 +48,8 @@ __all__ = [
     "Projection",
     "QueryKeyNorm",
     "RNNCellBase",
+    "RTUCarry",
+    "RTUCell",
     "Highway",
     "Tower",
     "Residual",

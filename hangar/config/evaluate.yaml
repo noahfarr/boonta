@@ -1,5 +1,6 @@
 num_episodes: ${environment.num_envs}
 seed: ${trial:}
+num_processes: 1
 checkpoint: null
 dtype: bfloat16
 param_dtype: float32

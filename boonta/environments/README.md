@@ -35,7 +35,7 @@ A game with free parameters, such as Kinetix's levels, takes `update(state, key,
 
 ## Wrappers
 
-A wrapper is an environment around another one. [`wrappers/`](wrappers) holds them all, for example `TimeLimit`, `RecordEpisodeStatistics` (logs `episode_statistics/episode_return`), `NormalizeObservation` and `StickyAction`. A wrapper that keeps state of its own stores it in a subclass of `WrapperState`, as [`TimeLimit`](wrappers/time_limit.py) does.
+A wrapper is an environment around another one. [`wrappers/`](wrappers) holds them all, for example `TimeLimit`, `RecordEpisodeStatistics` (logs `episode_statistics/episode_return`), `NormalizeReward` and `StickyAction`. A wrapper that keeps state of its own stores it in a subclass of `WrapperState`, as [`TimeLimit`](wrappers/time_limit.py) does.
 
 `update` must reach the game through every wrapper. The default `Wrapper.update` and `Wrapper.action_mask` assume the wrapper owns a `WrapperState`. So a wrapper with no state of its own must pass the state straight through, as [`TransformReward`](wrappers/transform_reward.py) does:
 

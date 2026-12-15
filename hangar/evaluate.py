@@ -16,6 +16,9 @@ from hangar import recipes
     config_name="evaluate",
 )
 def main(cfg):
+    if cfg.num_processes > 1:
+        jax.distributed.initialize(num_processes=cfg.num_processes)
+
     from boonta.loggers import MultiLogger
     from boonta.utils import load_checkpoint
     from hangar.system_monitor import SystemMonitor

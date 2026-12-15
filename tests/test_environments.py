@@ -38,7 +38,6 @@ from boonta.environments.wrappers import (
     Group,
     LogInfo,
     MaskObservation,
-    NormalizeObservation,
     NormalizeReward,
     OptimisticAutoReset,
     PadAction,
@@ -107,10 +106,6 @@ STACKS = [
     ),
     pytest.param(
         lambda: Vectorize(Reasoning(Dial(), num_tokens=2), NUM_ENVS), id="reasoning"
-    ),
-    pytest.param(
-        lambda: NormalizeObservation(Vectorize(Dial(), NUM_ENVS)),
-        id="normalize_observation",
     ),
     pytest.param(
         lambda: NormalizeReward(Vectorize(Dial(), NUM_ENVS)), id="normalize_reward"
@@ -476,14 +471,6 @@ def test_stagger_never_marks_a_natural_end_or_logs_its_own_cut():
     )
     _, logs = statistics(environment, [jnp.zeros(64, jnp.int32)] * 12)
     np.testing.assert_array_equal(logs["episode_statistics/episode_length"], 3)
-
-
-def test_normalized_observations_have_zero_mean_and_unit_variance():
-    environment = NormalizeObservation(Vectorize(Dial(), 256))
-    state, _ = environment.init(jax.random.key(0))
-    state, timesteps = play(environment, state, [jnp.zeros(256, jnp.int32)] * 20)
-    noise = np.asarray(timesteps[-1].obs[:, 2])
-    assert abs(noise.mean()) < 0.1 and abs(noise.std() - 1.0) < 0.1
 
 
 def test_normalized_rewards_divide_by_the_spread_of_returns():

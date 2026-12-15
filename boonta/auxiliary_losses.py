@@ -1,8 +1,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import jax
 import jax.numpy as jnp
 import lox
+import numpy as np
 
 from boonta.utils.typing import Array, PyTree
 
@@ -32,6 +34,16 @@ class DR3:
 class Anchor:
     params: PyTree
     coefficient: float
+
+    def __post_init__(self):
+        self.params = jax.tree.map(
+            lambda leaf: (
+                np.asarray(leaf)
+                if isinstance(leaf, jax.Array) and not isinstance(leaf, jax.core.Tracer)
+                else leaf
+            ),
+            self.params,
+        )
 
     def __call__(self, dist: PyTree, apply: Callable, **kwargs) -> Array:
         divergence = dist.kl_divergence(apply(self.params)).mean()

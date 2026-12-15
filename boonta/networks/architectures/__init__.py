@@ -5,8 +5,10 @@ from .qwen3 import Qwen3
 from .vit import ViT, ViTLayer
 
 __all__ = [
+    "GPT2",
     "PI0",
     "Expert",
+    "GPT2Layer",
     "Gemma",
     "GemmaLayer",
     "PI0Layer",

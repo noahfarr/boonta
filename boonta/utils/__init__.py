@@ -38,6 +38,7 @@ from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
+    "PyTree",
     "add_batch_axis",
     "add_feature_axis",
     "add_time_axis",
@@ -46,6 +47,7 @@ __all__ = [
     "concatenate",
     "conditional_update",
     "filter_tree",
+    "flatten",
     "load_checkpoint",
     "resolve_checkpoint",
     "save_checkpoint",

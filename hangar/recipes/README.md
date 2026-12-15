@@ -62,7 +62,7 @@ def make(
 
 The `recipe` node wires each input to its key, as `environment: ${environment}`, and passes it unbuilt, so the recipe decides what to instantiate. Because `algorithm` is the input holding the algorithm's settings, a recipe names the algorithm it builds `agent`. An input must be a key the run's config has; a recipe that reads `dataset` lists that group in `groups`.
 
-hydra-zen turns the knobs into typed fields of the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as the compute `dtype`, are top-level keys declared in `config/base.yaml`.
+hydra-zen turns the knobs into typed fields of the `recipe` node, so `recipe.sticky_action_probability=0.25` sets a knob, and `recipe.sticky_action=0.25` or `recipe.sticky_action_probability=often` fail while Hydra composes. A knob is always applied, so its default is the value that changes nothing, such as a sticky-action probability of 0. A setting that only one recipe reads belongs here, not under `environment`. Settings every network reads, such as `dtype` and `param_dtype`, are top-level keys declared in `config/train.yaml` and `config/evaluate.yaml`.
 
 ## Optimizers
 

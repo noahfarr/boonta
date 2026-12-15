@@ -260,7 +260,7 @@ class Search(Sweeper):
 
         for ret in aborted:
             if ret is not None and ret.status != JobStatus.COMPLETED:
-                ret.return_value
+                _ = ret.return_value
 
         results = {
             "name": "carbs",

@@ -50,6 +50,7 @@ from .blocks import (
 from .feature_extractor import FeatureExtractor
 from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
 from .kernels import get_attention_implementation, get_scan_implementation
+from .layers import RunningNorm
 from .network import Network
 from .pretrained import Pretrained
 from .quantization import (
@@ -100,6 +101,7 @@ __all__ = [
     "RTUCell",
     "Highway",
     "Residual",
+    "RunningNorm",
     "SSMCellBase",
     "SelfAttention",
     "SelfAttentionCarry",

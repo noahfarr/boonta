@@ -6,12 +6,11 @@ from hydra.utils import instantiate
 from boonta import environments
 from boonta.environments.wrappers import (
     ClipAction,
-    NormalizeObservation,
     NormalizeReward,
     RecordEpisodeStatistics,
 )
 from boonta.networks import ActorCritic, FeatureExtractor, Gaussian, Network
-from boonta.networks.layers import Identity
+from boonta.networks.layers import RunningNorm
 
 from . import recipe
 
@@ -31,7 +30,7 @@ def make(
     env = instantiate(environment.auto_reset, env)
 
     network = Network(
-        feature_extractor=FeatureExtractor(observation_extractor=Identity()),
+        feature_extractor=FeatureExtractor(observation_extractor=RunningNorm()),
         head=ActorCritic(
             actor=Gaussian(
                 nn.Sequential(
@@ -70,7 +69,7 @@ def make(
 
     agent, env, pit, lap = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-    env = NormalizeReward(NormalizeObservation(ClipAction(env)), gamma=algorithm.gamma)
+    env = NormalizeReward(ClipAction(env), gamma=algorithm.gamma)
     return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
 
 

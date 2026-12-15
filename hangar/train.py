@@ -66,7 +66,7 @@ def main(cfg):
             {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
         )
 
-    epoch, remainder = divmod(
+    start_epoch, remainder = divmod(
         int(jax.device_get(state.step)),
         num_updates * podracer.batch_size,
     )
@@ -93,12 +93,12 @@ def main(cfg):
 
     try:
         data = {}
-        if epoch == 0:
+        if start_epoch == 0:
             data = monitor.metrics(num_steps=0)
             logger.log(data, steps=jnp.array([0, 0]))
             log_artifacts(artifact_keys[0], state, {}, 0)
 
-        for epoch in range(epoch, cfg.num_epochs):
+        for epoch in range(start_epoch, cfg.num_epochs):
             monitor.start()
             state, logs = podracer.train(state, train_keys[epoch], num_updates)
             logs = summarize(logs)

@@ -24,7 +24,9 @@ class PopulationState:
     def roles(self) -> dict[str, PyTree]:
         count, *_ = jax.tree.leaves(self.params)[0].shape
         return {
-            f"role:{index}": jax.tree.map(lambda leaf: leaf[index], self.params)
+            f"role:{index}": jax.tree.map(
+                lambda leaf, index=index: leaf[index], self.params
+            )
             for index in range(count)
         }
 
@@ -122,7 +124,9 @@ class Population(Wrapper):
         return {
             f"member:{index}": (
                 self.algorithm,
-                jax.tree.map(lambda leaf: leaf[index], state.algorithm_states),
+                jax.tree.map(
+                    lambda leaf, index=index: leaf[index], state.algorithm_states
+                ),
             )
             for index in range(self.count)
         }
