@@ -208,14 +208,14 @@ def build_sebulba(directory, combo):
             environment_state=environment_state,
             carry=take(carry, 0, 1),
         )
-        rollout_state = actor_state.board(algorithm_state)
+        rollout_state = actor_state.replace(algorithm_state=algorithm_state, step=jnp.array(0))
         rollout_state = rollout_state.replace(
             lap_state=racer.lap.init(lap_key, rollout_state)
         )
         rollout_state = racer.pit(call_key, racer.lap(step_key, rollout_state))
-        num_laps = rollout_state.algorithm_state.step - algorithm_state.step
-        actor_state = ActorState.alight(rollout_state)
-        algorithm_state = algorithm_state.replace(step=algorithm_state.step + num_laps)
+        num_steps = rollout_state.algorithm_state.step - algorithm_state.step
+        actor_state = rollout_state.replace(algorithm_state=None, pit_state=None, step=None)
+        algorithm_state = algorithm_state.replace(step=algorithm_state.step + num_steps)
         return algorithm_state, actor_state
 
     algorithm_shape, actor_shape = jax.eval_shape(initialize, jax.random.key(0))
@@ -229,12 +229,11 @@ def build_sebulba(directory, combo):
         return (*jax.tree.leaves(algorithm_state), *jax.tree.leaves(actor_state))
 
     def rollout_body(algorithm_state, actor_state, key):
-        rollout_state = actor_state.board(algorithm_state)
-        before = rollout_state.algorithm_state.step
+        rollout_state = actor_state.replace(algorithm_state=algorithm_state, step=jnp.array(0))
+        initial_step = rollout_state.algorithm_state.step
         (rollout_state, transitions), logs = unroll(rollout_state, key)
-        num_laps = rollout_state.algorithm_state.step - before
-        actor_state = ActorState.alight(rollout_state)
-        return actor_state, transitions, num_laps, logs
+        actor_state = rollout_state.replace(algorithm_state=None, pit_state=None, step=None)
+        return actor_state, transitions, rollout_state.algorithm_state.step - initial_step, logs
 
     transitions_shape = jax.eval_shape(
         lambda algorithm_state, actor_state: rollout_body(
@@ -251,13 +250,13 @@ def build_sebulba(directory, combo):
         actor_state = jax.tree.unflatten(
             actor_def, args[num_algorithm : num_algorithm + num_actor]
         )
-        actor_state, transitions, num_laps, logs = rollout_body(
+        actor_state, transitions, num_steps, logs = rollout_body(
             algorithm_state, actor_state, wrap(args[-1])
         )
         return (
             *jax.tree.leaves(actor_state),
             *jax.tree.leaves(transitions),
-            jnp.asarray(num_laps, jnp.int32).reshape(1),
+            jnp.asarray(num_steps, jnp.int32).reshape(1),
             summary(logs),
         )
 
@@ -266,9 +265,9 @@ def build_sebulba(directory, combo):
         transitions = jax.tree.unflatten(
             transition_def, args[num_algorithm : num_algorithm + num_transitions]
         )
-        num_laps, key = args[-2], args[-1]
+        num_steps, key = args[-2], args[-1]
         algorithm_state = algorithm_state.replace(
-            step=algorithm_state.step + num_laps[0].astype(algorithm_state.step.dtype)
+            step=algorithm_state.step + num_steps[0].astype(algorithm_state.step.dtype)
         )
         (algorithm_state, _), _ = update(algorithm_state, None, wrap(key), transitions)
         return tuple(jax.tree.leaves(algorithm_state))

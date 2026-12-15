@@ -34,38 +34,8 @@ class ActorState:
     timestep: Timestep
     environment_state: EnvState
     carry: PyTree = None
-    lap_state: PyTree = None
-
-    def board(self, algorithm_state, pit_state=None, step=None) -> "RolloutState":
-        return RolloutState(
-            timestep=self.timestep,
-            environment_state=self.environment_state,
-            carry=self.carry,
-            algorithm_state=algorithm_state,
-            step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64))
-            if step is None
-            else step,
-            pit_state=pit_state,
-            lap_state=self.lap_state,
-        )
-
-    @classmethod
-    def alight(cls, state: "RolloutState") -> "ActorState":
-        return cls(
-            timestep=state.timestep,
-            environment_state=state.environment_state,
-            carry=state.carry,
-            lap_state=state.lap_state,
-        )
-
-
-@struct.dataclass(frozen=True)
-class RolloutState:
-    timestep: Timestep
-    environment_state: EnvState
-    carry: PyTree
-    algorithm_state: PyTree
-    step: Array
+    algorithm_state: PyTree = None
+    step: Array = None
     pit_state: PyTree = None
     lap_state: PyTree = None
 
@@ -85,8 +55,13 @@ class Sebulba:
     rollout_length: int
     pit: Pit = field(default_factory=Pit)
     lap: Lap = field(default_factory=Lap)
+    policy_lag: int | None = 1
 
     def __post_init__(self):
+        if self.policy_lag is not None and self.policy_lag < 0:
+            raise ValueError(
+                f"policy_lag ({self.policy_lag}) must be at least 0, or None"
+            )
         assert not (
             isinstance(self.algorithm, Population)
             or (
@@ -115,7 +90,7 @@ class Sebulba:
             devices=devices,
         )
 
-    def rollout(self, state: RolloutState, key, temperature):
+    def rollout(self, state: ActorState, key, temperature):
         algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
@@ -147,7 +122,7 @@ class Sebulba:
     @partial(jax.jit, static_argnums=0)
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def unroll(self, state: RolloutState, key: Key):
+    def unroll(self, state: ActorState, key: Key):
         call_key, rollout_key = jax.random.split(key)
         state = self.pit(call_key, state)
         keys = jax.random.split(rollout_key, self.rollout_length)
@@ -197,11 +172,11 @@ class Sebulba:
             algorithm_state, carry = self.algorithm.init(algorithm_key, timestep)
             step = jnp.array(0, dtype=canonicalize_dtype(jnp.int64))
             pit_state = self.pit.init(
-                pit_key, RolloutState(timestep, None, carry, algorithm_state, step)
+                pit_key, ActorState(timestep, None, carry, algorithm_state, step)
             )
             return algorithm_state, carry, pit_state, step
 
-        def begin(key, state):
+        def actor_init_fn(key, state):
             lap_key, step_key, call_key = jax.random.split(key, 3)
             state = state.replace(lap_state=self.lap.init(lap_key, state))
             return self.pit(call_key, self.lap(step_key, state))
@@ -211,28 +186,23 @@ class Sebulba:
             f"num_envs ({self.environment.num_envs}) must be divisible by the number of "
             f"learner devices ({learner.shape['data']})"
         )
-        replicated = NamedSharding(learner, P())
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
         devices = list(self.actor_mesh.devices.flat)
-        num_devices = len(devices)
-        environment_keys = [
-            jax.random.fold_in(environment_key, index) for index in range(num_devices)
-        ]
-        hook_keys = [
-            jax.random.fold_in(hook_key, index) for index in range(num_devices)
-        ]
 
         with jax.set_mesh(None):
             environments = [
                 jax.jit(self.environment.init)(
-                    jax.device_put(environment_key, SingleDeviceSharding(device))
+                    jax.device_put(
+                        jax.random.fold_in(environment_key, index),
+                        SingleDeviceSharding(device),
+                    )
                 )
-                for environment_key, device in zip(environment_keys, devices)
+                for index, device in enumerate(devices)
             ]
 
         timestep = concatenate(
             [
-                jax.device_put(actor_timestep, replicated)
+                jax.device_put(actor_timestep, NamedSharding(learner, P()))
                 for _, actor_timestep in environments
             ]
         )
@@ -245,28 +215,32 @@ class Sebulba:
                 lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec
             )
         )(algorithm_key, pit_key, timestep)
-        start = jax.device_get(step)
-        carries = [take(carry, index, num_devices) for index in range(num_devices)]
+        initial_step = jax.device_get(step)
 
-        actors, num_laps = [], 0
+        actors, num_steps = [], 0
         with jax.set_mesh(None):
-            for (environment_state, actor_timestep), carry, hook_key, device in zip(
-                environments, carries, hook_keys, devices
+            for index, (device, (environment_state, actor_timestep)) in enumerate(
+                zip(devices, environments)
             ):
                 actor_state = ActorState(
                     timestep=actor_timestep,
                     environment_state=environment_state,
-                    carry=carry,
+                    carry=take(carry, index, len(devices)),
+                    algorithm_state=algorithm_state,
+                    step=step,
+                    pit_state=pit_state,
                 )
-                rollout_state = jax.jit(begin)(
+                actor_state = jax.jit(actor_init_fn)(
                     *jax.device_put(
-                        (hook_key, actor_state.board(algorithm_state, pit_state, step)),
+                        (jax.random.fold_in(hook_key, index), actor_state),
                         SingleDeviceSharding(device),
                     )
                 )
-                num_laps += jax.device_get(rollout_state.step) - start
-                actors.append(ActorState.alight(rollout_state))
-        step = step + num_laps
+                num_steps += jax.device_get(actor_state.step) - initial_step
+                actors.append(
+                    actor_state.replace(algorithm_state=None, pit_state=None, step=None)
+                )
+        step = step + num_steps
         return SebulbaState(
             actors=tuple(actors),
             algorithm_state=algorithm_state,
@@ -290,59 +264,69 @@ class Sebulba:
                 f"num_steps ({num_steps}) is less than one update "
                 f"({self.batch_size} steps)"
             )
-        replicated = NamedSharding(jax.sharding.get_mesh(), P())
-        sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
-        carry_sharded = NamedSharding(jax.sharding.get_mesh(), P("data"))
+        mesh = jax.sharding.get_mesh()
         devices = list(self.actor_mesh.devices.flat)
-        num_devices = len(devices)
         actor_key, learner_key = jax.random.split(key)
 
         parameter_queues = [queue.Queue() for _ in devices]
-        rollout_queues = [queue.Queue() for _ in devices]
+        rollout_queues = [
+            queue.Queue(maxsize=1 if self.policy_lag is None else 0) for _ in devices
+        ]
         for parameter_queue in parameter_queues:
-            parameter_queue.put((state.algorithm_state, state.pit_state, state.step))
+            for _ in range(1 if self.policy_lag is None else self.policy_lag + 1):
+                parameter_queue.put(
+                    (state.algorithm_state, state.pit_state, state.step)
+                )
 
-        def drive(index, device, actor_state, parameter_queue, rollout_queue):
+        def actor_fn(index, device, actor_state, parameter_queue, rollout_queue):
             try:
                 key = jax.random.fold_in(
                     jax.device_put(actor_key, SingleDeviceSharding(device)), index
                 )
-                for rollout in range(num_updates):
-                    if rollout != 1:
-                        delivery = parameter_queue.get()
-                        if delivery is None:
-                            return
-                        algorithm_state, pit_state, step = delivery
-                    rollout_state = jax.device_put(
-                        actor_state.board(algorithm_state, pit_state, step),
+                for update in range(num_updates):
+                    if self.policy_lag is not None or update == 0:
+                        parameters = parameter_queue.get()
+                    while self.policy_lag is None and not parameter_queue.empty():
+                        parameters = parameter_queue.get()
+                    if parameters is None:
+                        return
+                    algorithm_state, pit_state, step = parameters
+                    actor_state = jax.device_put(
+                        actor_state.replace(
+                            algorithm_state=algorithm_state,
+                            pit_state=pit_state,
+                            step=step,
+                        ),
                         SingleDeviceSharding(device),
                     )
-                    before = rollout_state.step
-                    unroll_key = jax.random.fold_in(key, rollout)
-                    (rollout_state, trajectory), log = jax.block_until_ready(
-                        self.unroll(rollout_state, unroll_key)
+                    initial_step = actor_state.step
+                    unroll_key = jax.random.fold_in(key, update)
+                    (actor_state, trajectory), log = jax.block_until_ready(
+                        self.unroll(actor_state, unroll_key)
                     )
-                    log = jax.device_put(log, replicated)
-                    num_laps = rollout_state.step - before
-                    actor_state = ActorState.alight(rollout_state)
-                    rollout_queue.put((actor_state, trajectory, log, num_laps))
+                    log = jax.device_put(log, NamedSharding(mesh, P()))
+                    rollout_queue.put(
+                        (
+                            actor_state.replace(
+                                algorithm_state=None, pit_state=None, step=None
+                            ),
+                            trajectory,
+                            log,
+                            actor_state.step - initial_step,
+                        )
+                    )
             except BaseException as error:
                 rollout_queue.put(error)
                 raise
 
         executor = ThreadPoolExecutor(
-            max_workers=num_devices, thread_name_prefix="actor"
+            max_workers=len(devices), thread_name_prefix="actor"
         )
         workers = [
-            executor.submit(
-                drive, index, device, actor_state, parameter_queue, rollout_queue
+            executor.submit(actor_fn, index, *actor)
+            for index, actor in enumerate(
+                zip(devices, state.actors, parameter_queues, rollout_queues)
             )
-            for index, (
-                device,
-                actor_state,
-                parameter_queue,
-                rollout_queue,
-            ) in enumerate(zip(devices, state.actors, parameter_queues, rollout_queues))
         ]
 
         algorithm_state, pit_state, step = (
@@ -353,52 +337,53 @@ class Sebulba:
         logs = []
         try:
             for update in range(num_updates):
-                deliveries = [rollout_queue.get() for rollout_queue in rollout_queues]
-                for delivery in deliveries:
-                    if isinstance(delivery, BaseException):
-                        raise delivery
-                actors = [delivery[0] for delivery in deliveries]
-                trajectories = [delivery[1] for delivery in deliveries]
-                trajectory = Trajectory(
-                    timesteps=concatenate(
-                        [jax.device_put(t.timesteps, sharded) for t in trajectories], 1
-                    ),
-                    actions=concatenate(
-                        [jax.device_put(t.actions, sharded) for t in trajectories], 1
-                    ),
-                    aux=concatenate(
-                        [jax.device_put(t.aux, sharded) for t in trajectories], 1
-                    ),
-                    initial_carry=concatenate(
-                        [
-                            jax.device_put(t.initial_carry, carry_sharded)
-                            for t in trajectories
-                        ],
-                        0,
-                    ),
-                    carry=concatenate(
-                        [jax.device_put(t.carry, carry_sharded) for t in trajectories],
-                        0,
-                    ),
+                rollouts = [rollout_queue.get() for rollout_queue in rollout_queues]
+                for rollout in rollouts:
+                    if isinstance(rollout, BaseException):
+                        raise rollout
+                actors, trajectories, actor_logs, rollout_steps = zip(*rollouts)
+                timesteps, actions, aux = concatenate(
+                    [
+                        jax.device_put(
+                            (t.timesteps, t.actions, t.aux),
+                            NamedSharding(mesh, P(None, "data")),
+                        )
+                        for t in trajectories
+                    ],
+                    axis=1,
                 )
-                num_laps = sum(jax.device_get(delivery[3]) for delivery in deliveries)
-                step = step + num_laps
+                initial_carry, carry = concatenate(
+                    [
+                        jax.device_put(
+                            (t.initial_carry, t.carry), NamedSharding(mesh, P("data"))
+                        )
+                        for t in trajectories
+                    ]
+                )
+                trajectory = Trajectory(timesteps, actions, aux, initial_carry, carry)
+                step = step + sum(jax.device_get(rollout_steps))
                 update_key = jax.device_put(
-                    jax.random.fold_in(learner_key, update), replicated
+                    jax.random.fold_in(learner_key, update), NamedSharding(mesh, P())
                 )
                 (algorithm_state, pit_state), update_log = self.update(
                     algorithm_state, pit_state, update_key, trajectory
                 )
                 for parameter_queue in parameter_queues:
                     parameter_queue.put((algorithm_state, pit_state, step))
-                log = concatenate([delivery[2] for delivery in deliveries])
+                log = concatenate(actor_logs)
                 logs.append(log | update_log)
             for worker in workers:
                 worker.result()
         finally:
             for parameter_queue in parameter_queues:
                 parameter_queue.put(None)
-            executor.shutdown(wait=False)
+            for worker, rollout_queue in zip(workers, rollout_queues):
+                while not worker.done():
+                    try:
+                        rollout_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        pass
+            executor.shutdown()
         return (
             SebulbaState(
                 actors=tuple(actors),
@@ -419,41 +404,43 @@ class Sebulba:
                 f"environment ({self.environment.num_envs} environments × "
                 f"{self.environment.num_agents} agents)"
             )
+
+        def evaluate_fn(state: ActorState, key: Key) -> ActorState:
+            reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
+            environment_state, timestep = self.environment.init(reset_key)
+            _, carry = self.algorithm.init(reset_key, timestep)
+            state = self.pit(
+                call_key,
+                self.lap(
+                    lap_key,
+                    state.replace(
+                        timestep=timestep,
+                        environment_state=environment_state,
+                        carry=carry,
+                    ),
+                ),
+            )
+            rollout_keys = jax.random.split(rollout_key, rollout_length)
+            state, _ = jax.lax.scan(
+                partial(self.rollout, temperature=0.0), state, rollout_keys
+            )
+            self.environment.close(state.environment_state)
+            return state
+
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
-        rollout_state = actor_state.board(
-            state.algorithm_state, state.pit_state, state.step
+        actor_state = actor_state.replace(
+            algorithm_state=state.algorithm_state,
+            pit_state=state.pit_state,
+            step=state.step,
         )
         with jax.set_mesh(None):
-            rollout_state, key = jax.device_put(
-                (rollout_state, key), SingleDeviceSharding(device)
+            actor_state, key = jax.device_put(
+                (actor_state, key), SingleDeviceSharding(device)
             )
-            return self.assess(rollout_state, key, rollout_length)
-
-    @partial(jax.jit, static_argnums=(0, 3))
-    @lox.spool
-    @partial(lox.strip, tags=["training"])
-    def assess(self, state: RolloutState, key: Key, rollout_length: int) -> PyTree:
-        env_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-        environment_state, timestep = self.environment.init(env_key)
-        _, carry = self.algorithm.init(env_key, timestep)
-        state = self.pit(
-            call_key,
-            self.lap(
-                lap_key,
-                state.replace(
-                    timestep=timestep,
-                    environment_state=environment_state,
-                    carry=carry,
-                ),
-            ),
-        )
-        rollout_keys = jax.random.split(rollout_key, rollout_length)
-        state, _ = jax.lax.scan(
-            partial(self.rollout, temperature=0.0), state, rollout_keys
-        )
-        self.environment.close(state.environment_state)
-        return state
+            return jax.jit(lox.spool(lox.strip(evaluate_fn, tags=["training"])))(
+                actor_state, key
+            )
 
     def close(self, state) -> PyTree:
         with jax.set_mesh(None):
