@@ -26,7 +26,7 @@ from boonta.utils import (
 )
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit
+from .podracer import Lap, Pit, count_rollout_steps, count_updates
 
 
 @struct.dataclass(frozen=True)
@@ -283,7 +283,8 @@ class Sebulba:
             * self.environment.num_agents
         )
 
-    def train(self, state: SebulbaState, key: Key, num_updates: int) -> PyTree:
+    def train(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
+        num_updates = count_updates(num_steps, self.batch_size)
         replicated = NamedSharding(jax.sharding.get_mesh(), P())
         sharded = NamedSharding(jax.sharding.get_mesh(), P(None, "data"))
         carry_sharded = NamedSharding(jax.sharding.get_mesh(), P("data"))
@@ -413,12 +414,14 @@ class Sebulba:
             rollout_state, key = jax.device_put(
                 (rollout_state, key), SingleDeviceSharding(device)
             )
-            return self.assess(rollout_state, key, num_steps)
+            return self.assess(
+                rollout_state, key, count_rollout_steps(num_steps, self.environment)
+            )
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool
     @partial(lox.strip, tags=["training"])
-    def assess(self, state: RolloutState, key: Key, num_steps: int) -> PyTree:
+    def assess(self, state: RolloutState, key: Key, rollout_length: int) -> PyTree:
         env_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
         environment_state, timestep = self.environment.init(env_key)
         _, carry = self.algorithm.init(env_key, timestep)
@@ -433,7 +436,7 @@ class Sebulba:
                 ),
             ),
         )
-        rollout_keys = jax.random.split(rollout_key, num_steps)
+        rollout_keys = jax.random.split(rollout_key, rollout_length)
         state, _ = jax.lax.scan(
             partial(self.rollout, temperature=0.0), state, rollout_keys
         )

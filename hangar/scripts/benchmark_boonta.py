@@ -98,7 +98,7 @@ class TrackedLap(Lap):
         return px.track(name="lap")(self.lap)(key, state)
 
 
-def benchmark(overrides, num_updates, seed):
+def benchmark(overrides, num_steps, seed):
     cfg = compose(overrides)
     components = instantiate(cfg.recipe)
     components["algorithm"] = TrackedAlgorithm(components["algorithm"])
@@ -110,9 +110,12 @@ def benchmark(overrides, num_updates, seed):
     algorithm, environment = podracer.algorithm, podracer.environment
 
     num_envs = podracer.environment.num_envs
-    num_steps = podracer.rollout_length
+    rollout_length = podracer.rollout_length
     num_agents = getattr(environment, "num_agents", 1)
-    batch_size = num_envs * num_steps * num_agents
+    batch_size = num_envs * rollout_length * num_agents
+    if num_steps is None:
+        num_steps = 4 * podracer.batch_size
+    num_steps -= num_steps % podracer.batch_size
     space = environment.action_space()
 
     env_key, collect_key, update_key, init_key, train_key = jax.random.split(
@@ -202,7 +205,7 @@ def benchmark(overrides, num_updates, seed):
     environment.close(environment_state)
 
     def train(state):
-        state = podracer.train(state, train_key, num_updates)
+        state = podracer.train(state, train_key, num_steps)
         if isinstance(state, tuple):
             state, _ = state
         return state
@@ -236,17 +239,17 @@ def benchmark(overrides, num_updates, seed):
         "environment/SPS": batch_size / env_time,
         "rollout/SPS": batch_size / rollout_time,
         "update/SPS": batch_size / update_time,
-        "training/SPS": num_updates * batch_size / train_time,
+        "training/SPS": num_steps / train_time,
     }, stats
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("overrides", nargs="*")
-    parser.add_argument("--num-updates", type=int, default=4)
+    parser.add_argument("--num-steps", type=int, default=None)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    results, stats = benchmark(args.overrides, args.num_updates, args.seed)
+    results, stats = benchmark(args.overrides, args.num_steps, args.seed)
     for name, value in results.items():
         print(f"{name}: {value:,.0f}")
     print(stats.device)

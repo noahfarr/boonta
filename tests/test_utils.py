@@ -57,7 +57,7 @@ def build_podracer(build, num_envs=NUM_ENVS):
 
 def train(podracer):
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 1)
+    state, _ = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     return state
 
 
@@ -103,7 +103,7 @@ def test_resume_restores_the_whole_algorithm_state(tmp_path, build):
     assert moved(fresh.algorithm_state.params, trained.algorithm_state.params)
     assert_restored(trained.algorithm_state, restored.algorithm_state)
     steps = int(restored.step)
-    resumed, _ = podracer.train(restored, jax.random.key(2), 1)
+    resumed, _ = podracer.train(restored, jax.random.key(2), 1 * podracer.batch_size)
     assert int(resumed.step) == steps + podracer.batch_size
 
 

@@ -16,7 +16,7 @@ from boonta.datasets import Dataset, DatasetState
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit
+from .podracer import Lap, Pit, count_rollout_steps, count_updates
 
 
 @struct.dataclass(frozen=True)
@@ -111,7 +111,9 @@ class Quadinaros:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def fit(self, state: QuadinarosState, key: Key, num_updates: int) -> PyTree:
+    def fit(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
+        num_updates = count_updates(num_steps, self.batch_size)
+
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             dataset_state, trajectory = self.dataset.sample(
@@ -146,20 +148,22 @@ class Quadinaros:
         )
         return state
 
-    def train(self, state: QuadinarosState, key: Key, num_updates: int) -> PyTree:
+    def train(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         sharding = jax.tree.map(lambda leaf: leaf.sharding, state.dataset_state)
         dataset_state = self.dataset.update(
             state.dataset_state, jax.random.fold_in(key, 1), sharding
         )
-        return self.fit(state.replace(dataset_state=dataset_state), key, num_updates)
+        return self.fit(state.replace(dataset_state=dataset_state), key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool
     @partial(lox.strip, tags=["training"])
     def evaluate(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
+        rollout_length = count_rollout_steps(num_steps, self.environment)
+
         def evaluate_fn(state: QuadinarosState, key: Key) -> QuadinarosState:
             reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-            rollout_keys = jax.random.split(rollout_key, num_steps)
+            rollout_keys = jax.random.split(rollout_key, rollout_length)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
             state = self.pit(

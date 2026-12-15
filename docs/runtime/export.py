@@ -175,7 +175,7 @@ def build_anakin(directory, combo):
 
     def train_call(*args):
         state = jax.tree.unflatten(treedef, args[:-1])
-        state, logs = train(state, wrap(args[-1]), updates)
+        state, logs = train(state, wrap(args[-1]), updates * racer.batch_size)
         return (*jax.tree.leaves(state), episodes(logs, updates))
 
     manifest = {
@@ -351,7 +351,7 @@ def build_quadinaros(directory, combo):
         racer = racer_for(arrays)
         state = jax.tree.unflatten(treedef, args[: len(leaves)])
         state = state.replace(dataset_state=racer.dataset.init())
-        state, logs = racer.fit(state, wrap(args[-1]), updates)
+        state, logs = racer.fit(state, wrap(args[-1]), updates * racer.batch_size)
         fitted = tuple(jax.tree.leaves(state.replace(dataset_state=None)))
         if "loss" not in combo:
             return fitted
@@ -361,7 +361,9 @@ def build_quadinaros(directory, combo):
 
     def evaluate_call(*args):
         state = jax.tree.unflatten(treedef, args[:-1])
-        _, logs = evaluate(state, wrap(args[-1]), combo["evaluation_steps"])
+        environment = template.environment
+        num_steps = combo["evaluation_steps"] * environment.num_envs * environment.num_agents
+        _, logs = evaluate(state, wrap(args[-1]), num_steps)
         return summary(logs)
 
     with unconstrained():

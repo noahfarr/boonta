@@ -5,8 +5,8 @@ A podracer is the training loop. It owns the devices and the sharding, calls the
 | Method | Does |
 | --- | --- |
 | `init(key)` | builds the environment and algorithm states |
-| `train(state, key, num_updates)` | runs exactly `num_updates` updates |
-| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps |
+| `train(state, key, num_steps)` | runs as many whole updates as fit in `num_steps` steps |
+| `evaluate(state, key, num_steps)` | restarts the environment and plays `num_steps` greedy steps across all environments |
 | `close(state)` | frees the environment |
 | `batch_size` | the steps one update consumes |
 
@@ -32,7 +32,7 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 - `sebulba`: the same, times the number of actor devices.
 - `quadinaros`: the product of `batch_shape`.
 
-`hangar/main.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates, and logs `updates × batch_size`. It never asks a podracer to round a step budget.
+`train` rounds `num_steps` down to whole updates, `num_steps // batch_size` of them, and raises a `ValueError` if not even one fits. `evaluate` rounds `num_steps` down to whole steps of every environment, `num_steps // (num_envs × num_agents)` of them, with the same error. Either way `state.step` counts the steps that actually ran. `hangar/train.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates and passes each epoch's exact step count, so a run's epochs never round.
 
 The podracer counts steps into `state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds `batch_size` after every update.
 
