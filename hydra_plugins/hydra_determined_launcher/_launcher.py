@@ -195,7 +195,7 @@ class DeterminedExecutor(core.PicklingExecutor):
         found = re.search(r"[Cc]reated experiment (?P<id>[0-9]+)", string)
         if found is None:
             raise utils.FailedSubmissionError(
-                f"could not read experiment id from det output: {string}"
+                f"Could not read the experiment id from det output: {string}"
             )
         return found.group("id")
 

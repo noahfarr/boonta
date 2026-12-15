@@ -53,7 +53,9 @@ class Libero(Environment):
     ):
         from libero.libero import benchmark, get_libero_path
 
-        assert num_envs % group_size == 0, "num_envs must be a multiple of group_size"
+        assert num_envs % group_size == 0, (
+            "Expected num_envs to be a multiple of group_size."
+        )
         task_suite = benchmark.get_benchmark_dict()[task_suite_name]()
         task = task_suite.get_task(task_id)
         self.language_instruction = task.language

@@ -39,15 +39,17 @@ def durations(directory):
     return totals
 
 
-def profile(overrides, num_updates, seed, directory, warmups):
+def profile(overrides, num_steps, seed, directory, warmups):
     cfg = compose(overrides)
     podracer = recipes.make(cfg)
+    if num_steps is None:
+        num_steps = 2 * podracer.batch_size
     init_key, *warm_keys, trace_key = jax.random.split(
         jax.random.key(seed), warmups + 2
     )
 
     def train(state, key):
-        state, _ = jax.block_until_ready(podracer.train(state, key, num_updates))
+        state, _ = jax.block_until_ready(podracer.train(state, key, num_steps))
         return state
 
     options = jax.profiler.ProfileOptions()
@@ -68,16 +70,14 @@ def profile(overrides, num_updates, seed, directory, warmups):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("overrides", nargs="*")
-    parser.add_argument("--num-updates", type=int, default=2)
+    parser.add_argument("--num-steps", type=int, default=None)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--top", type=int, default=25)
     parser.add_argument("--directory", default=None)
     args = parser.parse_args()
     directory = args.directory or tempfile.mkdtemp(prefix="boonta-profile-")
-    totals = profile(
-        args.overrides, args.num_updates, args.seed, directory, args.warmups
-    )
+    totals = profile(args.overrides, args.num_steps, args.seed, directory, args.warmups)
     print(f"trace: {directory}")
     total = sum(totals.values())
     for name, duration in totals.most_common(args.top):

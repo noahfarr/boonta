@@ -103,7 +103,14 @@ class Anakin:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def train(self, state: AnakinState, key: Key, num_updates: int) -> PyTree:
+    def train(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+        num_updates = num_steps // self.batch_size
+        if num_updates < 1:
+            raise ValueError(
+                f"Expected num_steps ({num_steps}) to cover at least one update "
+                f"({self.batch_size} steps)."
+            )
+
         def step(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
@@ -150,9 +157,19 @@ class Anakin:
     @lox.spool
     @partial(lox.strip, tags=["training"])
     def evaluate(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+        rollout_length = num_steps // (
+            self.environment.num_envs * self.environment.num_agents
+        )
+        if rollout_length < 1:
+            raise ValueError(
+                f"Expected num_steps ({num_steps}) to cover at least one step of "
+                f"every environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)."
+            )
+
         def evaluate_fn(state: AnakinState, key: Key) -> AnakinState:
             reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
-            rollout_keys = jax.random.split(rollout_key, num_steps)
+            rollout_keys = jax.random.split(rollout_key, rollout_length)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
             state = self.pit(

@@ -61,8 +61,8 @@ class Minari:
         self, state: MinariState, key: Key, batch_shape: tuple[int, ...]
     ) -> tuple[MinariState, Trajectory]:
         assert len(batch_shape) == 1, (
-            f"minari samples single transitions, so batch_shape must be "
-            f"(batch,), got {batch_shape}"
+            f"Minari samples single transitions, so batch_shape must be "
+            f"(batch,), got {batch_shape}."
         )
         leaf, *_ = jax.tree.leaves(state.trajectories)
         size, *_ = leaf.shape

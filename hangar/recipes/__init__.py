@@ -22,7 +22,7 @@ def environment_paths(prefix: str) -> list[str]:
         for config in configs
         if config.exists()
     ]
-    assert paths, f"there is no environment config at {prefix}"
+    assert paths, f"There is no environment config at {prefix}."
     return paths
 
 

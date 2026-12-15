@@ -35,7 +35,7 @@ def fetch_wandb(
         histories = pd.concat([histories, df], ignore_index=True)
 
     if histories.empty:
-        raise ValueError("No histories found")
+        raise ValueError("Found no histories.")
 
     configs = pd.json_normalize(
         [

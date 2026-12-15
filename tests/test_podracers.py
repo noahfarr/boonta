@@ -86,11 +86,11 @@ class Tick(Lap):
 
 
 @pytest.mark.parametrize("build", EVERY)
-def test_train_runs_exactly_num_updates(build):
+def test_train_runs_the_whole_updates_that_fit_in_num_steps(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
     for _ in range(2):
-        state, logs = podracer.train(state, jax.random.key(1), 3)
+        state, logs = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
         assert len(np.asarray(logs["probe/version"])) == 3
     assert float(state.algorithm_state.version) == 6.0
 
@@ -99,8 +99,34 @@ def test_train_runs_exactly_num_updates(build):
 def test_step_counts_the_samples_every_update_trains_on(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     assert int(state.step) == 3 * podracer.batch_size
+
+
+@pytest.mark.parametrize("build", EVERY)
+def test_train_rounds_a_step_budget_down_to_whole_updates(build):
+    podracer = build()
+    state = podracer.init(jax.random.key(0))
+    start = int(state.step)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size - 1)
+    assert int(state.step) - start == 2 * podracer.batch_size
+
+
+@pytest.mark.parametrize("build", EVERY)
+def test_train_refuses_a_budget_below_one_update(build):
+    podracer = build()
+    state = podracer.init(jax.random.key(0))
+    with pytest.raises(ValueError, match="at least one update"):
+        podracer.train(state, jax.random.key(1), podracer.batch_size - 1)
+
+
+@pytest.mark.parametrize("build", EVERY)
+def test_evaluate_refuses_a_budget_below_one_step_of_every_environment(build):
+    podracer = build()
+    state = podracer.init(jax.random.key(0))
+    width = podracer.environment.num_envs * podracer.environment.num_agents
+    with pytest.raises(ValueError, match="at least one step"):
+        podracer.evaluate(state, jax.random.key(1), width - 1)
 
 
 @pytest.mark.parametrize("build", EVERY)
@@ -114,11 +140,15 @@ def test_lap_fires_after_every_environment_step(build):
     state = podracer.init(jax.random.key(0))
     assert int(state.step) == actors * 1000
 
-    state, _ = podracer.train(state, jax.random.key(1), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     assert int(state.step) == actors * 1000 + laps * 1000 + steps
 
     trained = int(state.step)
-    state, _ = podracer.evaluate(state, jax.random.key(2), 5)
+    state, _ = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        5 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     assert int(state.step) == trained + 1000 + 5 * (NUM_ENVS + 1000)
 
 
@@ -126,7 +156,7 @@ def test_lap_fires_after_every_environment_step(build):
 def test_every_rollout_sees_the_setting_its_parameters_chose(build):
     podracer = build(pit=Turn())
     state = podracer.init(jax.random.key(0))
-    _, logs = podracer.train(state, jax.random.key(1), 4)
+    _, logs = podracer.train(state, jax.random.key(1), 4 * podracer.batch_size)
     np.testing.assert_array_equal(
         np.asarray(logs["probe/setting"]), np.asarray(logs["probe/acted"]) + 100.0
     )
@@ -139,8 +169,12 @@ def test_pit_fires_at_init_after_training_and_at_evaluate(build):
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 100.0)
 
-    state, _ = podracer.train(state, jax.random.key(1), 3)
-    state, _ = podracer.evaluate(state, jax.random.key(2), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
+    state, _ = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        2 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 103.0)
 
@@ -168,9 +202,13 @@ def test_the_pit_keeps_its_state_and_learns_once_per_update(build):
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 100.0)
 
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     assert float(state.pit_state) == 3.0
-    state, _ = podracer.evaluate(state, jax.random.key(2), 2)
+    state, _ = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        2 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 103.0)
 
@@ -196,11 +234,15 @@ def test_the_lap_keeps_its_state_across_steps_updates_and_evaluation(build):
     state = podracer.init(jax.random.key(0))
     assert lap_states(state) == [1.0] * len(lap_states(state))
 
-    state, _ = podracer.train(state, jax.random.key(1), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     trained = 1.0 + (0 if offline else 2 * NUM_STEPS)
     assert lap_states(state) == [trained] * len(lap_states(state))
 
-    state, _ = podracer.evaluate(state, jax.random.key(2), 5)
+    state, _ = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        5 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     assert float(state.lap_state) == trained + 1 + 5
 
 
@@ -208,8 +250,12 @@ def test_the_lap_keeps_its_state_across_steps_updates_and_evaluation(build):
 def test_evaluation_is_greedy_and_leaves_the_parameters(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 2)
-    evaluated, logs = podracer.evaluate(state, jax.random.key(2), 5)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
+    evaluated, logs = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        5 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
 
     np.testing.assert_array_equal(np.asarray(logs["probe/temperature"]), 0.0)
     assert float(evaluated.algorithm_state.version) == 2.0
@@ -219,7 +265,7 @@ def test_evaluation_is_greedy_and_leaves_the_parameters(build):
 def test_training_samples_at_temperature_one(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
-    _, logs = podracer.train(state, jax.random.key(1), 2)
+    _, logs = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     np.testing.assert_array_equal(np.asarray(logs["probe/temperature"]), 1.0)
 
 
@@ -228,8 +274,12 @@ def test_a_fixed_seed_reproduces_the_run(build):
     def run():
         podracer = build()
         state = podracer.init(jax.random.key(0))
-        state, logs = podracer.train(state, jax.random.key(1), 3)
-        state, evaluation = podracer.evaluate(state, jax.random.key(2), 3)
+        state, logs = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
+        state, evaluation = podracer.evaluate(
+            state,
+            jax.random.key(2),
+            3 * podracer.environment.num_envs * podracer.environment.num_agents,
+        )
         return jax.device_get((state.algorithm_state, logs, evaluation))
 
     jax.tree.map(np.testing.assert_array_equal, run(), run())
@@ -248,7 +298,7 @@ def test_environments_and_carries_shard_and_parameters_replicate(
         assert_replicated(state.algorithm_state.version, mesh(2))
         first, second = shards(state.environment_state.noise)
         assert not np.array_equal(first, second)
-        state, _ = podracer.train(state, jax.random.key(1), 2)
+        state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
 
 
 class Twin(Probe):
@@ -267,7 +317,7 @@ def test_init_never_hands_train_one_buffer_twice(build):
         for shard in leaf.addressable_shards
     ]
     assert len(pointers) == len(set(pointers))
-    podracer.train(state, jax.random.key(1), 2)
+    podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
 
 
 def test_sebulba_trains_on_every_actor_at_once():
@@ -276,7 +326,7 @@ def test_sebulba_trains_on_every_actor_at_once():
     first, second = (np.asarray(states.noise) for states in environment_states(state))
     assert not np.array_equal(first, second)
 
-    state, logs = podracer.train(state, jax.random.key(1), 1)
+    state, logs = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     np.testing.assert_array_equal(np.asarray(logs["probe/width"]), ACTORS * NUM_ENVS)
     assert podracer.batch_size == ACTORS * NUM_ENVS * NUM_STEPS
 
@@ -285,7 +335,7 @@ def test_sebulba_actors_keep_their_environments_and_carries():
     podracer = on_sebulba()
     state = podracer.init(jax.random.key(0))
     for _ in range(2):
-        state, _ = podracer.train(state, jax.random.key(1), 2)
+        state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     for actor in state.actors:
         np.testing.assert_array_equal(
             np.asarray(actor.environment_state.clock), 4 * NUM_STEPS
@@ -293,19 +343,39 @@ def test_sebulba_actors_keep_their_environments_and_carries():
         np.testing.assert_array_equal(np.asarray(actor.carry), 4 * NUM_STEPS)
 
 
-def test_sebulba_rollouts_are_exactly_one_update_stale():
-    podracer = on_sebulba()
+@pytest.mark.parametrize(
+    "policy_lag, acted",
+    [(0, [0, 1, 2, 3, 4]), (1, [0, 0, 1, 2, 3]), (2, [0, 0, 0, 1, 2])],
+)
+def test_sebulba_rollouts_are_exactly_policy_lag_updates_stale(policy_lag, acted):
+    podracer = on_sebulba(policy_lag=policy_lag)
     state = podracer.init(jax.random.key(0))
-    _, logs = podracer.train(state, jax.random.key(1), 5)
-    np.testing.assert_array_equal(np.asarray(logs["probe/acted"]), [0, 0, 1, 2, 3])
+    _, logs = podracer.train(state, jax.random.key(1), 5 * podracer.batch_size)
+    np.testing.assert_array_equal(np.asarray(logs["probe/acted"]), acted)
 
 
-def test_sebulba_surfaces_an_actor_failure_instead_of_hanging():
+def test_sebulba_without_a_lag_acts_with_the_newest_parameters_it_has():
+    podracer = on_sebulba(policy_lag=None)
+    state = podracer.init(jax.random.key(0))
+    _, logs = podracer.train(state, jax.random.key(1), 5 * podracer.batch_size)
+    acted = np.asarray(logs["probe/acted"])
+    assert acted[0] == 0
+    assert np.all(acted <= np.arange(5))
+    assert np.all(np.diff(acted) >= 0)
+
+
+def test_sebulba_refuses_a_negative_lag():
+    with pytest.raises(ValueError, match="policy_lag"):
+        on_sebulba(policy_lag=-1)
+
+
+@pytest.mark.parametrize("policy_lag", [1, None])
+def test_sebulba_surfaces_an_actor_failure_instead_of_hanging(policy_lag):
     class Exploding(Dial):
         def step(self, key, state, action):
             raise RuntimeError("actor exploded")
 
-    podracer = on_sebulba(environment=Exploding())
+    podracer = on_sebulba(environment=Exploding(), policy_lag=policy_lag)
     state = podracer.init(jax.random.key(0))
     learner = jax.sharding.get_mesh()
     raised = []
@@ -313,7 +383,7 @@ def test_sebulba_surfaces_an_actor_failure_instead_of_hanging():
     def train():
         try:
             with jax.set_mesh(learner):
-                podracer.train(state, jax.random.key(1), 1)
+                podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
         except BaseException as error:
             raised.append(error)
 
@@ -331,7 +401,7 @@ def test_the_learner_shards_what_the_algorithm_keeps_per_environment(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
     shards = [state.algorithm_state.version.sharding.spec]
-    state, _ = podracer.train(state, jax.random.key(1), 2)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     shards += [state.algorithm_state.version.sharding.spec]
     assert shards == [P(), P()]
 
@@ -373,7 +443,7 @@ def test_quadinaros_updates_the_dataset_once_per_train_call_and_closes_it():
     state = podracer.init(jax.random.key(0))
     assert dataset.updates == 0
     for _ in range(3):
-        state, _ = podracer.train(state, jax.random.key(1), 2)
+        state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     assert dataset.updates == 3
     podracer.close(state)
     assert dataset.closed
@@ -400,7 +470,7 @@ def test_quadinaros_pit_steers_the_data():
 
     podracer = on_quadinaros(algorithm=Reader(), pit=Steer())
     state = podracer.init(jax.random.key(0))
-    _, logs = podracer.train(state, jax.random.key(1), 3)
+    _, logs = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     np.testing.assert_array_equal(np.asarray(logs["reader/seen"]), [0.0, 1.0, 2.0])
 
 
@@ -411,7 +481,9 @@ def test_quadinaros_streams_a_pool_of_episodes(tmp_path, monkeypatch, assert_sha
     podracer = on_quadinaros(dataset=dataset)
     state = podracer.init(jax.random.key(0))
     for epoch in range(3):
-        state, logs = podracer.train(state, jax.random.key(epoch), 2)
+        state, logs = podracer.train(
+            state, jax.random.key(epoch), 2 * podracer.batch_size
+        )
         assert len(np.asarray(logs["probe/version"])) == 2
     assert_sharded(state.dataset_state.trajectories.timesteps.obs, mesh(2))
     podracer.close(state)
@@ -424,7 +496,7 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
     state = podracer.init(jax.random.key(0))
     text = (
         type(podracer)
-        .fit.lower(podracer, state, jax.random.key(1), 4)
+        .learn.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
         .compile()
         .as_text()
     )
@@ -472,7 +544,7 @@ def train_ppo(podracer, num_updates=2, feature_extractor=None):
         corridor(), num_envs=8, podracer=podracer, feature_extractor=feature_extractor
     )
     state, _ = built.train(
-        built.init(jax.random.key(0)), jax.random.key(1), num_updates
+        built.init(jax.random.key(0)), jax.random.key(1), num_updates * built.batch_size
     )
     return state
 
@@ -513,7 +585,9 @@ def test_quadinaros_trains_the_same_with_its_parameters_sharded(model, monkeypat
     def fit(feature_extractor=None, **shape):
         monkeypatch.setattr(zoo, "offline", partial(sharded_quadinaros, **shape))
         built = zoo.bc(corridor(), feature_extractor=feature_extractor)
-        state, _ = built.train(built.init(jax.random.key(0)), jax.random.key(1), 2)
+        state, _ = built.train(
+            built.init(jax.random.key(0)), jax.random.key(1), 2 * built.batch_size
+        )
         return state
 
     replicated, sharded = fit(), fit(zoo.megatron(), model=model)

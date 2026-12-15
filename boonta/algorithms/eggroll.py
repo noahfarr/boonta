@@ -45,11 +45,13 @@ class EGGROLL:
 
     def __post_init__(self):
         if self.population_size < 2 or self.population_size % 2:
-            raise ValueError("EGGROLL population_size must be even and at least two")
+            raise ValueError("EGGROLL population_size must be even and at least two.")
         if self.rank < 1 or not math.isfinite(self.sigma) or self.sigma <= 0:
-            raise ValueError("EGGROLL requires positive rank and finite positive sigma")
+            raise ValueError(
+                "EGGROLL requires a positive rank and a finite positive sigma."
+            )
         if self.noise_reuse < 0:
-            raise ValueError("EGGROLL noise_reuse must be non-negative")
+            raise ValueError("EGGROLL noise_reuse must be non-negative.")
 
     @property
     def pairs(self) -> int:
@@ -58,7 +60,7 @@ class EGGROLL:
     def init(self, key: Key, timestep: Timestep) -> tuple[EGGROLLState, None]:
         if timestep.reward.ndim != 1 or timestep.reward.shape[0] % self.population_size:
             raise ValueError(
-                "EGGROLL requires single-agent rollouts with num_envs divisible by population_size"
+                "EGGROLL requires single-agent rollouts with num_envs divisible by population_size."
             )
         params_key, noise_key = jax.random.split(key)
         params = self.params
@@ -71,7 +73,7 @@ class EGGROLL:
         )
         vectors = vector_paths(params)
         if not layers and not vectors:
-            raise ValueError("EGGROLL found no parameter to perturb")
+            raise ValueError("EGGROLL found no parameter to perturb.")
         state = EGGROLLState(
             generation=jnp.array(0, dtype=jnp.int32),
             params=params,

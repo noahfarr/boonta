@@ -87,10 +87,16 @@ def test_learns_with_several_agents_and_counts_each_of_their_steps(
     podracer = build(environment)
 
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), num_updates)
+    state, _ = podracer.train(
+        state, jax.random.key(1), num_updates * podracer.batch_size
+    )
     assert int(state.step) == num_updates * podracer.batch_size
     assert podracer.batch_size % environment.num_agents == 0
-    _, logs = podracer.evaluate(state, jax.random.key(2), 24)
+    _, logs = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        24 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
 
     returns = np.asarray(logs["episode_statistics/episode_return"])
     assert np.nanmean(returns) >= environment.solved
@@ -103,8 +109,14 @@ def test_learns(build, environment, num_updates):
     podracer = build(environment)
 
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), num_updates)
-    _, logs = podracer.evaluate(state, jax.random.key(2), 24)
+    state, _ = podracer.train(
+        state, jax.random.key(1), num_updates * podracer.batch_size
+    )
+    _, logs = podracer.evaluate(
+        state,
+        jax.random.key(2),
+        24 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     podracer.close(state)
 
     returns = np.asarray(logs["episode_statistics/episode_return"])
@@ -125,7 +137,7 @@ RECURRENT = [
 def test_every_recurrent_carry_shards_with_its_environments(build, environment):
     podracer = build(environment(), num_envs=8, podracer=partial(zoo.online, devices=4))
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 1)
+    state, _ = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
 
     for leaf in jax.tree.leaves(state.carry):
         assert zoo.shards_as(leaf, P("data"))
@@ -150,7 +162,7 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
         environment(), num_envs=num_envs, podracer=partial(zoo.online, devices=devices)
     )
     state = podracer.init(jax.random.key(0))
-    state, _ = podracer.train(state, jax.random.key(1), 12)
+    state, _ = podracer.train(state, jax.random.key(1), 12 * podracer.batch_size)
 
     experience = state.algorithm_state.buffer_state.experience
     for leaf in jax.tree.leaves(experience):
@@ -160,7 +172,7 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
 
     text = (
         type(podracer)
-        .train.lower(podracer, state, jax.random.key(1), 4)
+        .train.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
         .compile()
         .as_text()
     )
@@ -205,7 +217,9 @@ def test_every_device_learns_from_its_share_of_the_batch(
         state = podracer.init(jax.random.key(0))
         train = (
             type(podracer)
-            .train.lower(podracer, state, jax.random.key(1), num_updates)
+            .train.lower(
+                podracer, state, jax.random.key(1), num_updates * podracer.batch_size
+            )
             .compile()
         )
         cost = train.cost_analysis()
@@ -376,7 +390,9 @@ def replay(gaps, build, **kwargs):
     )
     state = podracer.init(jax.random.key(0))
     for epoch in range(2):
-        state, _ = podracer.train(state, jax.random.key(epoch + 1), 3)
+        state, _ = podracer.train(
+            state, jax.random.key(epoch + 1), 3 * podracer.batch_size
+        )
     jax.effects_barrier()
     return recorded
 
@@ -484,7 +500,9 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
     initial = podracer.init(jax.random.key(0))
     assert all(int(count) == 0 for count in counts(initial.algorithm_state))
 
-    state, _ = podracer.train(initial, jax.random.key(1), num_updates)
+    state, _ = podracer.train(
+        initial, jax.random.key(1), num_updates * podracer.batch_size
+    )
     advanced = counts(state.algorithm_state)
     assert advanced
     assert all(int(count) > 0 for count in advanced)
@@ -503,7 +521,11 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
     stepped, *_ = podracer.algorithm.step(
         state.algorithm_state, state.carry, jax.random.key(2), state.timestep
     )
-    evaluated, _ = podracer.evaluate(state, jax.random.key(3), 8)
+    evaluated, _ = podracer.evaluate(
+        state,
+        jax.random.key(3),
+        8 * podracer.environment.num_envs * podracer.environment.num_agents,
+    )
     for after in (stepped, evaluated.algorithm_state):
         for before, now in zip(advanced, counts(after), strict=True):
             np.testing.assert_array_equal(before, now)
@@ -1167,7 +1189,7 @@ def test_a_real_ppo_trains_under_the_wrapper():
     podracer = zoo.ppo(corridor(), podracer=exploring)
     state = podracer.init(jax.random.key(0))
     before = jax.tree.map(jnp.copy, state.algorithm_state.predictor_params)
-    state, _ = podracer.train(state, jax.random.key(1), 3)
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     assert moved(before, state.algorithm_state.predictor_params)
     assert all(
         bool(jnp.all(jnp.isfinite(leaf)))

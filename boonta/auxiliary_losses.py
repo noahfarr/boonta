@@ -19,7 +19,7 @@ class DR3:
         features = variables["intermediates"]["features"].astype(jnp.float32)
         assert features.ndim == 3, (
             f"DR3 pairs each state's features with the next state's, so it needs "
-            f"them as (batch, time, width) trajectories; got shape {features.shape}. "
+            f"them as (batch, time, width) trajectories, but got shape {features.shape}. "
             f"An algorithm that shuffles single transitions into minibatches has "
             f"no next state to pair with."
         )

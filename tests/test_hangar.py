@@ -362,7 +362,7 @@ def test_every_recipe_builds_and_runs_one_update(
     jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
-    state, logs = podracer.train(state, jax.random.key(1), 1)
+    state, logs = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     if environment == "fineweb":
         assert np.isfinite(np.asarray(logs["network/nll"])).all()
         assert int(state.step) == cfg.algorithm.batch_size * cfg.dataset.kwargs.length
@@ -385,7 +385,7 @@ def test_the_ppo_recipe_explores_with_rnd_when_asked():
     jax.set_mesh(instantiate(cfg.mesh))
 
     state = podracer.init(jax.random.key(0))
-    state, logs = podracer.train(state, jax.random.key(1), 1)
+    state, logs = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
     assert "rnd/distillation_error" in logs
     assert np.isfinite(
         np.asarray(logs["rnd/distillation_error"], dtype=np.float64)

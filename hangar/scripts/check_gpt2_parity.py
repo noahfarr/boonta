@@ -132,7 +132,7 @@ def main():
     parameter_count = sum(leaf.size for leaf in jax.tree.leaves(params))
     if parameter_count != EXPECTED_PARAMETERS:
         raise ValueError(
-            f"Expected {EXPECTED_PARAMETERS} parameters, got {parameter_count}"
+            f"Expected {EXPECTED_PARAMETERS} parameters, got {parameter_count}."
         )
 
     done = np.zeros(inputs.shape, bool)
@@ -148,7 +148,7 @@ def main():
     print(f"boonta loss:    {float(loss):.6f}")
     print(f"largest log-prob gap: {largest_log_prob_gap:.6f}")
     if abs(float(loss - reference_loss)) > LOSS_TOLERANCE:
-        raise ValueError("Boonta GPT-2 does not match the reference model")
+        raise ValueError("Boonta GPT-2 does not match the reference model.")
     print("passed")
 
 

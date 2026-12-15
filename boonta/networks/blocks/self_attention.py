@@ -82,15 +82,15 @@ class SelfAttention(Block):
         batch_size, sequence_length, *_ = x.shape
         context_length = self.context_length or sequence_length
         assert segments is not None or sequence_length <= context_length, (
-            f"sequence_length must be less than or equal to context_length, but was sequence_length: {sequence_length}, context_length: {context_length}"
+            f"Expected sequence_length ({sequence_length}) to be at most context_length ({context_length})."
         )
         assert self.head_dim is not None or self.features % self.num_heads == 0, (
-            f"features must be divisible by num_heads, but was features: {self.features}, num_heads: {self.num_heads}"
+            f"Expected features ({self.features}) to be divisible by num_heads ({self.num_heads})."
         )
 
         num_groups = self.num_groups or self.num_heads
         assert self.num_heads % num_groups == 0, (
-            f"num_heads must be divisible by num_groups, but was num_heads: {self.num_heads}, num_groups: {num_groups}"
+            f"Expected num_heads ({self.num_heads}) to be divisible by num_groups ({num_groups})."
         )
 
         head_dim = self.head_dim or self.features // self.num_heads

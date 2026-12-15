@@ -25,7 +25,7 @@ def train(pilot, track, num_steps, seed=0):
     updates = num_steps // podracer.batch_size
     chunk = max(1, updates // 10)
     for index in range(0, updates, chunk):
-        state, logs = podracer.train(state, jax.random.key(seed + index + 1), chunk)
+        state, logs = podracer.train(state, jax.random.key(seed + index + 1), chunk * podracer.batch_size)
         returns = np.asarray(logs["episode_statistics/episode_return"])
         print(f"  {pilot} {track} update {index + chunk}: return {np.nanmean(returns):.2f}", flush=True)
     return racer, state

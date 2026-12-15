@@ -2,6 +2,7 @@
 podracer:
   _target_: boonta.podracers.sebulba.Sebulba
   _partial_: true
+  policy_lag: 1
 
 mesh:
   offset: ${eval:'max(1, ${device_count:} // 4) if ${device_count:} > 1 else 0'}

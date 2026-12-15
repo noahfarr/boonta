@@ -108,7 +108,7 @@ class Kinetix:
         self, state: KinetixState, key: Key, batch_shape: tuple[int, ...]
     ) -> tuple[KinetixState, Trajectory]:
         assert tuple(batch_shape) == (self.batch_size, self.length), (
-            f"quadinaros asks for batch_shape {tuple(batch_shape)} but the "
+            f"Quadinaros asks for batch_shape {tuple(batch_shape)}, but the "
             f"manager yields ({self.batch_size}, {self.length}) trajectories "
             f"of fixed length. Set batch_shape to match."
         )
@@ -178,6 +178,6 @@ def renderer(observation: str, static) -> Callable:
     }
     if observation not in kinds:
         raise ValueError(
-            f"unknown observation type {observation}; expected one of {sorted(kinds)}"
+            f"Unknown observation type {observation}, expected one of {sorted(kinds)}."
         )
     return jax.vmap(jax.vmap(kinds[observation](EnvParams(), static).get_obs))

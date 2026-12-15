@@ -25,7 +25,7 @@ def _episode_positions(position: Array, done: Array) -> tuple[Array, Array]:
 
 def _rotate(x: Array, positions: Array, max_wavelength: float) -> Array:
     assert x.shape[-1] % 2 == 0, (
-        f"features must be even, but was features: {x.shape[-1]}"
+        f"Expected an even number of features, got {x.shape[-1]}."
     )
 
     half = x.shape[-1] // 2
@@ -70,7 +70,7 @@ class SinusoidalPositionalEmbedding(Block):
     @nn.compact
     def __call__(self, carry: Array, x: Array, done: Array) -> tuple[Array, Array]:
         assert self.features % 2 == 0, (
-            f"features must be even, but was features: {self.features}"
+            f"Expected an even number of features, got {self.features}."
         )
 
         carry, positions = _episode_positions(carry, done)

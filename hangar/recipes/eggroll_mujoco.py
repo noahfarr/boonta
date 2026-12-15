@@ -39,7 +39,7 @@ def make(
     hidden_sizes: tuple[int, ...] = (64, 64),
 ):
     if get_method(podracer._target_) is not anakin.Anakin:
-        raise ValueError("EGGROLL requires the anakin podracer")
+        raise ValueError("EGGROLL requires the anakin podracer.")
 
     env = environments.make(**environment)
     action_space = env.action_space()
@@ -59,7 +59,7 @@ def make(
     )
     env = instantiate(environment.auto_reset, env)
     if not isinstance(env, SameStepAutoReset):
-        raise ValueError("EGGROLL requires same-step auto-reset")
+        raise ValueError("EGGROLL requires same-step auto-reset.")
     env = Group(env, num_steps=podracer.rollout_length)
     env = RecordEpisodeStatistics(env, gamma=1.0)
     return {"algorithm": agent, "environment": env}
