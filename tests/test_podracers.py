@@ -354,6 +354,39 @@ def test_sebulba_rollouts_are_exactly_policy_lag_updates_stale(policy_lag, acted
     np.testing.assert_array_equal(np.asarray(logs["probe/acted"]), acted)
 
 
+@pytest.mark.parametrize(
+    "policy_lag, acted",
+    [(0, [0, 1, 2, 3, 4]), (1, [0, 0, 1, 2, 3]), (2, [0, 0, 0, 1, 2])],
+)
+def test_sebulba_keeps_its_policy_lag_across_train_calls(policy_lag, acted):
+    podracer = on_sebulba(policy_lag=policy_lag)
+    state = podracer.init(jax.random.key(0))
+    played, lags = [], []
+    for call in range(5):
+        state, logs = podracer.train(state, jax.random.key(call), podracer.batch_size)
+        played += np.asarray(logs["probe/acted"]).tolist()
+        lags += np.asarray(logs["sebulba/policy_lag"]).tolist()
+    podracer.close(state)
+    assert played == acted
+    assert lags == [update - version for update, version in enumerate(acted)]
+
+
+def test_sebulba_trains_the_same_from_the_same_state_twice():
+    podracer = on_sebulba()
+    state = podracer.init(jax.random.key(0))
+    first, first_logs = podracer.train(
+        state, jax.random.key(1), 3 * podracer.batch_size
+    )
+    second, second_logs = podracer.train(
+        state, jax.random.key(1), 3 * podracer.batch_size
+    )
+    podracer.close(second)
+    np.testing.assert_array_equal(
+        np.asarray(first_logs["probe/acted"]), np.asarray(second_logs["probe/acted"])
+    )
+    assert int(first.step) == int(second.step)
+
+
 def test_sebulba_without_a_lag_acts_with_the_newest_parameters_it_has():
     podracer = on_sebulba(policy_lag=None)
     state = podracer.init(jax.random.key(0))
@@ -369,7 +402,7 @@ def test_sebulba_refuses_a_negative_lag():
         on_sebulba(policy_lag=-1)
 
 
-@pytest.mark.parametrize("policy_lag", [1, None])
+@pytest.mark.parametrize("policy_lag", [0, 1, None])
 def test_sebulba_surfaces_an_actor_failure_instead_of_hanging(policy_lag):
     class Exploding(Dial):
         def step(self, key, state, action):
