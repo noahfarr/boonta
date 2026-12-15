@@ -109,7 +109,7 @@ def make(
 recipe(
     make,
     "recurrent_ppo",
-    "jaxued/maze",
+    "dune_sea/maze",
     groups={
         "cell": "gru",
         "stack": "default",
@@ -123,7 +123,7 @@ recipe(
                 "num_envs": 64,
             },
         },
-        "jaxued/maze": {
+        "dune_sea/maze": {
             "num_steps": 500_000_000,
             "environment": {
                 "num_envs": 4096,
@@ -150,12 +150,12 @@ recipe(
     },
     curricula={
         "plr": {
-            "jaxued/maze": {
+            "dune_sea/maze": {
                 "curriculum": {
                     "replay_probability": 0.8,
                     "temperature": 0.3,
                     "generate_level": {
-                        "_target_": "boonta.environments.jaxued.maze_generator",
+                        "_target_": "boonta.environments.dune_sea.maze.generator",
                         "height": "${environment.kwargs.height}",
                         "width": "${environment.kwargs.width}",
                         "n_walls": "${environment.kwargs.n_walls}",
@@ -168,10 +168,10 @@ recipe(
             },
         },
         "sgs": {
-            "jaxued/maze": {
+            "dune_sea/maze": {
                 "curriculum": {
                     "generate_level": {
-                        "_target_": "boonta.environments.jaxued.maze_generator",
+                        "_target_": "boonta.environments.dune_sea.maze.generator",
                         "height": "${environment.kwargs.height}",
                         "width": "${environment.kwargs.width}",
                         "n_walls": "${environment.kwargs.n_walls}",

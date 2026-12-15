@@ -23,6 +23,7 @@ from boonta.environments.dune_sea.connectx import (
     Negamax,
     Uniform,
 )
+from boonta.environments.dune_sea.maze import LEVELS, generator, parse
 from boonta.environments.gymnasium import Gymnasium, convert, make
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import (
@@ -250,13 +251,7 @@ ADAPTERS = [
     ),
     pytest.param("dune_sea", "chain_of_forks", {"depth": 6}, id="chain_of_forks"),
     pytest.param("dune_sea", "t_maze", {"length": 4}, id="t_maze"),
-    pytest.param(
-        "jaxued",
-        "Maze",
-        {},
-        id="jaxued_maze",
-        marks=pytest.mark.skipif(missing("jaxued"), reason="needs jaxued"),
-    ),
+    pytest.param("dune_sea", "maze", {}, id="maze"),
     pytest.param(
         "jaxued",
         "CartPole",
@@ -804,15 +799,11 @@ CORRIDOR = """
 
 
 def maze(**kwargs):
-    from boonta import environments
-
-    return environments.make("jaxued", "Maze", kwargs=kwargs)
+    return environments.make("dune_sea", "maze", kwargs=kwargs)
 
 
 def corridor():
-    from jaxued.environments.maze import Level
-
-    return Level.from_str(CORRIDOR).pad_to_shape(13, 13)
+    return parse(CORRIDOR.strip().split("\n"))
 
 
 def same_leaves(left, right):
@@ -830,9 +821,9 @@ def control(env_id):
 
 GAMES = [
     pytest.param(maze, id="maze"),
-    pytest.param(control("CartPole"), id="cartpole"),
-    pytest.param(control("Acrobot"), id="acrobot"),
-    pytest.param(control("Pendulum"), id="pendulum"),
+    pytest.param(control("CartPole"), id="cartpole", marks=JAXUED),
+    pytest.param(control("Acrobot"), id="acrobot", marks=JAXUED),
+    pytest.param(control("Pendulum"), id="pendulum", marks=JAXUED),
 ]
 
 CONTROLS = GAMES[1:]
@@ -845,13 +836,16 @@ def recipe_stack(game):
 JAXUED_STACKS = [
     *GAMES,
     *[
-        pytest.param(recipe_stack(*param.values), id=f"{param.id}_recipe_stack")
+        pytest.param(
+            recipe_stack(*param.values),
+            id=f"{param.id}_recipe_stack",
+            marks=param.marks,
+        )
         for param in GAMES
     ],
 ]
 
 
-@JAXUED
 @pytest.mark.parametrize("build", JAXUED_STACKS)
 def test_jaxued_games_observe_what_they_emit_through_every_wrapper(build):
     environment = build()
@@ -863,7 +857,6 @@ def test_jaxued_games_observe_what_they_emit_through_every_wrapper(build):
     same_leaves(environment.observe(state), timestep.obs)
 
 
-@JAXUED
 @pytest.mark.parametrize("build", JAXUED_STACKS)
 def test_reconfiguration_reaches_jaxued_games_through_every_wrapper(build):
     environment = build()
@@ -872,7 +865,6 @@ def test_reconfiguration_reaches_jaxued_games_through_every_wrapper(build):
     same_leaves(updated, state)
 
 
-@JAXUED
 @pytest.mark.parametrize("build", GAMES)
 def test_jaxued_games_step_into_the_state_they_were_given(build):
     environment = build()
@@ -885,7 +877,6 @@ def test_jaxued_games_step_into_the_state_they_were_given(build):
         assert after.dtype == before.dtype and after.shape == before.shape
 
 
-@JAXUED
 def test_an_update_with_a_level_restarts_the_maze_at_that_level():
     environment = maze()
     state, _ = environment.init(jax.random.key(0))
@@ -894,48 +885,34 @@ def test_an_update_with_a_level_restarts_the_maze_at_that_level():
     assert environment.update(state, jax.random.key(2), setting=7.0) is state
 
     started = environment.update(state, jax.random.key(3), theta=level)
-    np.testing.assert_array_equal(started.wall_map, level.wall_map)
-    np.testing.assert_array_equal(started.agent_pos, level.agent_pos)
-    np.testing.assert_array_equal(started.agent_dir, level.agent_dir)
-    np.testing.assert_array_equal(started.goal_pos, level.goal_pos)
-    assert int(started.time) == 0 and not bool(started.terminal)
-    obs, _ = environment._env.reset_to_level(
-        jax.random.key(2), level, environment._params
-    )
-    same_leaves(
-        environment.observe(started), {"image": obs.image, "agent_dir": obs.agent_dir}
-    )
+    same_leaves(started.level, level)
+    np.testing.assert_array_equal(started.agent, level.agent)
+    np.testing.assert_array_equal(started.direction, level.direction)
+    assert int(started.time) == 0
 
 
-@JAXUED
 def test_a_level_reaches_the_maze_through_the_recipe_stack():
-    from boonta.environments.jaxued import maze_generator
-
     environment = UED(SameStepAutoReset(maze(), NUM_ENVS))
     state, _ = environment.init(jax.random.key(0))
-    levels = jax.vmap(maze_generator())(jax.random.split(jax.random.key(1), 3))
-    state = environment.update(
-        state, jax.random.key(2), theta=levels, weights=jnp.zeros(3)
-    )
+    levels = jax.vmap(generator())(jax.random.split(jax.random.key(1), 3))
     assignment = jnp.arange(NUM_ENVS) % 3
-    state = environment.update(state, jax.random.key(2), assign=assignment)
+    state = environment.update(
+        state, jax.random.key(2), theta=levels, weights=jax.nn.one_hot(assignment, 3)
+    )
     turn = jnp.zeros(NUM_ENVS, jnp.int32)
     state, (cut, after) = play(environment, state, [turn, turn])
     np.testing.assert_array_equal(cut.truncated, True)
     np.testing.assert_array_equal(after.info["theta"], assignment)
     games = state.env_state
     np.testing.assert_array_equal(
-        games.wall_map, np.asarray(levels.wall_map)[assignment]
+        games.level.walls, np.asarray(levels.walls)[assignment]
     )
-    np.testing.assert_array_equal(
-        games.goal_pos, np.asarray(levels.goal_pos)[assignment]
-    )
+    np.testing.assert_array_equal(games.level.goal, np.asarray(levels.goal)[assignment])
     np.testing.assert_array_equal(games.time, 1)
 
 
-@JAXUED
 def test_the_maze_terminates_at_the_goal_and_truncates_at_its_time_limit():
-    environment = maze(max_steps_in_episode=3)
+    environment = maze(max_steps=3)
     level = corridor()
     state = environment.update(
         environment.init(jax.random.key(0))[0], jax.random.key(1), theta=level
@@ -950,22 +927,66 @@ def test_the_maze_terminates_at_the_goal_and_truncates_at_its_time_limit():
     assert [bool(timestep.done) for timestep in timesteps] == [False, False, True]
     assert bool(timesteps[-1].truncated) and not bool(timesteps[-1].terminated)
 
-    environment = maze(max_steps_in_episode=2)
+    environment = maze(max_steps=2)
     _, (_, last) = play(environment, state, [jnp.int32(2), jnp.int32(2)])
     assert bool(last.terminated) and not bool(last.truncated)
 
 
-@JAXUED
 def test_the_maze_generator_makes_levels_the_maze_plays():
-    from boonta.environments.jaxued import maze_generator
-
-    level = maze_generator()(jax.random.key(0))
-    assert bool(level.is_well_formatted())
+    level = generator()(jax.random.key(0))
+    agent_x, agent_y = level.agent
+    goal_x, goal_y = level.goal
+    assert not bool(level.walls[agent_y, agent_x])
+    assert not bool(level.walls[goal_y, goal_x])
+    assert not np.array_equal(level.agent, level.goal)
     environment = maze()
     state = environment.update(
         environment.init(jax.random.key(2))[0], jax.random.key(3), theta=level
     )
-    np.testing.assert_array_equal(state.wall_map, level.wall_map)
+    same_leaves(state.level, level)
+
+
+def test_a_maze_with_named_levels_plays_only_those_levels():
+    names = ["SixteenRooms", "Labyrinth"]
+    named = [parse(LEVELS[name]) for name in names]
+    environment = maze(levels=names)
+    seen = set()
+    for seed in range(16):
+        state, _ = environment.init(jax.random.key(seed))
+        matches = [
+            index
+            for index, level in enumerate(named)
+            if np.array_equal(state.level.walls, level.walls)
+            and np.array_equal(state.level.goal, level.goal)
+        ]
+        assert len(matches) == 1
+        seen.add(matches[0])
+    assert seen == {0, 1}
+
+
+def test_the_maze_starts_a_level_the_same_way_whatever_the_key():
+    environment = maze()
+    state, _ = environment.init(jax.random.key(0))
+    same_leaves(
+        environment.update(state, jax.random.key(1), theta=corridor()),
+        environment.update(state, jax.random.key(2), theta=corridor()),
+    )
+
+
+def test_the_maze_draws_one_environment_through_the_recipe_stack():
+    environment = recipe_stack(maze)()
+    state, _ = environment.init(jax.random.key(0))
+    frame = np.asarray(environment.render(jax.tree.map(lambda leaf: leaf[0], state)))
+    next_state, _ = environment.step(jax.random.key(1), state, idle(environment))
+    next_frame = np.asarray(
+        environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
+    )
+
+    assert frame.dtype == np.uint8 and next_frame.dtype == np.uint8
+    _, _, channels = frame.shape
+    assert channels == 3
+    assert next_frame.shape == frame.shape
+    assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
 
 
 @JAXUED
@@ -981,37 +1002,6 @@ def test_a_control_level_starts_from_a_state_its_key_draws(build):
     same_leaves(first.level_params, jax.tree.map(lambda leaf: np.float32(leaf), level))
     assert int(first.time) == 0
     assert not np.array_equal(environment.observe(first), environment.observe(other))
-
-
-@JAXUED
-def test_a_maze_with_named_levels_plays_only_those_levels():
-    from jaxued.environments.maze.level import Level, prefabs
-
-    names = ["SixteenRooms", "Labyrinth"]
-    named = [Level.from_str(prefabs[name]).pad_to_shape(13, 13) for name in names]
-    environment = maze(levels=names)
-    seen = set()
-    for seed in range(16):
-        state, _ = environment.init(jax.random.key(seed))
-        matches = [
-            index
-            for index, level in enumerate(named)
-            if np.array_equal(state.wall_map, level.wall_map)
-            and np.array_equal(state.goal_pos, level.goal_pos)
-        ]
-        assert len(matches) == 1
-        seen.add(matches[0])
-    assert seen == {0, 1}
-
-
-@JAXUED
-def test_the_maze_starts_a_level_the_same_way_whatever_the_key():
-    environment = maze()
-    state, _ = environment.init(jax.random.key(0))
-    same_leaves(
-        environment.update(state, jax.random.key(1), theta=corridor()),
-        environment.update(state, jax.random.key(2), theta=corridor()),
-    )
 
 
 @JAXUED

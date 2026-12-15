@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -93,58 +93,7 @@ class JaxUED(Environment):
         return int(self._params.max_steps_in_episode)
 
 
-class Maze(JaxUED):
-    def start(self, level: PyTree, key: Key) -> Any:
-        return self.settle(self._env.init_state_from_level(level))
-
-    def cut(self, state: Any, reward: Array, done: Array) -> Array:
-        reached = reward > 0
-        return done & (state.time >= self._params.max_steps_in_episode) & ~reached
-
-    def observe(self, state: Any) -> dict[str, Array]:
-        observation = self._env.get_obs(state)
-        return {"image": observation.image, "agent_dir": observation.agent_dir}
-
-    def observation_space(self) -> dict[str, Space]:
-        if self._env.fully_obs:
-            shape = (self._env.max_height, self._env.max_width, 3)
-        else:
-            shape = (self._env.agent_view_size, self._env.agent_view_size, 3)
-        if self._env.normalize_obs:
-            image = Space(shape=shape, dtype=jnp.float32, low=0.0, high=1.0)
-        else:
-            image = Space(shape=shape, dtype=jnp.uint8, low=0, high=10)
-        return {
-            "image": image,
-            "agent_dir": Space(shape=(), dtype=jnp.uint8, low=0, high=3),
-        }
-
-
 CONTROL = {"CartPole": "cartpole", "Acrobot": "acrobot", "Pendulum": "pendulum"}
-
-
-def maze_generator(
-    height: int = 13, width: int = 13, n_walls: int = 25
-) -> Callable[[Key], PyTree]:
-    from jaxued.environments.maze import make_level_generator
-
-    return make_level_generator(height, width, n_walls)
-
-
-def _prefab_sampler(
-    names: Sequence[str], height: int = 13, width: int = 13
-) -> Callable[[Key], PyTree]:
-    from jaxued.environments.maze.level import Level, prefabs
-
-    levels = Level.stack(
-        [Level.from_str(prefabs[name]).pad_to_shape(height, width) for name in names]
-    )
-
-    def sample(key: Key) -> PyTree:
-        index = jax.random.randint(key, (), 0, len(names))
-        return jax.tree.map(lambda leaf: leaf[index], levels)
-
-    return sample
 
 
 def control_generator(env_id: str) -> Callable[[Key], PyTree]:
@@ -152,39 +101,6 @@ def control_generator(env_id: str) -> Callable[[Key], PyTree]:
 
     module = importlib.import_module(f"jaxued.environments.gymnax.{CONTROL[env_id]}")
     return module.make_level_generator()
-
-
-def _make_maze(
-    env_id: str = "Maze",
-    height: int = 13,
-    width: int = 13,
-    n_walls: int = 25,
-    agent_view_size: int = 5,
-    see_agent: bool = False,
-    normalize_obs: bool = True,
-    fully_obs: bool = False,
-    penalize_time: bool = True,
-    max_steps_in_episode: int = 250,
-    levels: Sequence[str] | None = None,
-) -> Maze:
-    from jaxued.environments import maze
-
-    kind = getattr(maze, env_id)
-    env = kind(
-        max_height=height,
-        max_width=width,
-        agent_view_size=agent_view_size,
-        see_agent=see_agent,
-        normalize_obs=normalize_obs,
-        fully_obs=fully_obs,
-        penalize_time=penalize_time,
-    )
-    params = env.default_params.replace(max_steps_in_episode=max_steps_in_episode)
-    if levels:
-        sample = _prefab_sampler(levels, height, width)
-    else:
-        sample = maze_generator(height, width, n_walls)
-    return Maze(env, params, sample)
 
 
 def _make_control(env_id: str, max_steps_in_episode: int | None = None) -> JaxUED:
@@ -198,7 +114,5 @@ def _make_control(env_id: str, max_steps_in_episode: int | None = None) -> JaxUE
     return JaxUED(env, params, control_generator(env_id))
 
 
-def make(env_id: str = "Maze", **kwargs):
-    if env_id in CONTROL:
-        return _make_control(env_id, **kwargs)
-    return _make_maze(env_id, **kwargs)
+def make(env_id: str, **kwargs) -> JaxUED:
+    return _make_control(env_id, **kwargs)
