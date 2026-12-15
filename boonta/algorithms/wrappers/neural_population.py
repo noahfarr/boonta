@@ -101,7 +101,7 @@ class NeuralPopulation(Wrapper):
     ) -> tuple[NeuralPopulationState, PyTree]:
         num_envs, *_ = timestep.terminated.shape
         assert num_envs % self.groups == 0, (
-            f"num_envs ({num_envs}) must be divisible by groups ({self.groups})"
+            f"Expected num_envs ({num_envs}) to be divisible by groups ({self.groups})."
         )
         blank = jnp.zeros((self.groups, self.size), jnp.float32)
         algorithm_state, carry = self.algorithm.init(

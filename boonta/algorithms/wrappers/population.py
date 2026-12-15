@@ -49,7 +49,7 @@ class Population(Wrapper):
     def init(self, key: Key, timestep: Timestep) -> tuple[PopulationState, PyTree]:
         num_envs, *_ = timestep.terminated.shape
         assert num_envs % self.count == 0, (
-            f"num_envs ({num_envs}) must be divisible by count ({self.count})"
+            f"Expected num_envs ({num_envs}) to be divisible by count ({self.count})."
         )
         timestep = jax.tree.map(
             lambda leaf: leaf.reshape(-1, self.count, *leaf.shape[1:]), timestep

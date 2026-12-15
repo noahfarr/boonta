@@ -56,8 +56,10 @@ def newest(path: Path) -> Path:
     )
     if not found:
         raise FileNotFoundError(
-            f"no {CARBS_CHECKPOINT_PREFIX}*{CARBS_CHECKPOINT_SUFFIX} checkpoint "
-            f"under {path}, so there is nothing to warm start from"
+            (
+                f"Found no {CARBS_CHECKPOINT_PREFIX}*{CARBS_CHECKPOINT_SUFFIX} checkpoint "
+                f"under {path}, so there is nothing to warm start from."
+            )
         )
     return found[-1]
 
@@ -160,7 +162,7 @@ class Search(Sweeper):
     def sweep(self, arguments: List[str]) -> Any:
         assert self.config is not None
         assert self.launcher is not None
-        assert self.params, "CarbsSweeper requires a non-empty `params` search space"
+        assert self.params, "CarbsSweeper requires a non-empty `params` search space."
 
         from carbs import ObservationInParam
 

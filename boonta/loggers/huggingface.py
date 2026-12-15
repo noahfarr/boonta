@@ -27,9 +27,11 @@ class HuggingFaceLogger:
         **kwargs,
     ):
         if best_mode not in ("max", "min"):
-            raise ValueError(f"best_mode must be 'max' or 'min', got {best_mode!r}")
+            raise ValueError(
+                f"Expected best_mode to be 'max' or 'min', got {best_mode!r}."
+            )
         if interval < 1:
-            raise ValueError(f"interval must be >= 1, got {interval}")
+            raise ValueError(f"Expected interval to be at least 1, got {interval}.")
         self.repo_id = repo_id
         self.path_in_repo = path_in_repo.strip("/")
         self.repo_type = repo_type

@@ -54,12 +54,14 @@ def _contracted_ndim(module: nn.Module, x: Array) -> int:
     if isinstance(module, nn.Dense):
         return 1
     if module.batch_dims:
-        raise ValueError(f"Cannot perturb {module.path}: DenseGeneral with batch_dims")
+        raise ValueError(
+            f"Cannot perturb {module.path}, a DenseGeneral with batch_dims."
+        )
     axis = module.axis if isinstance(module.axis, tuple) else (module.axis,)
     axis = tuple(sorted(a % x.ndim for a in axis))
     if axis != tuple(range(x.ndim - len(axis), x.ndim)):
         raise ValueError(
-            f"Cannot perturb {module.path}: it contracts non-trailing axes {axis}"
+            f"Cannot perturb {module.path}, because it contracts non-trailing axes {axis}."
         )
     return len(axis)
 
@@ -108,8 +110,10 @@ def discover(
                 kernel = paths.get(id(module.get_variable("params", "kernel")))
                 if kernel is None:
                     raise ValueError(
-                        f"Cannot perturb {'/'.join(module.scope.path)}: its kernel is stacked "
-                        "by a lifted transform such as nn.scan or nn.vmap"
+                        (
+                            f"Cannot perturb {'/'.join(module.scope.path)}, because its kernel is "
+                            "stacked by a lifted transform such as nn.scan or nn.vmap."
+                        )
                     )
                 found[kernel[:-1]] = Layer(
                     kernel[:-1],

@@ -17,7 +17,7 @@ class Chunk:
 def _check_budget(count, budget):
     if int(count) > budget:
         raise ValueError(
-            f"a sequence holds {int(count)} tokens, more than Chunked's budget of {budget}"
+            f"A sequence holds {int(count)} tokens, more than Chunked's budget of {budget}."
         )
 
 

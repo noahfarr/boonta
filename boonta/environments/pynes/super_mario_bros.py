@@ -39,7 +39,7 @@ class SuperMarioBros(Environment):
         import pynes.xla
 
         if episode not in ("game", "stage"):
-            raise ValueError(f"episode must be game or stage, got {episode}")
+            raise ValueError(f"Expected episode to be game or stage, got {episode}.")
         self.pool = pool
         self.movement = jnp.asarray(movement, jnp.uint8)
         self.episode = episode
@@ -137,8 +137,10 @@ def make(
 
     if rom is None or not Path(rom).exists():
         raise FileNotFoundError(
-            f"pynes: no ROM at {rom}; boonta ships no game ROMs, set environment.kwargs.rom "
-            "or BOONTA_SMB_ROM to your own Super Mario Bros. ROM"
+            (
+                f"Found no ROM at {rom}. No game ROMs ship with boonta, so set "
+                "environment.kwargs.rom or BOONTA_SMB_ROM to your own Super Mario Bros. ROM."
+            )
         )
     moves = {
         "right_only": pynes.RIGHT_ONLY,

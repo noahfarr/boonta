@@ -116,7 +116,7 @@ def test_train_rounds_a_step_budget_down_to_whole_updates(build):
 def test_train_refuses_a_budget_below_one_update(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
-    with pytest.raises(ValueError, match="less than one update"):
+    with pytest.raises(ValueError, match="at least one update"):
         podracer.train(state, jax.random.key(1), podracer.batch_size - 1)
 
 
@@ -125,7 +125,7 @@ def test_evaluate_refuses_a_budget_below_one_step_of_every_environment(build):
     podracer = build()
     state = podracer.init(jax.random.key(0))
     width = podracer.environment.num_envs * podracer.environment.num_agents
-    with pytest.raises(ValueError, match="less than one step"):
+    with pytest.raises(ValueError, match="at least one step"):
         podracer.evaluate(state, jax.random.key(1), width - 1)
 
 

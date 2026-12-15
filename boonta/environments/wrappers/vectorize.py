@@ -13,7 +13,7 @@ class Vectorize(Wrapper):
 
         super().__init__(env)
         assert not self.wraps(Batched), (
-            "Vectorize cannot wrap a Batched environment; it already produces batches"
+            "Vectorize cannot wrap a Batched environment, because it already produces batches."
         )
         self.num_envs = num_envs
 

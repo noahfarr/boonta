@@ -35,8 +35,8 @@ def main(cfg):
     num_updates = int(cfg.num_steps) // (podracer.batch_size * cfg.num_epochs)
     steps_per_epoch = num_updates * podracer.batch_size
     assert num_updates >= 1, (
-        f"num_steps ({cfg.num_steps}) over {cfg.num_epochs} "
-        f"epochs is less than one update ({podracer.batch_size} steps) per epoch. "
+        f"Expected num_steps ({cfg.num_steps}) over {cfg.num_epochs} epochs to "
+        f"cover at least one update ({podracer.batch_size} steps) per epoch. "
         f"Increase num_steps or decrease num_envs, podracer.rollout_length or num_epochs."
     )
 
@@ -72,8 +72,8 @@ def main(cfg):
         steps_per_epoch,
     )
     assert remainder == 0, (
-        f"the checkpoint stopped at step {int(state.step)}, which is not "
-        f"an epoch boundary of this run ({steps_per_epoch} steps per epoch)"
+        f"The checkpoint stopped at step {int(state.step)}, which is not an epoch "
+        f"boundary of this run ({steps_per_epoch} steps per epoch)."
     )
 
     train_keys = jax.random.split(train_key, cfg.num_epochs)

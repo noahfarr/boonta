@@ -71,8 +71,8 @@ def add(
     _, length = utils.get_tree_shape_prefix(batch, n_axes=2)
     size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)
     assert length <= time, (
-        f"cannot add {length} steps at once to rows that hold {time}: the write "
-        f"would overwrite itself"
+        f"Cannot add {length} steps at once to rows that hold {time}, because the "
+        f"write would overwrite itself."
     )
     positions = (jnp.arange(length) + state.current_index) % time
     experience = jax.tree.map(

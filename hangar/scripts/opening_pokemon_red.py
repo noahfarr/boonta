@@ -25,7 +25,7 @@ def seat(pool, state):
     _, ram = pool.observe()
     found = state.tobytes().find(ram.tobytes())
     if found < 0:
-        raise RuntimeError("could not locate wram inside the emulator state")
+        raise RuntimeError("Could not locate wram inside the emulator state.")
     return found
 
 
@@ -70,7 +70,7 @@ def main():
     pool = Pool(ROMS / "pokemon_red.gb", num_envs=1, num_threads=1)
     if not opening(pool, args.out, args.snapshots):
         Image.fromarray(pool.screen()).save((args.snapshots or ".") + "/stuck.png")
-        raise SystemExit("could not reach a controllable state")
+        raise SystemExit("Could not reach a controllable state.")
 
 
 if __name__ == "__main__":

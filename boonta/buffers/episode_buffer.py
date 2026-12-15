@@ -32,15 +32,15 @@ def validate(
 ) -> None:
     time = max_size // add_batch_size
     assert time >= 2, (
-        f"max_size // add_batch_size is {max_size} // {add_batch_size} = {time}; "
-        f"each row needs at least 2 steps"
+        f"Each row needs at least 2 steps, but max_size // add_batch_size is "
+        f"{max_size} // {add_batch_size} = {time}."
     )
     assert min_length // add_batch_size <= time, (
-        f"min_length ({min_length}) does not fit in rows of {time} steps"
+        f"Expected min_length ({min_length}) to fit in rows of {time} steps."
     )
     assert sample_sequence_length <= time, (
-        f"sample_sequence_length ({sample_sequence_length}) exceeds the {time} steps "
-        f"each row holds"
+        f"Expected sample_sequence_length ({sample_sequence_length}) to fit in "
+        f"rows of {time} steps."
     )
 
 

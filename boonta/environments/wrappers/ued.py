@@ -158,6 +158,6 @@ class UED(Wrapper):
             for leaf in jax.tree.leaves(state.theta):
                 leaf_slots, *_ = leaf.shape
                 assert leaf_slots == num_slots, (
-                    "theta and weights must hold one entry per slot"
+                    "Expected theta and weights to hold one entry per slot."
                 )
         return state

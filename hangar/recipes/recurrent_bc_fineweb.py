@@ -37,7 +37,7 @@ class TokenInitialization:
         )
 
     def step(self, key, state, action):
-        raise NotImplementedError("pretraining data is offline")
+        raise NotImplementedError("Pretraining data is offline.")
 
     def close(self, state):
         pass

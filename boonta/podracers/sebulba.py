@@ -60,7 +60,7 @@ class Sebulba:
     def __post_init__(self):
         if self.policy_lag is not None and self.policy_lag < 0:
             raise ValueError(
-                f"policy_lag ({self.policy_lag}) must be at least 0, or None"
+                f"Expected policy_lag ({self.policy_lag}) to be at least 0, or None."
             )
         assert not (
             isinstance(self.algorithm, Population)
@@ -77,7 +77,7 @@ class Sebulba:
     def actor_mesh(self) -> Mesh:
         learner_mesh = jax.sharding.get_mesh()
         assert not learner_mesh.empty, (
-            "sebulba places its actors around the run's mesh, so set it first"
+            "Sebulba places its actors around the run's mesh, so set the mesh first."
         )
         learner_devices = set(learner_mesh.devices.flat)
         devices = [
@@ -183,8 +183,8 @@ class Sebulba:
 
         learner = jax.sharding.get_mesh()
         assert self.environment.num_envs % learner.shape["data"] == 0, (
-            f"num_envs ({self.environment.num_envs}) must be divisible by the number of "
-            f"learner devices ({learner.shape['data']})"
+            f"Expected num_envs ({self.environment.num_envs}) to be divisible by the "
+            f"number of learner devices ({learner.shape['data']})."
         )
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
         devices = list(self.actor_mesh.devices.flat)
@@ -261,8 +261,8 @@ class Sebulba:
         num_updates = num_steps // self.batch_size
         if num_updates < 1:
             raise ValueError(
-                f"num_steps ({num_steps}) is less than one update "
-                f"({self.batch_size} steps)"
+                f"Expected num_steps ({num_steps}) to cover at least one update "
+                f"({self.batch_size} steps)."
             )
         mesh = jax.sharding.get_mesh()
         devices = list(self.actor_mesh.devices.flat)
@@ -400,9 +400,9 @@ class Sebulba:
         )
         if rollout_length < 1:
             raise ValueError(
-                f"num_steps ({num_steps}) is less than one step of every "
-                f"environment ({self.environment.num_envs} environments × "
-                f"{self.environment.num_agents} agents)"
+                f"Expected num_steps ({num_steps}) to cover at least one step of "
+                f"every environment ({self.environment.num_envs} environments × "
+                f"{self.environment.num_agents} agents)."
             )
 
         def evaluate_fn(state: ActorState, key: Key) -> ActorState:
