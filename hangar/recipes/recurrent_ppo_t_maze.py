@@ -153,7 +153,7 @@ def make(
 recipe(
     make,
     "recurrent_ppo",
-    ["dune_sea/t_maze", "jaxued/acrobot", "jaxued/cartpole", "jaxued/pendulum"],
+    "dune_sea/t_maze",
     groups={
         "cell": "gru",
         "stack": "default",
@@ -165,77 +165,6 @@ recipe(
             },
             "environment": {
                 "num_envs": 64,
-            },
-        },
-        "jaxued": {
-            "num_steps": 57_344_000,
-            "environment": {
-                "num_envs": 32,
-            },
-            "podracer": {
-                "rollout_length": 512,
-            },
-            "cell": {
-                "_target_": "flax.linen.GRUCell",
-                "features": 256,
-            },
-            "algorithm": {
-                "num_minibatches": 4,
-                "update_epochs": 5,
-                "clip_coefficient": 0.2,
-                "clip_value_loss": True,
-                "entropy_coefficient": 0.001,
-                "value_coefficient": 0.5,
-                "gamma": 0.995,
-                "gae_lambda": 0.98,
-                "normalize_advantage": True,
-            },
-            "recipe": {
-                "learning_rate": 0.00025,
-                "max_grad_norm": 0.5,
-            },
-        },
-    },
-    curricula={
-        "plr": {
-            "jaxued": {
-                "curriculum": {
-                    "replay_probability": 0.8,
-                    "temperature": 0.3,
-                    "generate_level": {
-                        "_target_": "boonta.environments.jaxued.control_generator",
-                        "env_id": "${environment.env_id}",
-                    },
-                    "score": {
-                        "_target_": "boonta.curricula.plr.maximum_monte_carlo",
-                        "_partial_": True,
-                    },
-                },
-            },
-        },
-        "sgs": {
-            "jaxued": {
-                "curriculum": {
-                    "generate_level": {
-                        "_target_": "boonta.environments.jaxued.control_generator",
-                        "env_id": "${environment.env_id}",
-                    },
-                },
-            },
-            "jaxued/cartpole": {
-                "curriculum": {
-                    "threshold": 475.0,
-                },
-            },
-            "jaxued/acrobot": {
-                "curriculum": {
-                    "threshold": -100.0,
-                },
-            },
-            "jaxued/pendulum": {
-                "curriculum": {
-                    "threshold": -200.0,
-                },
             },
         },
     },

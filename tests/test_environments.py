@@ -253,13 +253,6 @@ ADAPTERS = [
     pytest.param("dune_sea", "t_maze", {"length": 4}, id="t_maze"),
     pytest.param("dune_sea", "maze", {}, id="maze"),
     pytest.param(
-        "jaxued",
-        "CartPole",
-        {},
-        id="jaxued_cartpole",
-        marks=pytest.mark.skipif(missing("jaxued"), reason="needs jaxued"),
-    ),
-    pytest.param(
         "kinetix",
         None,
         {"action_type": "multi_discrete", "observation_type": "symbolic_entity"},
@@ -785,10 +778,6 @@ def test_the_pool_stays_replicated_inside_a_sharded_state():
     assert specs.level_indices == P("data")
 
 
-JAXUED = pytest.mark.skipif(
-    importlib.util.find_spec("jaxued") is None, reason="needs jaxued"
-)
-
 CORRIDOR = """
 .....
 #####
@@ -813,41 +802,27 @@ def same_leaves(left, right):
         np.testing.assert_array_equal(seen, shown)
 
 
-def control(env_id):
-    from boonta import environments
-
-    return lambda: environments.make("jaxued", env_id)
-
-
-GAMES = [
-    pytest.param(maze, id="maze"),
-    pytest.param(control("CartPole"), id="cartpole", marks=JAXUED),
-    pytest.param(control("Acrobot"), id="acrobot", marks=JAXUED),
-    pytest.param(control("Pendulum"), id="pendulum", marks=JAXUED),
-]
-
-CONTROLS = GAMES[1:]
+GAMES = [pytest.param(maze, id="maze")]
 
 
 def recipe_stack(game):
     return lambda: RecordEpisodeStatistics(UED(SameStepAutoReset(game(), NUM_ENVS)))
 
 
-JAXUED_STACKS = [
+MAZE_STACKS = [
     *GAMES,
     *[
         pytest.param(
             recipe_stack(*param.values),
             id=f"{param.id}_recipe_stack",
-            marks=param.marks,
         )
         for param in GAMES
     ],
 ]
 
 
-@pytest.mark.parametrize("build", JAXUED_STACKS)
-def test_jaxued_games_observe_what_they_emit_through_every_wrapper(build):
+@pytest.mark.parametrize("build", MAZE_STACKS)
+def test_the_maze_observes_what_it_emits_through_every_wrapper(build):
     environment = build()
     state, timestep = environment.init(jax.random.key(0))
     same_leaves(environment.observe(state), timestep.obs)
@@ -857,8 +832,8 @@ def test_jaxued_games_observe_what_they_emit_through_every_wrapper(build):
     same_leaves(environment.observe(state), timestep.obs)
 
 
-@pytest.mark.parametrize("build", JAXUED_STACKS)
-def test_reconfiguration_reaches_jaxued_games_through_every_wrapper(build):
+@pytest.mark.parametrize("build", MAZE_STACKS)
+def test_reconfiguration_reaches_the_maze_through_every_wrapper(build):
     environment = build()
     state, _ = environment.init(jax.random.key(0))
     updated = environment.update(state, jax.random.key(1), setting=7.0)
@@ -866,7 +841,7 @@ def test_reconfiguration_reaches_jaxued_games_through_every_wrapper(build):
 
 
 @pytest.mark.parametrize("build", GAMES)
-def test_jaxued_games_step_into_the_state_they_were_given(build):
+def test_the_maze_steps_into_the_state_it_was_given(build):
     environment = build()
     state, _ = environment.init(jax.random.key(0))
     space = environment.action_space()
@@ -987,61 +962,6 @@ def test_the_maze_draws_one_environment_through_the_recipe_stack():
     assert channels == 3
     assert next_frame.shape == frame.shape
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
-
-
-@JAXUED
-@pytest.mark.parametrize("build", CONTROLS)
-def test_a_control_level_starts_from_a_state_its_key_draws(build):
-    environment = build()
-    state, _ = environment.init(jax.random.key(0))
-    level = environment._sample(jax.random.key(1))
-    first = environment.update(state, jax.random.key(2), theta=level)
-    again = environment.update(state, jax.random.key(2), theta=level)
-    other = environment.update(state, jax.random.key(3), theta=level)
-    same_leaves(first, again)
-    same_leaves(first.level_params, jax.tree.map(lambda leaf: np.float32(leaf), level))
-    assert int(first.time) == 0
-    assert not np.array_equal(environment.observe(first), environment.observe(other))
-
-
-@JAXUED
-@pytest.mark.parametrize("build", CONTROLS)
-def test_a_control_level_reaches_the_game_through_the_recipe_stack(build):
-    game = build()
-    environment = UED(SameStepAutoReset(game, NUM_ENVS))
-    state, _ = environment.init(jax.random.key(0))
-    levels = jax.vmap(game._sample)(jax.random.split(jax.random.key(1), 3))
-    state = environment.update(
-        state, jax.random.key(2), theta=levels, weights=jnp.zeros(3)
-    )
-    assignment = jnp.arange(NUM_ENVS) % 3
-    state = environment.update(state, jax.random.key(3), assign=assignment)
-    idle = jnp.zeros((NUM_ENVS, *game.action_space().shape), game.action_space().dtype)
-    state, (cut, after) = play(environment, state, [idle, idle])
-    np.testing.assert_array_equal(cut.truncated, True)
-    np.testing.assert_array_equal(after.info["theta"], assignment)
-    same_leaves(
-        state.env_state.level_params,
-        jax.tree.map(lambda leaf: np.asarray(leaf)[assignment], levels),
-    )
-    starts = np.asarray(jax.tree.leaves(state.env_state)[0])
-    assert len(np.unique(starts)) == NUM_ENVS
-
-
-@JAXUED
-def test_a_pole_terminates_when_it_falls_and_a_pendulum_truncates_at_its_time_limit():
-    pole = control("CartPole")()
-    state, _ = pole.init(jax.random.key(0))
-    _, timesteps = play(pole, state, [jnp.int32(0)] * 60)
-    done = [bool(timestep.done) for timestep in timesteps]
-    ended = done.index(True)
-    assert bool(timesteps[ended].terminated) and not bool(timesteps[ended].truncated)
-
-    pendulum = control("Pendulum")()
-    state, _ = pendulum.init(jax.random.key(0))
-    _, timesteps = play(pendulum, state, [jnp.zeros(1)] * pendulum.time_limit())
-    assert not any(bool(timestep.done) for timestep in timesteps[:-1])
-    assert bool(timesteps[-1].truncated) and not bool(timesteps[-1].terminated)
 
 
 def cartpole(num_envs=4):

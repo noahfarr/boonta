@@ -75,9 +75,6 @@ jaxmarl = [
 jaxtari = [
     "jaxtari",
 ]
-jaxued = [
-    "jaxued",
-]
 jumanji = [
     "jumanji",
 ]
@@ -208,7 +205,6 @@ carbs = { git = "https://github.com/imbue-ai/carbs.git" }
 hydra-slurmpilot-launcher = { git = "https://github.com/noahfarr/hydra-slurmpilot-launcher.git" }
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
-jaxued = { git = "https://github.com/DramaCow/jaxued", rev = "0f8f1284677375b889e4f13a32c9617cd009f8c4" }
 lox = { git = "https://github.com/huterguier/lox", rev = "7549cdf67848fc75d10eaf513b8b5413d1cb569f" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
 performax = { git = "https://github.com/noahfarr/performax", rev = "f22adf27970a4bfff51d364e757e47be6b0a62ee" }

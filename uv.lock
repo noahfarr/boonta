@@ -1097,9 +1097,6 @@ jaxmarl = [
 jaxtari = [
     { name = "jaxtari" },
 ]
-jaxued = [
-    { name = "jaxued" },
-]
 jumanji = [
     { name = "jumanji" },
 ]
@@ -1201,7 +1198,6 @@ requires-dist = [
     { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux'", specifier = ">=0.10.2" },
     { name = "jaxmarl", marker = "extra == 'jaxmarl'" },
     { name = "jaxtari", marker = "extra == 'jaxtari'", git = "https://github.com/k4ntz/JAXtari" },
-    { name = "jaxued", marker = "extra == 'jaxued'", git = "https://github.com/DramaCow/jaxued?rev=0f8f1284677375b889e4f13a32c9617cd009f8c4" },
     { name = "jinja2", marker = "extra == 'huggingface'", specifier = ">=3.1" },
     { name = "joblib", marker = "extra == 'wandb'", specifier = ">=1.0" },
     { name = "jumanji", marker = "extra == 'jumanji'" },
@@ -1240,7 +1236,7 @@ requires-dist = [
     { name = "wandb", marker = "extra == 'wandb'", specifier = ">=0.28.0" },
     { name = "xminigrid", marker = "extra == 'xland-minigrid'" },
 ]
-provides-extras = ["ale", "benchmark", "bluffjax", "brax", "chat", "craftax", "gymnax", "hangar", "huggingface", "isaaclab", "isaaclab-arena", "jaxmarl", "jaxtari", "jaxued", "jumanji", "kinetix", "libero", "mapox", "minari", "minatar", "mujoco-playground", "pynes", "slurm", "tensorboard", "trackio", "trueskill", "wandb", "xland-minigrid"]
+provides-extras = ["ale", "benchmark", "bluffjax", "brax", "chat", "craftax", "gymnax", "hangar", "huggingface", "isaaclab", "isaaclab-arena", "jaxmarl", "jaxtari", "jumanji", "kinetix", "libero", "mapox", "minari", "minatar", "mujoco-playground", "pynes", "slurm", "tensorboard", "trackio", "trueskill", "wandb", "xland-minigrid"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -5300,20 +5296,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/91/c1/091b8852bd7cbf50bd655543c8506033cf4029300c67f8c176c1286879a9/jaxtyping-0.3.11.tar.gz", hash = "sha256:b09c14acf6686feb9e0df5b0d8c6e7c5b6f8d36bf059ee54cd522a186c2ef050", size = 46489, upload-time = "2026-06-13T18:35:23.167Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/38/c66bbdc5047f4776c2bd3e47e5295a350e3fa44d5b8942105e71c2a876a0/jaxtyping-0.3.11-py3-none-any.whl", hash = "sha256:8a4bedc4e3f963fa82df41bd13c7ebc2bad925601eb48614c65798f21329d4e3", size = 56593, upload-time = "2026-06-13T18:35:22.01Z" },
-]
-
-[[package]]
-name = "jaxued"
-version = "0.0.2"
-source = { git = "https://github.com/DramaCow/jaxued?rev=0f8f1284677375b889e4f13a32c9617cd009f8c4#0f8f1284677375b889e4f13a32c9617cd009f8c4" }
-dependencies = [
-    { name = "chex" },
-    { name = "flax" },
-    { name = "gymnax" },
-    { name = "jax", marker = "sys_platform == 'darwin' or sys_platform == 'linux' or (extra == 'extra-6-boonta-brax' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-trackio') or (extra == 'extra-6-boonta-isaaclab' and extra == 'group-6-boonta-sweep') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-libero' and extra == 'extra-6-boonta-mujoco-playground')" },
-    { name = "jax", marker = "sys_platform == 'darwin' or (extra == 'extra-6-boonta-brax' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-trackio') or (extra == 'extra-6-boonta-isaaclab' and extra == 'group-6-boonta-sweep') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-libero' and extra == 'extra-6-boonta-mujoco-playground')" },
-    { name = "jax", extra = ["cuda12"], marker = "sys_platform == 'linux' or (extra == 'extra-6-boonta-brax' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-isaaclab-arena') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-jaxtari') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-mapox') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-isaaclab' and extra == 'extra-6-boonta-trackio') or (extra == 'extra-6-boonta-isaaclab' and extra == 'group-6-boonta-sweep') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-libero') or (extra == 'extra-6-boonta-isaaclab-arena' and extra == 'extra-6-boonta-slurm') or (extra == 'extra-6-boonta-libero' and extra == 'extra-6-boonta-mujoco-playground')" },
-    { name = "numpy" },
 ]
 
 [[package]]

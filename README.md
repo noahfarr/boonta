@@ -75,7 +75,7 @@ The same run from the command line is `uv run boonta train algorithm=ppo environ
 **Environments**
 - Control: [Gymnax](https://github.com/RobertTLange/gymnax), [Brax](https://github.com/google/brax), [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground), [Isaac Lab](https://github.com/isaac-sim/IsaacLab), [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO)
 - Grid worlds and open-ended: [Jumanji](https://github.com/instadeepai/jumanji), [XLand-MiniGrid](https://github.com/dunnolab/xland-minigrid), [Craftax](https://github.com/MichaelTMatthews/Craftax)
-- Levels: [Kinetix](https://github.com/FLAIROx/Kinetix), boonta's own maze (`dune_sea/maze`), classic control from [JaxUED](https://github.com/DramaCow/jaxued)
+- Levels: [Kinetix](https://github.com/FLAIROx/Kinetix), boonta's own maze (`dune_sea/maze`)
 - Multi-agent: [JaxMARL](https://github.com/FLAIROx/JaxMARL), [Mapox](https://github.com/gabe00122/mapox), [BluffJAX](https://github.com/AryamanReddi99/bluffjax), [ConnectX](https://www.kaggle.com/competitions/connectx)
 - Games: [Atari](https://github.com/Farama-Foundation/Arcade-Learning-Environment), [JAXtari](https://github.com/k4ntz/JAXtari), Pokémon Red on [Peanut-GB](https://github.com/deltabeard/Peanut-GB), Super Mario Bros., Wordle
 - Anything else: [Gymnasium](https://github.com/Farama-Foundation/Gymnasium) vector environments
