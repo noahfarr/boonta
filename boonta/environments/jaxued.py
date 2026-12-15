@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from functools import cached_property
 from typing import Any
 
 import jax
@@ -94,6 +95,16 @@ class JaxUED(Environment):
 
 
 class Maze(JaxUED):
+    @cached_property
+    def _renderer(self) -> Any:
+        from jaxued.environments.maze import MazeRenderer
+
+        return MazeRenderer(self._env)
+
+    def render(self, state: Any) -> Array:
+        state = getattr(state, "unwrapped", state)
+        return self._renderer.render_state(state, self._params)
+
     def start(self, level: PyTree, key: Key) -> Any:
         return self.settle(self._env.init_state_from_level(level))
 

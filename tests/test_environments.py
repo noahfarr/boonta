@@ -842,6 +842,23 @@ def recipe_stack(game):
     return lambda: RecordEpisodeStatistics(UED(SameStepAutoReset(game(), NUM_ENVS)))
 
 
+@JAXUED
+def test_the_maze_draws_one_environment_through_the_recipe_stack():
+    environment = recipe_stack(maze)()
+    state, _ = environment.init(jax.random.key(0))
+    frame = np.asarray(environment.render(jax.tree.map(lambda leaf: leaf[0], state)))
+    next_state, _ = environment.step(jax.random.key(1), state, idle(environment))
+    next_frame = np.asarray(
+        environment.render(jax.tree.map(lambda leaf: leaf[0], next_state))
+    )
+
+    assert frame.dtype == np.uint8 and next_frame.dtype == np.uint8
+    _, _, channels = frame.shape
+    assert channels == 3
+    assert next_frame.shape == frame.shape
+    assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
+
+
 JAXUED_STACKS = [
     *GAMES,
     *[
