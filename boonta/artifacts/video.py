@@ -52,7 +52,11 @@ class Video(Artifact):
             with jax.set_mesh(None):
                 state, key = jax.device_put(
                     (
-                        actor.board(state.algorithm_state, state.pit_state, state.step),
+                        actor.replace(
+                            algorithm_state=state.algorithm_state,
+                            pit_state=state.pit_state,
+                            step=state.step,
+                        ),
                         key,
                     ),
                     SingleDeviceSharding(device),
