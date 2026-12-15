@@ -13,26 +13,26 @@ from .wrapper import Wrapper, WrapperState
 class UEDState(WrapperState):
     theta: PyTree = struct.field(metadata={"partition_spec": P()})
     weights: Array
-    restarting: Array
-    playing: Array
+    restart_mask: Array
+    level_indices: Array
 
 
-def _tag_theta(timestep: Timestep, playing: Array) -> Timestep:
-    return timestep.replace(info={**(timestep.info or {}), "theta": playing})
+def _tag_theta(timestep: Timestep, level_indices: Array) -> Timestep:
+    return timestep.replace(info={**(timestep.info or {}), "theta": level_indices})
 
 
 class UED(Wrapper):
     def init(self, key: Key) -> tuple[UEDState, Timestep]:
         env_state, timestep = self._env.init(key)
-        playing = jnp.full(self.num_envs, -1, jnp.int32)
+        level_indices = jnp.full(self.num_envs, -1, jnp.int32)
         state = UEDState(
             env_state,
             theta=None,
             weights=None,
-            restarting=jnp.zeros(self.num_envs, bool),
-            playing=playing,
+            restart_mask=jnp.zeros(self.num_envs, bool),
+            level_indices=level_indices,
         )
-        return state, _tag_theta(timestep, playing)
+        return state, _tag_theta(timestep, level_indices)
 
     def step(
         self, key: Key, state: UEDState, action: Array
@@ -40,11 +40,11 @@ class UED(Wrapper):
         env_state, timestep = self._env.step(key, state.env_state, action)
         if state.theta is None:
             state = state.replace(
-                env_state=env_state, restarting=jnp.zeros(self.num_envs, bool)
+                env_state=env_state, restart_mask=jnp.zeros(self.num_envs, bool)
             )
-            return state, _tag_theta(timestep, state.playing)
+            return state, _tag_theta(timestep, state.level_indices)
         done = timestep.done.reshape(self.num_envs, -1).all(axis=-1)
-        cut = ~done & (state.restarting | (state.playing < 0))
+        cut = ~done & (state.restart_mask | (state.level_indices < 0))
         starting = done | cut
         drawn = jax.random.categorical(
             jax.random.fold_in(key, 1), jnp.log(state.weights)
@@ -72,12 +72,12 @@ class UED(Wrapper):
             broadcast(cut, timestep.truncated) & ~timestep.terminated
         )
         timestep = _tag_theta(
-            timestep.replace(obs=obs, truncated=truncated), state.playing
+            timestep.replace(obs=obs, truncated=truncated), state.level_indices
         )
         state = state.replace(
             env_state=env_state,
-            restarting=jnp.zeros(self.num_envs, bool),
-            playing=jnp.where(starting, drawn, state.playing),
+            restart_mask=jnp.zeros(self.num_envs, bool),
+            level_indices=jnp.where(starting, drawn, state.level_indices),
         )
         return state, timestep
 
@@ -105,6 +105,6 @@ class UED(Wrapper):
             )
         if restart is not None:
             state = state.replace(
-                restarting=state.restarting | jnp.asarray(restart, bool)
+                restart_mask=state.restart_mask | jnp.asarray(restart, bool)
             )
         return state

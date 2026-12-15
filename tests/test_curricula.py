@@ -312,7 +312,7 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     sizes = np.asarray(logs["buffer/num_levels"])
     assert sizes.ravel()[-1] == 4
     assert (np.asarray(logs["mu/fraction"]) > 0).any()
-    played_levels = np.asarray(state.environment_state.env_state.playing)
+    played_levels = np.asarray(state.environment_state.env_state.level_indices)
     assert np.all(played_levels >= 0)
     assert int(state.pit_state.num_levels) == 4
 

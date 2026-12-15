@@ -786,8 +786,8 @@ def test_the_pool_stays_replicated_inside_a_sharded_state():
     specs = get_partition_spec(state, P("data"))
     assert jax.tree.leaves(specs.theta) == [P()]
     assert specs.weights == P("data")
-    assert specs.restarting == P("data")
-    assert specs.playing == P("data")
+    assert specs.restart_mask == P("data")
+    assert specs.level_indices == P("data")
 
 
 JAXUED = pytest.mark.skipif(
