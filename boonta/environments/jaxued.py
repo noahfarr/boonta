@@ -16,17 +16,6 @@ def _strong_leaf(leaf: Any) -> Array:
     return jnp.asarray(leaf, jnp.asarray(leaf).dtype)
 
 
-def _unrenderable(state: Any, params: Any) -> Array:
-    raise NotImplementedError
-
-
-def _inferred_space(leaf) -> Space:
-    if jnp.issubdtype(leaf.dtype, jnp.integer):
-        bounds = jnp.iinfo(leaf.dtype)
-        return Space(leaf.shape, leaf.dtype, bounds.min, bounds.max)
-    return Space(leaf.shape, leaf.dtype, -jnp.inf, jnp.inf)
-
-
 def _convert_space(space) -> Space:
     from gymnax.environments import spaces as gymnax_spaces
 
@@ -41,7 +30,7 @@ class JaxUED(Environment):
         env,
         params,
         sample: Callable[[Key], PyTree],
-        render: Callable[[Any, Any], Array] = _unrenderable,
+        render: Callable[[Any, Any], Array] | None = None,
     ):
         self._env = env
         self._params = params
@@ -104,10 +93,19 @@ class JaxUED(Environment):
     def observation_space(self) -> PyTree:
         if hasattr(self._env, "observation_space"):
             return _convert_space(self._env.observation_space(self._params))
+
+        def space(leaf) -> Space:
+            if jnp.issubdtype(leaf.dtype, jnp.integer):
+                bounds = jnp.iinfo(leaf.dtype)
+                return Space(leaf.shape, leaf.dtype, bounds.min, bounds.max)
+            return Space(leaf.shape, leaf.dtype, -jnp.inf, jnp.inf)
+
         _, timestep = jax.eval_shape(self.init, jax.random.key(0))
-        return jax.tree.map(_inferred_space, timestep.obs)
+        return jax.tree.map(space, timestep.obs)
 
     def render(self, state: Any) -> Array:
+        if self._render is None:
+            return super().render(state)
         return self._render(getattr(state, "unwrapped", state), self._params)
 
     def action_space(self) -> Space:
