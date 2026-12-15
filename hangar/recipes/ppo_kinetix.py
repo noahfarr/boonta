@@ -116,11 +116,7 @@ recipe(
                     "generate_level": {
                         "_target_": "boonta.environments.kinetix.level_sampler",
                     },
-                    "success": {
-                        "_target_": "boonta.curricula.sgs.info_flag",
-                        "_partial_": True,
-                        "key": "GoalR",
-                    },
+                    "success_key": "GoalR",
                 },
             },
         },

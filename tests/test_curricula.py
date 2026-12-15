@@ -1,6 +1,5 @@
 import operator
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 
 import flax.linen as nn
@@ -30,7 +29,7 @@ from boonta.curricula.plr import (
     maximum_monte_carlo,
     positive_value_loss,
 )
-from boonta.curricula.sgs import SGS, info_flag, return_above
+from boonta.curricula.sgs import SGS
 from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
@@ -334,7 +333,8 @@ def sgs_pit(
     target=0.5,
     concentration=2.0,
     epsilon=1e-4,
-    success=return_above,
+    threshold=0.0,
+    success_key=None,
 ):
     return SGS(
         None,
@@ -345,7 +345,8 @@ def sgs_pit(
         concentration=concentration,
         epsilon=epsilon,
         generate_level=lambda key: jax.random.uniform(key),
-        success=success,
+        threshold=threshold,
+        success_key=success_key,
     )
 
 
@@ -453,7 +454,7 @@ def test_sgs_carries_partial_returns_across_rollouts_and_supports_info_flag():
         num_levels=2,
         num_envs=2,
         window=4,
-        success=partial(return_above, threshold=1.5),
+        threshold=1.5,
     )
     buffer = pit.init(jax.random.key(0), None)
     buffer, added = pit.record(
@@ -473,7 +474,7 @@ def test_sgs_carries_partial_returns_across_rollouts_and_supports_info_flag():
         num_levels=2,
         num_envs=2,
         window=4,
-        success=partial(info_flag, key="GoalR"),
+        success_key="GoalR",
     )
     buf = flagged.init(jax.random.key(0), None)
     buf, _ = flagged.record(

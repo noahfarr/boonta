@@ -7,25 +7,13 @@ import lox
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
-from boonta import Timestep, Trajectory
+from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
 from boonta.podracers.podracer import Lap, Pit
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
-
-
-def return_above(
-    episode_returns: Array, timesteps: Timestep, threshold: float = 0.0
-) -> Array:
-    return episode_returns > threshold
-
-
-def info_flag(
-    episode_returns: Array, timesteps: Timestep, key: str = "success"
-) -> Array:
-    return jnp.asarray(timesteps.info[key], jnp.float32) > 0.0
 
 
 @struct.dataclass
@@ -48,7 +36,8 @@ class SGS(Pit):
     concentration: float
     epsilon: float
     generate_level: Callable[[Key], PyTree]
-    success: Callable[[Array, Timestep], Array] = return_above
+    threshold: float = 0.0
+    success_key: str | None = None
 
     def success_rates(self, buffer: SuccessBuffer) -> Array:
         filled = jnp.minimum(buffer.counts, self.window)
@@ -89,8 +78,14 @@ class SGS(Pit):
         episode_returns, completed = jax.lax.scan(
             accumulate, buffer.episode_returns, (rewards, dones)
         )
+        signal = (
+            jnp.asarray(steps.info[self.success_key], jnp.float32)
+            if self.success_key is not None
+            else completed
+        )
         outcomes = (
-            jnp.asarray(self.success(completed, steps), jnp.float32)
+            (signal > self.threshold)
+            .astype(jnp.float32)
             .reshape(num_steps, num_envs, -1)
             .mean(axis=-1)
         )
@@ -194,7 +189,8 @@ def make(
     target: float = 0.5,
     concentration: float = 2.0,
     epsilon: float = 1e-4,
-    success: Callable[[Array, Timestep], Array] = return_above,
+    threshold: float = 0.0,
+    success_key: str | None = None,
     **kwargs,
 ) -> tuple[Algorithm, UED, SGS, Lap]:
     pit = SGS(
@@ -206,6 +202,7 @@ def make(
         concentration=concentration,
         epsilon=epsilon,
         generate_level=generate_level,
-        success=success,
+        threshold=threshold,
+        success_key=success_key,
     )
     return algorithm, pit.environment, pit, Lap()

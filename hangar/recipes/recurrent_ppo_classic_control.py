@@ -224,23 +224,17 @@ recipe(
             },
             "jaxued/cartpole": {
                 "curriculum": {
-                    "success": {
-                        "threshold": 475.0,
-                    },
+                    "threshold": 475.0,
                 },
             },
             "jaxued/acrobot": {
                 "curriculum": {
-                    "success": {
-                        "threshold": -100.0,
-                    },
+                    "threshold": -100.0,
                 },
             },
             "jaxued/pendulum": {
                 "curriculum": {
-                    "success": {
-                        "threshold": -200.0,
-                    },
+                    "threshold": -200.0,
                 },
             },
         },

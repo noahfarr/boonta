@@ -306,8 +306,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
 
     sgs = configure("ppo", "kinetix/holdout_m", "curriculum=sgs")
     assert sgs.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/sgs"
-    assert sgs.curriculum.success._target_ == "boonta.curricula.sgs.info_flag"
-    assert sgs.curriculum.success.key == "GoalR"
+    assert sgs.curriculum.success_key == "GoalR"
     with pytest.raises(
         MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/sgs"
     ):
@@ -315,7 +314,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     sgs_maze = configure("recurrent_ppo", "jaxued/maze", "curriculum=sgs")
     assert sgs_maze.hydra.runtime.choices.recipe == "recurrent_ppo/jaxued/maze/sgs"
     sgs_cartpole = configure("recurrent_ppo", "jaxued/cartpole", "curriculum=sgs")
-    assert sgs_cartpole.curriculum.success.threshold == 475.0
+    assert sgs_cartpole.curriculum.threshold == 475.0
 
 
 @pytest.mark.parametrize("overrides, seed", [((), 0), (("hydra.job.num=3",), 3)])
