@@ -45,6 +45,33 @@ class Gaussian(nn.Module):
         return distributions.gaussian(self.layer(x, **kwargs), temperature)
 
 
+class SquashedDeterministic(nn.Module):
+    layer: nn.Module
+
+    def setup(self):
+        nn.share_scope(self, self.layer)
+
+    def __call__(
+        self, x: Array, temperature: float | Array, **kwargs
+    ) -> distrax.Transformed:
+        return distributions.squashed_deterministic(self.layer(x, **kwargs))
+
+
+class FixedGaussian(nn.Module):
+    layer: nn.Module
+    scale: float
+
+    def setup(self):
+        nn.share_scope(self, self.layer)
+
+    def __call__(
+        self, x: Array, temperature: float | Array, **kwargs
+    ) -> distrax.MultivariateNormalDiag:
+        return distributions.fixed_gaussian(
+            self.layer(x, **kwargs), self.scale, temperature
+        )
+
+
 class SquashedGaussian(nn.Module):
     layer: nn.Module
 
