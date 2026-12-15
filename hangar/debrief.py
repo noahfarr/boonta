@@ -74,4 +74,4 @@ class Debrief(Callback):
                 "boonta evaluate -m",
                 [f"checkpoint={','.join(checkpoints)}", *overrides],
             )
-            print(f"\nEvaluate these runs with:\n\n  {command}\n", flush=True)
+            print(f"\nEvaluate this multirun with:\n\n  {command}\n", flush=True)
