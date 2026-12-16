@@ -26,7 +26,6 @@ from .episode_buffer import (
     validate,
     window,
 )
-from .layout import pin
 
 
 def importance_weights(probabilities: Array, size: int, beta: float = 0.4) -> Array:
@@ -71,12 +70,10 @@ def add(
         f"write would overwrite itself."
     )
     positions = (jnp.arange(length) + state.current_index) % time
-    experience = pin(
-        jax.tree.map(
-            lambda stored, added: stored.at[:, positions].set(added),
-            state.experience,
-            batch,
-        )
+    experience = jax.tree.map(
+        lambda stored, added: stored.at[:, positions].set(added),
+        state.experience,
+        batch,
     )
 
     fresh = (positions[None, :] + jnp.arange(size)[:, None] * time).reshape(-1)

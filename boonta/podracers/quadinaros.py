@@ -13,7 +13,14 @@ from jax.sharding import auto_axes
 from boonta import Timestep
 from boonta.algorithms import Algorithm
 from boonta.datasets import Dataset, DatasetState
-from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
+from boonta.utils import (
+    Array,
+    Key,
+    PyTree,
+    canonicalize_dtype,
+    get_partition_spec,
+    keep_layout,
+)
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Pit
@@ -135,7 +142,10 @@ class Quadinaros:
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
-                auto_axes(step, out_sharding=partition_spec)(state, key),
+                keep_layout(
+                    auto_axes(step, out_sharding=partition_spec)(state, key),
+                    partition_spec,
+                ),
                 None,
             ),
             state,

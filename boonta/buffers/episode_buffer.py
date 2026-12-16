@@ -13,8 +13,6 @@ from flashbax.buffers.trajectory_buffer import (
 
 from boonta.utils import Array, Key
 
-from .layout import pin
-
 
 def episode_starts(experience: Experience) -> Array:
     timesteps, *_ = experience
@@ -98,8 +96,7 @@ def make_episode_buffer(
     def add(
         state: TrajectoryBufferState, experience: Experience
     ) -> TrajectoryBufferState:
-        state = buffer.add(state, experience)
-        return state.replace(experience=pin(state.experience))
+        return buffer.add(state, experience)
 
     def sample(state: TrajectoryBufferState, key: Key) -> TrajectoryBufferSample:
         size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)

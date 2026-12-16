@@ -1,8 +1,10 @@
 import dataclasses
+from functools import partial
 
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
+from jax.experimental.layout import Layout, with_layout_constraint
 from jax.sharding import AxisType, Mesh
 from jax.sharding import PartitionSpec as P
 
@@ -60,3 +62,14 @@ def get_partition_spec(tree, spec: P = P()):
             isinstance(node, nn.Partitioned) or dataclasses.is_dataclass(node)
         ),
     )
+
+
+def keep_layout(tree, partition_spec):
+    def pin(leaf):
+        if jax.dtypes.issubdtype(leaf.dtype, jax.dtypes.extended):
+            return leaf
+        return with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim))))
+
+    return jax.shard_map(
+        partial(jax.tree.map, pin), in_specs=(partition_spec,), out_specs=partition_spec
+    )(tree)
