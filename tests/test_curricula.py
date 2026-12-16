@@ -1,5 +1,6 @@
 import operator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import flax.linen as nn
@@ -920,7 +921,9 @@ def build_sac_league(num_envs: int):
         alpha_optimizer=optax.adam(1e-3),
     )
 
-    template = actor.init(jax.random.key(0), jnp.zeros((1, 4)), temperature=0.0)
+    template = jax.jit(partial(actor.init, temperature=0.0))(
+        jax.random.key(0), jnp.zeros((1, 4))
+    )
     learners = [
         MainPlayer(max_rounds=2),
         MainExploiter(max_rounds=2, min_winrate=None),
@@ -1275,7 +1278,7 @@ def test_the_population_learns_the_rock_paper_scissors_cycle_from_a_rock_sink():
         num_envs=256,
         groups=32,
         sink="rock",
-        load=lambda _: rock(template),
+        load=lambda _: jax.device_get(rock(template)),
         solve_interval=5,
     )
     state = podracer.init(jax.random.key(0))
