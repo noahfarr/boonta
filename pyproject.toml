@@ -169,8 +169,8 @@ constraint-dependencies = [
     "mujoco-mjx<4",
 ]
 override-dependencies = [
-    "jax[cpu]>=0.11,<0.12; sys_platform == 'darwin'",
-    "jax[cuda12]>=0.11,<0.12; sys_platform == 'linux'",
+    "jax[cpu]>=0.11,<0.13; sys_platform == 'darwin'",
+    "jax[cuda12]>=0.11,<0.13; sys_platform == 'linux'",
     "flax>=0.12.7",
     "jaxtyping>=0.3.5",
     "scipy>=1.14",
@@ -204,7 +204,7 @@ carbs = { git = "https://github.com/imbue-ai/carbs.git" }
 hydra-slurmpilot-launcher = { git = "https://github.com/noahfarr/hydra-slurmpilot-launcher.git" }
 isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
-lox = { git = "https://github.com/huterguier/lox", rev = "7549cdf67848fc75d10eaf513b8b5413d1cb569f" }
+lox = { git = "https://github.com/huterguier/lox", rev = "55a20821302c89994312c2a4ef32afcfdbe54736" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
 pynes = { git = "ssh://git@github.com/noahfarr/pynes.git", rev = "150735eb55be0b0e46da226ff308cfde8fc875ac" }
 slurmpilot = { git = "https://github.com/noahfarr/slurmpilot.git", branch = "feat/spignore" }

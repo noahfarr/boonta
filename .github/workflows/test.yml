@@ -33,10 +33,15 @@ jobs:
             args: tests/test_algorithms.py -m slow -k "not test_learns"
           - name: slow-integration
             args: --ignore=tests/test_algorithms.py -m slow
+          - name: fast-jax-0.11
+            args: -m "not slow"
+            jax: "0.11.2"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
       - run: uv sync --extra hangar
-      - run: uv run pytest ${{ matrix.args }} -q
+      - if: matrix.jax
+        run: uv pip install "jax[cuda12]==${{ matrix.jax }}"
+      - run: uv run --no-sync pytest ${{ matrix.args }} -q

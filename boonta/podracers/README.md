@@ -50,7 +50,7 @@ Every array's layout is part of its type, and it is declared in two places:
 - `init` nests its body as `init_fn`, traces it with `jax.eval_shape` to read the layout, and runs it in a `jax.sharding.auto_axes` region with that layout, so each device builds only its own share. Two labelled 4096×4096 layers with Adam on a 2×2 mesh take 48 MiB per device this way instead of 192 MiB. The trace runs in an auto region too, because Flax's labels constrain the weights they create, and under explicit axes a constraint is an assertion.
 - `train` and `evaluate` run each update in an `auto_axes` region that returns the state in the layout its types carry, read once with `jax.typeof(leaf).sharding.spec`. Environments, algorithms and networks run in auto mode and know nothing about devices, and a scan's state cannot drift into a layout XLA chose.
 - `quadinaros` hands its dataset to `init` already split over `data`, so no device ever holds all of it.
-- `sebulba`'s actor threads run without a mesh, because `jax.set_mesh` holds per thread, so their arrays are placed with `SingleDeviceSharding`.
+- `sebulba`'s actor threads run without a mesh, because `jax.set_mesh` holds per thread, so their arrays are placed with `make_single_device_sharding`.
 
 A label that cannot split a dimension evenly fails in `init` with JAX's own error.
 
