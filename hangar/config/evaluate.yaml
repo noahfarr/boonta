@@ -8,9 +8,6 @@ param_dtype: float32
 loggers: {}
 artifacts: {}
 
-environment:
-  num_envs: 64
-
 mesh:
   _target_: boonta.utils.mesh
   offset: 0
