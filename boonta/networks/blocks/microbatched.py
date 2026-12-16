@@ -24,6 +24,14 @@ class Microbatched(Block):
             )
         num_microbatches = batch_size // self.microbatch_size
 
+        def split(leaf: Array) -> Array:
+            _, *shape = leaf.shape
+            return leaf.reshape(num_microbatches, self.microbatch_size, *shape)
+
+        def merge(leaf: Array) -> Array:
+            _, _, *shape = leaf.shape
+            return leaf.reshape(batch_size, *shape)
+
         def body(block, _, inputs):
             carry, x, done, kwargs = inputs
             return None, block(carry, x, done, **kwargs)
@@ -36,16 +44,9 @@ class Microbatched(Block):
         )(
             self.block,
             None,
-            jax.tree.map(
-                lambda leaf: leaf.reshape(
-                    num_microbatches, self.microbatch_size, *leaf.shape[1:]
-                ),
-                (carry, x, done, kwargs),
-            ),
+            jax.tree.map(split, (carry, x, done, kwargs)),
         )
-        return jax.tree.map(
-            lambda leaf: leaf.reshape(batch_size, *leaf.shape[2:]), outputs
-        )
+        return jax.tree.map(merge, outputs)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
