@@ -88,7 +88,7 @@ def main(cfg):
             logger.log(monitor.metrics(num_steps=0), steps=jnp.array([0, 0]))
             log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
 
-        window, returns = [], []
+        total, count = 0.0, 0
         for epoch in range(int(state.step) // podracer.batch_size, num_epochs):
             monitor.start()
             state, logs = podracer.train(
@@ -102,16 +102,14 @@ def main(cfg):
                 for name, value in logs.items()
             } | monitor.metrics(num_steps=podracer.batch_size)
             logger.log(data, steps=np.array([step - podracer.batch_size, step]))
-            window.append(logs)
-            if cfg.metric in data:
-                returns.append(np.asarray(data[cfg.metric]))
-
+            value = float(np.asarray(data.get(cfg.metric, np.nan)).mean())
+            if np.isfinite(value):
+                total, count = total + value, count + 1
             if (epoch + 1) % artifact_interval == 0 or epoch == num_epochs - 1:
-                logs = jax.tree.map(lambda *values: jnp.stack(values), *window)
                 log_artifacts(jax.random.fold_in(artifact_key, step), state, logs, step)
-                if returns and np.isfinite(returns).any():
-                    scores.append(float(np.nanmean(returns)))
-                window, returns = [], []
+                if count:
+                    scores.append(total / count)
+                total, count = 0.0, 0
     finally:
         podracer.close(state)
         logger.finish()
