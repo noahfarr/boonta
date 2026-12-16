@@ -304,7 +304,7 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             "environment.num_envs=8",
             "podracer.rollout_length=4",
             "algorithm.num_minibatches=1",
-            "artifact_interval=64",
+            "num_artifacts=2",
             "num_steps=128",
             "hydra.sweeper.members=2",
             "hydra.sweeper.seeds=1",

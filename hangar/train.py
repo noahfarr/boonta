@@ -36,6 +36,7 @@ def main(cfg):
         f"({podracer.batch_size} steps). Increase num_steps or decrease num_envs "
         f"or podracer.rollout_length."
     )
+    artifact_interval = max(num_updates // cfg.num_artifacts, 1)
 
     config = OmegaConf.to_container(cfg, resolve=True)
 
@@ -108,10 +109,7 @@ def main(cfg):
             if cfg.metric in data:
                 returns.append(np.asarray(data[cfg.metric]))
 
-            if (
-                step % cfg.artifact_interval < podracer.batch_size
-                or update == num_updates - 1
-            ):
+            if (update + 1) % artifact_interval == 0 or update == num_updates - 1:
                 logs = jax.tree.map(lambda *values: jnp.stack(values), *window)
                 log_artifacts(jax.random.fold_in(artifact_key, step), state, logs, step)
                 if returns and np.isfinite(returns).any():
