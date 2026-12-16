@@ -1,4 +1,5 @@
 import collections
+import dataclasses
 import os
 import re
 import tempfile
@@ -35,7 +36,7 @@ def main(cfg):
     jax.set_mesh(None)
     components = instantiate(cfg.recipe)
     components["algorithm"] = Tracked(
-        components["algorithm"], "algorithm", {"init", "step", "update"}
+        track(components["algorithm"]), "algorithm", {"init", "step", "update"}
     )
     components["environment"] = Tracked(
         components["environment"], "environment", {"init", "step"}
@@ -151,8 +152,8 @@ def profile(directory, fn, state, key):
         module, *_ = dump.name.split(".")
         program = int(module.removeprefix("module_"))
         for kernel, op_name in INSTRUCTION.findall(dump.read_text()):
-            if match := SCOPE.match(op_name):
-                scopes[program, re.sub(r"[.\-]", "_", kernel)] = match.group(1)
+            if scope := part(op_name):
+                scopes[program, re.sub(r"[.\-]", "_", kernel)] = scope
     (path,) = traced.rglob("*.xplane.pb")
     durations = collections.Counter()
     for plane in jax.profiler.ProfileData.from_file(str(path)).planes:
@@ -167,7 +168,47 @@ def profile(directory, fn, state, key):
 
 
 INSTRUCTION = re.compile(r'^ +(?:ROOT )?%?([\w.\-]+) = [^\n]*op_name="([^"]*)"', re.M)
-SCOPE = re.compile(r".*(?:^|/)((?:algorithm|environment|dataset)\.\w+|pit)(?=/|$)")
+SCOPE = re.compile(
+    r"((?:\w+\()*)((?:algorithm|environment|dataset|network|optimizer)\.\w+|pit"
+    r"|advantage_estimator)\)*"
+)
+PARTS = {
+    "network": {"init", "apply", "initialize_carry"},
+    "optimizer": {"init", "update"},
+    "advantage_estimator": set(),
+}
+
+
+def track(algorithm):
+    if not dataclasses.is_dataclass(algorithm) or isinstance(algorithm, type):
+        return algorithm
+    changes = {
+        field.name: Tracked(value, field.name, PARTS[field.name])
+        if field.name in PARTS
+        else track(value)
+        for field in dataclasses.fields(algorithm)
+        if field.init
+        and (value := getattr(algorithm, field.name)) is not None
+        and (field.name in PARTS or hasattr(value, "update") and hasattr(value, "step"))
+    }
+    return dataclasses.replace(algorithm, **changes) if changes else algorithm
+
+
+def part(op_name):
+    owner, inner = None, None
+    for token in op_name.split("/"):
+        if match := SCOPE.fullmatch(token):
+            transforms, name = match.groups()
+            if name.startswith(("network.", "optimizer.", "advantage_estimator")):
+                if name == "network.apply":
+                    backward = "transpose(" in transforms
+                    name = "network.backward" if backward else "network.forward"
+                inner = name
+            else:
+                owner, inner = name, None
+    if owner is None:
+        return None
+    return f"{owner}/{inner}" if inner else owner
 
 
 if __name__ == "__main__":
