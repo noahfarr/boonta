@@ -24,23 +24,18 @@ class PodracerState(Protocol):
     def pit_state(self) -> PyTree: ...
 
     @property
-    def lap_state(self) -> PyTree: ...
-
-    @property
     def step(self) -> Array: ...
 
     def replace(self, **changes) -> Self: ...
 
 
-class Lap:
+class Pit:
     def init(self, key: Key, state: PodracerState) -> PyTree:
         return None
 
     def __call__(self, key: Key, state: PodracerState) -> PodracerState:
         return state
 
-
-class Pit(Lap):
     def update(
         self, state: PyTree, key: Key, trajectory: Trajectory, algorithm_state: PyTree
     ) -> PyTree:

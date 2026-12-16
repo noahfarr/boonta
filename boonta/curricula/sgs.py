@@ -11,7 +11,7 @@ from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 
@@ -203,7 +203,7 @@ def make(
     threshold: float = 0.0,
     success_key: str | None = None,
     **kwargs,
-) -> tuple[Algorithm, UED, SGS, Lap]:
+) -> tuple[Algorithm, UED, SGS]:
     pit = SGS(
         UED(environment),
         num_levels=num_levels,
@@ -217,4 +217,4 @@ def make(
         threshold=threshold,
         success_key=success_key,
     )
-    return algorithm, pit.environment, pit, Lap()
+    return algorithm, pit.environment, pit

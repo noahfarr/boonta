@@ -90,9 +90,9 @@ def make(
     if magnet_coefficient > 0.0:
         agent = Magnet(agent, coefficient=magnet_coefficient, decay=magnet_decay)
 
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+    return {"algorithm": agent, "environment": env, "pit": pit}
 
 
 recipe(

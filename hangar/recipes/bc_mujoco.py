@@ -46,14 +46,13 @@ def make(
         optimizer=optax.adam(learning_rate),
     )
 
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env)
     return {
         "algorithm": agent,
         "environment": env,
         "dataset": datasets.make(**dataset),
         "pit": pit,
-        "lap": lap,
     }
 
 

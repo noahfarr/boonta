@@ -109,13 +109,12 @@ def make(
         ),
     )
     env = TokenInitialization(environment.num_envs, END_OF_TEXT_ID)
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     return {
         "algorithm": agent,
         "environment": env,
         "dataset": offline_dataset,
         "pit": pit,
-        "lap": lap,
     }
 
 

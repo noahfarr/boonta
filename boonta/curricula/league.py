@@ -10,7 +10,7 @@ from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population
 from boonta.algorithms.wrappers.versus import Opponent, Versus, VersusState
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import BufferState, Environment
 
@@ -432,7 +432,7 @@ def make(
     references=(),
     seat: int = 0,
     temperature: float = 1.0,
-) -> tuple[Versus, Environment, League, Lap]:
+) -> tuple[Versus, Environment, League]:
     assert environment.num_agents == 2, (
         f"League seats learners against opponents, so it needs an environment with two agents, "
         f"not {environment.num_agents}."
@@ -460,4 +460,4 @@ def make(
         match_interval=match_interval,
         window=window,
     )
-    return algorithm, environment, pit, Lap()
+    return algorithm, environment, pit

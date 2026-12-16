@@ -292,7 +292,7 @@ class Blink(Dial):
 def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     algorithm = plr_ppo()
     environment = SameStepAutoReset(Blink(), 8)
-    algorithm, environment, pit, lap = plr.make(
+    algorithm, environment, pit = plr.make(
         algorithm,
         environment,
         buffer_size=4,
@@ -306,7 +306,7 @@ def test_plr_fills_its_buffer_beneath_the_episode_statistics():
     )
     environment = RecordEpisodeStatistics(environment)
     jax.set_mesh(mesh(1))
-    podracer = anakin.Anakin(algorithm, environment, rollout_length=8, pit=pit, lap=lap)
+    podracer = anakin.Anakin(algorithm, environment, rollout_length=8, pit=pit)
     state = podracer.init(jax.random.key(0))
     state, logs = podracer.train(state, jax.random.key(1), 12 * podracer.batch_size)
     sizes = np.asarray(logs["buffer/num_levels"])
@@ -548,7 +548,7 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
         return rates[jax.random.randint(key, (), 0, 3)]
 
     environment = SameStepAutoReset(Frontier(), 16)
-    algorithm, environment, pit, lap = sgs.make(
+    algorithm, environment, pit = sgs.make(
         SkillAlgorithm(delta=0.0),
         environment,
         num_levels=3,
@@ -560,7 +560,7 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
     )
     environment = RecordEpisodeStatistics(environment)
     jax.set_mesh(mesh(1))
-    podracer = anakin.Anakin(algorithm, environment, rollout_length=1, pit=pit, lap=lap)
+    podracer = anakin.Anakin(algorithm, environment, rollout_length=1, pit=pit)
     state = podracer.init(jax.random.key(0))
     state = jax.jit(lambda key, state: pit(key, state))(
         jax.random.key(3),
@@ -668,7 +668,7 @@ class DuelEnv(Environment):
 
 def build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, **kwargs):
     jax.set_mesh(mesh(1))
-    roster, env, pit, lap = league.make(
+    roster, env, pit = league.make(
         oracle or SkillAlgorithm(),
         DuelEnv(num_envs=num_envs, horizon=2),
         learners=learners,
@@ -676,7 +676,7 @@ def build_duel(learners, num_envs=16, capacity=8, references=(), oracle=None, **
         references=references,
         **kwargs,
     )
-    return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
+    return anakin.Anakin(roster, env, rollout_length=4, pit=pit)
 
 
 def test_event_driven_ewma_never_decays_unplayed_and_counts_self_play_once():
@@ -925,7 +925,7 @@ def build_sac_league(num_envs: int):
         MainPlayer(max_rounds=2),
         MainExploiter(max_rounds=2, min_winrate=None),
     ]
-    roster, env, pit, lap = league.make(
+    roster, env, pit = league.make(
         algorithm,
         TwoAgentSlab(num_envs=num_envs),
         learners=learners,
@@ -937,7 +937,7 @@ def build_sac_league(num_envs: int):
         temperature=0.0,
     )
     jax.set_mesh(mesh(1))
-    return anakin.Anakin(roster, env, rollout_length=4, pit=pit, lap=lap)
+    return anakin.Anakin(roster, env, rollout_length=4, pit=pit)
 
 
 @pytest.mark.slow
@@ -1129,14 +1129,14 @@ def build_neupl(num_envs=128, groups=16, devices=1, **kwargs):
         optimizer=optax.adam(3e-3),
     )
     settings = {"solve_interval": 1, "evaluation_steps": 4, **kwargs}
-    population, environment, pit, lap = neupl.make(
+    population, environment, pit = neupl.make(
         algorithm,
         RockPaperScissors(num_envs),
         size=SIZE,
         groups=groups,
         **settings,
     )
-    return anakin.Anakin(population, environment, rollout_length=4, pit=pit, lap=lap)
+    return anakin.Anakin(population, environment, rollout_length=4, pit=pit)
 
 
 def neupl_policy(state, index):

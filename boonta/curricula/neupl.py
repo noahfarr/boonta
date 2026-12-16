@@ -10,7 +10,7 @@ from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.neural_population import Conditioned, NeuralPopulation
 from boonta.algorithms.wrappers.versus import Opponent, Versus
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
 
@@ -379,7 +379,7 @@ def make(
     tolerance: float = 0.05,
     seat: int = 0,
     temperature: float = 1.0,
-) -> tuple[Versus, Environment, NeuPL, Lap]:
+) -> tuple[Versus, Environment, NeuPL]:
     assert environment.num_agents == 2, (
         f"NeuPL seats learners against opponents, so it needs an environment with two agents, "
         f"not {environment.num_agents}."
@@ -408,4 +408,4 @@ def make(
         tolerance=tolerance,
         temperature=temperature,
     )
-    return algorithm, environment, pit, Lap()
+    return algorithm, environment, pit
