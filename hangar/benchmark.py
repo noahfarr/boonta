@@ -84,13 +84,12 @@ def main(cfg):
         start = time.monotonic()
         state = jax.block_until_ready(podracer.init(init_key))
         logger.log(
-            {"init/compile": compiling, "init/call": time.monotonic() - start}, steps
+            {"init/compile": compiling, "init/latency": time.monotonic() - start}, steps
         )
-        params = getattr(state.algorithm_state, "params", None)
-        if params is not None:
-            logger.log_summary(
-                {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
-            )
+        params = state.algorithm_state.params
+        logger.log_summary(
+            {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
+        )
         calls = {
             "train": (
                 lambda state, key: podracer.train(state, key, podracer.batch_size),
@@ -139,7 +138,11 @@ def measure(call, state, key, num_steps, repeats, monitor):
         if index:
             durations.append(time.monotonic() - start)
     duration = float(np.median(durations))
-    return state, {"compile": compiling, "call": duration, "SPS": num_steps / duration}
+    return state, {
+        "compile": compiling,
+        "latency": duration,
+        "SPS": num_steps / duration,
+    }
 
 
 SCOPE = re.compile(r"benchmark/([^/)]+)")

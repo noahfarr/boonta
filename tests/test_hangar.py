@@ -771,7 +771,7 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
         logged |= json.loads(line)
     for name in ["init", "train", "evaluate"]:
         assert logged[f"{name}/compile"] > 0
-        assert logged[f"{name}/call"] > 0
+        assert logged[f"{name}/latency"] > 0
     for name in ["train", "evaluate"]:
         assert logged[f"{name}/SPS"] > 0
     assert not any("_profile/" in key for key in logged)
