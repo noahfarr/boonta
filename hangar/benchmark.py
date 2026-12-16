@@ -65,8 +65,8 @@ def main(cfg):
                 num_steps,
             ),
         }
-        for name, (call, key, num_steps) in benchmarks.items():
-            state, measured = measure(call, state, key, num_steps, cfg.repeats, monitor)
+        for name, (fn, key, num_steps) in benchmarks.items():
+            state, measured = measure(fn, state, key, num_steps, cfg.repeats, monitor)
             logger.log(
                 {f"{name}/{key}": value for key, value in measured.items()}, steps
             )
@@ -84,12 +84,12 @@ def evaluation_steps(podracer):
     return max(podracer.batch_size // steps_per_round, 1) * steps_per_round
 
 
-def measure(call, state, key, num_steps, repeats, monitor):
+def measure(fn, state, key, num_steps, repeats, monitor):
     first, *keys = jax.random.split(key, repeats + 2)
-    (state, _), compilation, _ = clock(monitor, call, state, first)
+    (state, _), compilation, _ = clock(monitor, fn, state, first)
     latencies = []
     for index, key in enumerate(keys):
-        (state, _), _, latency = clock(monitor, call, state, key)
+        (state, _), _, latency = clock(monitor, fn, state, key)
         if index:
             latencies.append(latency)
     latency = float(np.median(latencies))
@@ -100,10 +100,10 @@ def measure(call, state, key, num_steps, repeats, monitor):
     }
 
 
-def clock(monitor, call, *args):
+def clock(monitor, fn, *args):
     compilation_time = monitor.compilation_time
     start = time.monotonic()
-    result = jax.block_until_ready(call(*args))
+    result = jax.block_until_ready(fn(*args))
     return result, monitor.compilation_time - compilation_time, time.monotonic() - start
 
 
