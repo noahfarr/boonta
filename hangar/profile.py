@@ -150,7 +150,9 @@ class Tracked:
 
 def profile(directory, fn, state, key):
     traced = directory / "trace" / fn.__name__
-    traceable = jax.jit(fn, compiler_options={"xla_gpu_enable_command_buffer": ""})
+    traceable = jax.jit(
+        fn, donate_argnums=0, compiler_options={"xla_gpu_enable_command_buffer": ""}
+    )
     with jax.profiler.trace(str(traced)):
         state, _ = jax.block_until_ready(traceable(state, key))
     scopes = {}

@@ -96,7 +96,7 @@ def make(
 
     def to_action(arguments, cursor):
         def parse(arguments, cursor):
-            text = tokenizer.decode([int(token) for token in arguments[: int(cursor)]])
+            text = tokenizer.decode(np.asarray(arguments)[: int(cursor)].tolist())
             try:
                 number = int(json.loads(text)["arguments"]["number"])
             except Exception:
