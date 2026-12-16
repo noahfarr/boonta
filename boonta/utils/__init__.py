@@ -34,7 +34,7 @@ from .huggingface import (
     load_vocab,
     load_weights,
 )
-from .sharding import get_partition_spec, keep_layout, mesh
+from .sharding import get_partition_spec, mesh
 from .typing import Array, Key, PyTree
 
 __all__ = [
@@ -65,7 +65,6 @@ __all__ = [
     "log_schedule",
     "mesh",
     "get_partition_spec",
-    "keep_layout",
     "permute",
     "place",
     "remove_batch_axis",

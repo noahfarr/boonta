@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import lox
 from flax import struct
+from jax.experimental.layout import Layout, with_layout_constraint
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 
@@ -19,7 +20,6 @@ from boonta.utils import (
     PyTree,
     canonicalize_dtype,
     get_partition_spec,
-    keep_layout,
 )
 from boonta.utils.typing import Environment, EnvState
 
@@ -139,13 +139,20 @@ class Quadinaros:
         partition_spec = jax.tree.map(
             lambda leaf: jax.typeof(leaf).sharding.spec, state
         )
+
+        def pin(leaf: Array) -> Array:
+            if jax.dtypes.issubdtype(leaf.dtype, jax.dtypes.extended):
+                return leaf
+            return with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim))))
+
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
-                keep_layout(
-                    auto_axes(step, out_sharding=partition_spec)(state, key),
-                    partition_spec,
-                ),
+                jax.shard_map(
+                    partial(jax.tree.map, pin),
+                    in_specs=(partition_spec,),
+                    out_specs=partition_spec,
+                )(auto_axes(step, out_sharding=partition_spec)(state, key)),
                 None,
             ),
             state,
