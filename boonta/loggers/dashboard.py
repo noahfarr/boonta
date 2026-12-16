@@ -20,12 +20,7 @@ from boonta.artifacts import Metrics, Text
 from boonta.utils import PyTree
 
 MIN_WIDTH, MAX_WIDTH = 80, 120
-SPEEDS = (
-    ("Overall", "monitor/SPS"),
-    ("Environment", "environment/SPS"),
-    ("Rollout", "rollout/SPS"),
-    ("Update", "update/SPS"),
-)
+SPS = "monitor/SPS"
 SYSTEM = (
     ("GPU", "gpu/utilization", "percent"),
     ("VRAM", "gpu/memory_consumption", "G"),
@@ -204,8 +199,8 @@ class DashboardLogger:
         parts = [f"step {abbreviate(self.step)}"]
         if self.total_timesteps:
             parts[0] += f"/{abbreviate(self.total_timesteps)}"
-        if "monitor/SPS" in self.metrics:
-            parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
+        if SPS in self.metrics:
+            parts.append(f"{abbreviate(self.metrics[SPS])} SPS")
         groups = self.groups()
         if groups:
             parts += [
@@ -216,7 +211,7 @@ class DashboardLogger:
         return " · ".join(parts)
 
     def groups(self) -> dict[str, list[tuple[str, float]]]:
-        shown = {key for _, key in SPEEDS} | {key for _, key, _ in SYSTEM} | {COMPILE}
+        shown = {SPS, COMPILE} | {key for _, key, _ in SYSTEM}
         groups = {}
         for key, value in self.metrics.items():
             if key in shown or "/" not in key or key.startswith("summary/"):
@@ -278,23 +273,18 @@ class DashboardLogger:
             if key.startswith("summary/")
         ]
         run.append(("Steps", abbreviate(self.step)))
-        speed = [
-            (label, abbreviate(self.metrics[key]))
-            for label, key in SPEEDS
-            if key in self.metrics
-        ]
+        if SPS in self.metrics:
+            run.append(("SPS", abbreviate(self.metrics[SPS])))
         if COMPILE in self.metrics:
-            speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
-        sections = [
-            self.section("Run", run, color=0),
-            self.section("Speed", speed, "SPS", color=1),
-            self.section("System", self.system(), color=2),
-        ]
+            run.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
+        sections = [self.section("Run", run, color=0)]
+        if system := self.system():
+            sections.append(self.section("System", system, color=1))
         sections += [
             self.section(
                 name, [(label, number(value)) for label, value in entries], color=index
             )
-            for index, (name, entries) in enumerate(self.groups().items(), start=3)
+            for index, (name, entries) in enumerate(self.groups().items(), start=2)
         ]
         return sections
 
