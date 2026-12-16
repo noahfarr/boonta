@@ -131,7 +131,7 @@ def highway(dtype=None):
 
 
 def microbatched(dtype=None):
-    return Microbatched(gru(dtype), microbatch_size=2)
+    return Microbatched(gru(dtype), microbatch_size=1)
 
 
 def llama_stack(dtype=None):

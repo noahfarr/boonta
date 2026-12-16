@@ -280,9 +280,11 @@ def targets(build, environment, key, boundary, perturbed):
     ).algorithm
     trajectory = rollout(environment, boundary, perturbed)
     first = jax.tree.map(lambda leaf: leaf[0], trajectory.timesteps)
-    state, carry = algorithm.init(jax.random.key(1), first)
+    state, carry = jax.jit(algorithm.init)(jax.random.key(1), first)
     trajectory = trajectory.replace(initial_carry=carry, carry=carry)
-    jax.block_until_ready(algorithm.update(state, jax.random.key(2), trajectory))
+    jax.block_until_ready(
+        jax.jit(algorithm.update)(state, jax.random.key(2), trajectory)
+    )
     jax.effects_barrier()
     trained = 2 if boundary == "terminated" else 1
     before = np.asarray(trajectory.observations[:trained, ..., 0]).ravel().tolist()
@@ -518,7 +520,7 @@ def test_every_algorithm_carries_what_its_layers_write_during_the_update(
         if "optimizer_state" in path and "counts" in path
     ]
 
-    stepped, *_ = podracer.algorithm.step(
+    stepped, *_ = jax.jit(podracer.algorithm.step)(
         state.algorithm_state, state.carry, jax.random.key(2), state.timestep
     )
     evaluated, _ = podracer.evaluate(
