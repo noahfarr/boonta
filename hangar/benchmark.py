@@ -57,15 +57,15 @@ def main(cfg):
 
     start = time.monotonic()
     state = jax.block_until_ready(podracer.init(init_key))
-    results = {"init_seconds": time.monotonic() - start}
-    state, results["training"] = measure(
+    measurements = {"init_seconds": time.monotonic() - start}
+    state, measurements["training"] = measure(
         lambda state, key: podracer.train(state, key, podracer.batch_size),
         state,
         train_key,
         podracer.batch_size,
         cfg.repeats,
     )
-    state, results["evaluation"] = measure(
+    state, measurements["evaluation"] = measure(
         lambda state, key: (state, podracer.evaluate(state, key, num_steps)[1]),
         state,
         evaluate_key,
@@ -79,35 +79,35 @@ def main(cfg):
         for name, profiled in json.loads(
             (directory / "profile.json").read_text()
         ).items():
-            results[name] |= profiled
-    (directory / "benchmark.json").write_text(json.dumps(results, indent=2))
+            measurements[name] |= profiled
+    (directory / "benchmark.json").write_text(json.dumps(measurements, indent=2))
 
     choices = HydraConfig.get().runtime.choices
     print(f"\nboonta benchmark: {choices.algorithm} on {choices.environment}")
-    print(f"\n  init {results['init_seconds']:31.1f} s")
+    print(f"\n  init {measurements['init_seconds']:31.1f} s")
     for name in ["training", "evaluation"]:
-        result = results[name]
+        measurement = measurements[name]
         print(
-            f"\n{name.capitalize()}, {result['num_steps']:,} steps per call, "
+            f"\n{name.capitalize()}, {measurement['num_steps']:,} steps per call, "
             f"median of {cfg.repeats} calls"
         )
-        print(f"  first call, compiling  {result['first_call_seconds']:12.1f} s")
+        print(f"  first call, compiling  {measurement['first_call_seconds']:12.1f} s")
         print(
-            f"  steps per second       {result['steps_per_second']:12,.0f}"
-            f"   ({result['steps_per_second_min']:,.0f} to "
-            f"{result['steps_per_second_max']:,.0f})"
+            f"  steps per second       {measurement['steps_per_second']:12,.0f}"
+            f"   ({measurement['steps_per_second_min']:,.0f} to "
+            f"{measurement['steps_per_second_max']:,.0f})"
         )
-        print(f"  per call               {result['milliseconds']:12.1f} ms")
-        if "components" in result:
+        print(f"  per call               {measurement['milliseconds']:12.1f} ms")
+        if "components" in measurement:
             print("  profile, one call with CUDA graphs off")
-            for component, share in result["components"].items():
+            for component, share in measurement["components"].items():
                 print(f"    {component:28s}{share:7.1%}")
-            print(f"    device busy {result['device_busy']:23.0%} of the call")
+            print(f"    device busy {measurement['device_busy']:23.0%} of the call")
             print("  top kernels")
-            for kernel, share in result["kernels"].items():
+            for kernel, share in measurement["kernels"].items():
                 print(f"    {share:6.1%}  {kernel[:80]}")
-    if "components" in results["training"]:
-        print(f"\nTraces: {Path(results['training']['trace']).parent}")
+    if "components" in measurements["training"]:
+        print(f"\nTraces: {Path(measurements['training']['trace']).parent}")
     elif cfg.profile:
         print("\nNo profile: it needs a GPU.")
 
