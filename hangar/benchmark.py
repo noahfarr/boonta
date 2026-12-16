@@ -49,67 +49,66 @@ def main(cfg):
             check=True,
         )
 
+    from boonta.loggers import MultiLogger
+
     jax.set_mesh(None)
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
+    logger = MultiLogger(
+        [
+            instantiate(
+                v,
+                cfg=OmegaConf.to_container(cfg, resolve=True),
+                _recursive_=False,
+                _convert_="all",
+            )
+            for v in (cfg.loggers or {}).values()
+        ]
+    )
+    steps = np.array([0, 0])
+    profiled = (
+        json.loads((directory / "profile.json").read_text())
+        if (directory / "profile.json").exists()
+        else {}
+    )
     init_key, train_key, evaluate_key = jax.random.split(jax.random.key(cfg.seed), 3)
     num_steps = evaluation_steps(podracer)
 
-    start = time.monotonic()
-    state = jax.block_until_ready(podracer.init(init_key))
-    measurements = {"init_seconds": time.monotonic() - start}
-    state, measurements["training"] = measure(
-        lambda state, key: podracer.train(state, key, podracer.batch_size),
-        state,
-        train_key,
-        podracer.batch_size,
-        cfg.repeats,
-    )
-    state, measurements["evaluation"] = measure(
-        lambda state, key: (state, podracer.evaluate(state, key, num_steps)[1]),
-        state,
-        evaluate_key,
-        num_steps,
-        cfg.repeats,
-    )
-    podracer.close(state)
-    jax.set_mesh(None)
-
-    if (directory / "profile.json").exists():
-        for name, profiled in json.loads(
-            (directory / "profile.json").read_text()
-        ).items():
-            measurements[name] |= profiled
-    (directory / "benchmark.json").write_text(json.dumps(measurements, indent=2))
-
-    choices = HydraConfig.get().runtime.choices
-    print(f"\nboonta benchmark: {choices.algorithm} on {choices.environment}")
-    print(f"\n  init {measurements['init_seconds']:31.1f} s")
-    for name in ["training", "evaluation"]:
-        measurement = measurements[name]
-        print(
-            f"\n{name.capitalize()}, {measurement['num_steps']:,} steps per call, "
-            f"median of {cfg.repeats} calls"
-        )
-        print(f"  first call, compiling  {measurement['first_call_seconds']:12.1f} s")
-        print(
-            f"  steps per second       {measurement['steps_per_second']:12,.0f}"
-            f"   ({measurement['steps_per_second_min']:,.0f} to "
-            f"{measurement['steps_per_second_max']:,.0f})"
-        )
-        print(f"  per call               {measurement['milliseconds']:12.1f} ms")
-        if "components" in measurement:
-            print("  profile, one call with CUDA graphs off")
-            for component, share in measurement["components"].items():
-                print(f"    {component:28s}{share:7.1%}")
-            print(f"    device busy {measurement['device_busy']:23.0%} of the call")
-            print("  top kernels")
-            for kernel, share in measurement["kernels"].items():
-                print(f"    {share:6.1%}  {kernel[:80]}")
-    if "components" in measurements["training"]:
-        print(f"\nTraces: {Path(measurements['training']['trace']).parent}")
-    elif cfg.profile:
-        print("\nNo profile: it needs a GPU.")
+    try:
+        start = time.monotonic()
+        state = jax.block_until_ready(podracer.init(init_key))
+        logger.log({"init/first_call_seconds": time.monotonic() - start}, steps)
+        params = getattr(state.algorithm_state, "params", None)
+        if params is not None:
+            logger.log_summary(
+                {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
+            )
+        calls = {
+            "train": (
+                lambda state, key: podracer.train(state, key, podracer.batch_size),
+                train_key,
+                podracer.batch_size,
+            ),
+            "evaluate": (
+                lambda state, key: (state, podracer.evaluate(state, key, num_steps)[1]),
+                evaluate_key,
+                num_steps,
+            ),
+        }
+        for name, (call, key, call_steps) in calls.items():
+            state, measured = measure(call, state, key, call_steps, cfg.repeats)
+            logger.log(
+                {f"{name}/{key}": value for key, value in measured.items()}
+                | {
+                    f"{name}_profile/{key}": value
+                    for key, value in profiled.get(name, {}).items()
+                },
+                steps,
+            )
+    finally:
+        podracer.close(state)
+        logger.finish()
+        jax.set_mesh(None)
 
 
 def evaluation_steps(podracer):
@@ -133,7 +132,7 @@ def measure(call, state, key, num_steps, repeats):
     return state, {
         "num_steps": num_steps,
         "first_call_seconds": first_seconds,
-        "milliseconds": float(np.median(durations) * 1e3),
+        "call_seconds": float(np.median(durations)),
         "steps_per_second": float(np.median(steps_per_second)),
         "steps_per_second_min": float(steps_per_second.min()),
         "steps_per_second_max": float(steps_per_second.max()),
@@ -221,8 +220,8 @@ def profile(directory):
     num_steps = evaluation_steps(podracer)
     key = jax.random.key(cfg.seed)
     calls = {
-        "training": lambda state, key: podracer.train(state, key, podracer.batch_size),
-        "evaluation": lambda state, key: (
+        "train": lambda state, key: podracer.train(state, key, podracer.batch_size),
+        "evaluate": lambda state, key: (
             state,
             podracer.evaluate(state, key, num_steps)[1],
         ),
@@ -270,7 +269,7 @@ def _profile(traced, scopes, wall):
         and event.get("name") == "process_name"
         and str(event.get("args", {}).get("name", "")).startswith("/device:")
     }
-    components, kernels = collections.Counter(), collections.Counter()
+    components = collections.Counter()
     for event in events:
         details = event.get("args", {})
         if (
@@ -280,17 +279,9 @@ def _profile(traced, scopes, wall):
         ):
             scope = scopes.get((details.get("hlo_module"), details.get("hlo_op")))
             components[scope or "other"] += event["dur"]
-            kernels[f"{event['name']} ({scope or 'other'})"] += event["dur"]
     total = sum(components.values())
-    return {
-        "components": {
-            name: duration / total for name, duration in components.most_common()
-        },
-        "device_busy": total / 1e6 / len(devices) / wall,
-        "kernels": {
-            name: duration / total for name, duration in kernels.most_common(10)
-        },
-        "trace": str(traced),
+    return {name: duration / total for name, duration in components.items()} | {
+        "device_busy": total / 1e6 / len(devices) / wall
     }
 
 

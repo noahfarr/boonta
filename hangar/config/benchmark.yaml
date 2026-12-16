@@ -3,4 +3,5 @@ profile: true
 
 defaults:
   - train
+  - override logger: [dashboard, file]
   - _self_

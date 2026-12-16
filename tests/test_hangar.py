@@ -766,16 +766,19 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
         capture_output=True,
     )
 
-    results = json.loads((tmp_path / "benchmark.json").read_text())
-    for measured in [results["training"], results["evaluation"]]:
-        assert measured["num_steps"] > 0
+    logged = {}
+    for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
+        logged |= json.loads(line)
+    assert logged["init/first_call_seconds"] > 0
+    for name in ["train", "evaluate"]:
+        assert logged[f"{name}/num_steps"] > 0
         assert (
             0
-            < measured["steps_per_second_min"]
-            <= measured["steps_per_second"]
-            <= measured["steps_per_second_max"]
+            < logged[f"{name}/steps_per_second_min"]
+            <= logged[f"{name}/steps_per_second"]
+            <= logged[f"{name}/steps_per_second_max"]
         )
-        assert "components" not in measured
+    assert not any("_profile/" in key for key in logged)
 
 
 @pytest.mark.slow
