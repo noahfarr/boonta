@@ -1,7 +1,6 @@
 import math
 from functools import partial
 
-import flashbax as fbx
 import jax
 import jax.numpy as jnp
 from flashbax.buffers.trajectory_buffer import (
@@ -14,6 +13,8 @@ from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta import Trajectory
 from boonta.utils.typing import Key
+
+from .episode_buffer import can_sample, init
 
 
 def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBufferState:
@@ -67,6 +68,30 @@ def sample(
     )
 
 
-def make_blockwise_buffer(**kwargs) -> TrajectoryBuffer:
-    buffer = fbx.make_trajectory_buffer(**kwargs)
-    return buffer.replace(add=add, sample=partial(sample, **buffer.sample.keywords))
+def make_blockwise_buffer(
+    max_size: int,
+    min_length: int,
+    sample_batch_size: int,
+    sample_sequence_length: int,
+    period: int = 1,
+) -> TrajectoryBuffer:
+    return TrajectoryBuffer(
+        init=partial(
+            init,
+            max_size=max_size,
+            min_length=min_length,
+            sample_sequence_length=sample_sequence_length,
+        ),
+        add=add,
+        sample=partial(
+            sample,
+            batch_size=sample_batch_size,
+            sequence_length=sample_sequence_length,
+            period=period,
+        ),
+        can_sample=partial(
+            can_sample,
+            min_length=min_length,
+            sample_sequence_length=sample_sequence_length,
+        ),
+    )

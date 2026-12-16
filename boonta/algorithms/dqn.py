@@ -14,7 +14,6 @@ from boonta.utils import (
     add_feature_axis,
     canonicalize_dtype,
     conditional_update,
-    remove_batch_axis,
     remove_feature_axis,
 )
 from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
@@ -51,9 +50,7 @@ class DQN:
             params=params,
             target_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
-            buffer_state=self.buffer.init(
-                jax.tree.map(remove_batch_axis, (timestep, action, {}))
-            ),
+            buffer_state=self.buffer.init((timestep, action, {})),
         )
 
         return state, None

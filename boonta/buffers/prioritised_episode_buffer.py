@@ -15,13 +15,14 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
     validate_device,
     validate_priority_exponent,
 )
-from flashbax.buffers.trajectory_buffer import Experience, can_sample
+from flashbax.buffers.trajectory_buffer import Experience
 from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta import Trajectory
 from boonta.utils import Array, Key
 
 from .episode_buffer import (
+    can_sample,
     candidates,
     episode_starts,
     pack,
@@ -65,10 +66,9 @@ def sample(
 def add(
     state: PrioritisedTrajectoryBufferState,
     trajectory: Trajectory,
-    add_batches: bool,
     device: str,
 ) -> PrioritisedTrajectoryBufferState:
-    batch = unpack(trajectory, add_batches)
+    batch = unpack(trajectory)
     _, length = utils.get_tree_shape_prefix(batch, n_axes=2)
     size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)
     assert length <= time, (
@@ -108,24 +108,28 @@ def make_prioritised_episode_buffer(
     sample_sequence_length: int,
     get_start_flags: Callable[[Experience], Array] = episode_starts,
     add_sequences: bool = False,
-    add_batch_size: int | None = None,
     priority_exponent: float = 0.6,
     device: str = "cpu",
 ) -> PrioritisedTrajectoryBuffer:
     del add_sequences
-    add_batches = add_batch_size is not None
-    rows = add_batch_size or 1
-    validate(max_size, min_length, sample_sequence_length, rows)
     validate_priority_exponent(priority_exponent)
     if not validate_device(device):
         device = "cpu"
-    time = max_size // rows
+
+    def init(experience: Experience) -> PrioritisedTrajectoryBufferState:
+        leaf, *_ = jax.tree.leaves(experience)
+        rows, *_ = leaf.shape
+        validate(max_size, min_length, sample_sequence_length, rows)
+        return prioritised_init(
+            jax.tree.map(lambda leaf: leaf[0], experience),
+            add_batch_size=rows,
+            max_length_time_axis=max_size // rows,
+            period=1,
+        )
 
     return PrioritisedTrajectoryBuffer(
-        init=functools.partial(
-            prioritised_init, add_batch_size=rows, max_length_time_axis=time, period=1
-        ),
-        add=functools.partial(add, add_batches=add_batches, device=device),
+        init=init,
+        add=functools.partial(add, device=device),
         sample=functools.partial(
             sample,
             sample_batch_size=sample_batch_size,
@@ -134,7 +138,8 @@ def make_prioritised_episode_buffer(
         ),
         can_sample=functools.partial(
             can_sample,
-            min_length_time_axis=max(min_length // rows, sample_sequence_length),
+            min_length=min_length,
+            sample_sequence_length=sample_sequence_length,
         ),
         set_priorities=functools.partial(
             set_priorities, priority_exponent=priority_exponent, device=device

@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -7,8 +8,9 @@ from flashbax.buffers.trajectory_buffer import (
     Experience,
     TrajectoryBuffer,
     TrajectoryBufferState,
-    make_trajectory_buffer,
 )
+from flashbax.buffers.trajectory_buffer import add as add_rows
+from flashbax.buffers.trajectory_buffer import init as init_rows
 from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta import Trajectory
@@ -29,19 +31,42 @@ def validate(
     max_size: int,
     min_length: int,
     sample_sequence_length: int,
-    add_batch_size: int,
+    rows: int,
 ) -> None:
-    time = max_size // add_batch_size
+    time = max_size // rows
     assert time >= 2, (
-        f"Each row needs at least 2 steps, but max_size // add_batch_size is "
-        f"{max_size} // {add_batch_size} = {time}."
+        f"Each row needs at least 2 steps, but max_size // rows is "
+        f"{max_size} // {rows} = {time}."
     )
-    assert min_length // add_batch_size <= time, (
+    assert min_length // rows <= time, (
         f"Expected min_length ({min_length}) to fit in rows of {time} steps."
     )
     assert sample_sequence_length <= time, (
         f"Expected sample_sequence_length ({sample_sequence_length}) to fit in "
         f"rows of {time} steps."
+    )
+
+
+def init(
+    experience: Experience,
+    max_size: int,
+    min_length: int,
+    sample_sequence_length: int,
+) -> TrajectoryBufferState:
+    leaf, *_ = jax.tree.leaves(experience)
+    rows, *_ = leaf.shape
+    validate(max_size, min_length, sample_sequence_length, rows)
+    return init_rows(
+        jax.tree.map(lambda leaf: leaf[0], experience), rows, max_size // rows
+    )
+
+
+def can_sample(
+    state: TrajectoryBufferState, min_length: int, sample_sequence_length: int
+) -> Array:
+    rows, _ = utils.get_tree_shape_prefix(state.experience, n_axes=2)
+    return state.is_full | (
+        state.current_index >= max(min_length // rows, sample_sequence_length)
     )
 
 
@@ -71,15 +96,13 @@ def window(
     return jax.tree.map(gather, experience)
 
 
-def unpack(trajectory: Trajectory, add_batches: bool) -> Experience:
+def unpack(trajectory: Trajectory) -> Experience:
     steps = (
         jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
         trajectory.actions,
         trajectory.aux,
     )
-    if add_batches:
-        return jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps)
-    return jax.tree.map(lambda leaf: leaf[None], steps)
+    return jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps)
 
 
 def pack(experience: Experience) -> Trajectory:
@@ -100,27 +123,13 @@ def make_episode_buffer(
     sample_sequence_length: int,
     get_start_flags: Callable[[Experience], Array] = episode_starts,
     add_sequences: bool = False,
-    add_batch_size: int | None = None,
 ) -> TrajectoryBuffer:
     del add_sequences
-    add_batches = add_batch_size is not None
-    rows = add_batch_size or 1
-    validate(max_size, min_length, sample_sequence_length, rows)
-
-    buffer = make_trajectory_buffer(
-        max_length_time_axis=max_size // rows,
-        min_length_time_axis=max(min_length // rows, sample_sequence_length),
-        add_batch_size=rows,
-        sample_batch_size=sample_batch_size,
-        sample_sequence_length=sample_sequence_length,
-        period=1,
-        max_size=None,
-    )
 
     def add(
         state: TrajectoryBufferState, trajectory: Trajectory
     ) -> TrajectoryBufferState:
-        state = buffer.add(state, unpack(trajectory, add_batches))
+        state = add_rows(state, unpack(trajectory))
         return state.replace(
             experience=jax.tree.map(
                 lambda leaf: with_layout_constraint(
@@ -142,4 +151,18 @@ def make_episode_buffer(
             window(state.experience, flat // time, flat % time, sample_sequence_length)
         )
 
-    return buffer.replace(add=add, sample=sample)
+    return TrajectoryBuffer(
+        init=partial(
+            init,
+            max_size=max_size,
+            min_length=min_length,
+            sample_sequence_length=sample_sequence_length,
+        ),
+        add=add,
+        sample=sample,
+        can_sample=partial(
+            can_sample,
+            min_length=min_length,
+            sample_sequence_length=sample_sequence_length,
+        ),
+    )

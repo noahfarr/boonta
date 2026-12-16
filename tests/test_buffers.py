@@ -32,13 +32,18 @@ def build(make, get_start_flags=None):
         sample_batch_size=BATCH,
         sample_sequence_length=LENGTH,
         add_sequences=True,
-        add_batch_size=ROWS,
         **flags,
     )
 
 
 def fill(buffer, steps):
-    state = buffer.init((Step(jnp.bool_(True), jnp.float32(0)), jnp.int32(0), {}))
+    state = buffer.init(
+        (
+            Step(jnp.ones(ROWS, bool), jnp.zeros(ROWS, jnp.float32)),
+            jnp.zeros(ROWS, jnp.int32),
+            {},
+        )
+    )
 
     def push(state, step):
         pair = jnp.stack([step, step + 1])[:, None]
@@ -133,14 +138,17 @@ def test_blockwise_buffer_samples_contiguous_sequences_within_each_row_block(
     rows, time = 4, 16
     buffer = make_blockwise_buffer(
         max_size=rows * time,
-        min_length_time_axis=LENGTH,
+        min_length=LENGTH,
         sample_batch_size=batch_size,
         sample_sequence_length=LENGTH,
-        add_batch_size=rows,
         period=1,
     )
     state = buffer.init(
-        (Step(jnp.bool_(True), jnp.float32(0)), jnp.int32(0), {"row": jnp.int32(0)})
+        (
+            Step(jnp.ones(rows, bool), jnp.zeros(rows, jnp.float32)),
+            jnp.zeros(rows, jnp.int32),
+            {"row": jnp.zeros(rows, jnp.int32)},
+        )
     )
 
     def push(state, step):

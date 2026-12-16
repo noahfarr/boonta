@@ -25,9 +25,14 @@ def train(pilot, track, num_steps, seed=0):
     updates = num_steps // podracer.batch_size
     chunk = max(1, updates // 10)
     for index in range(0, updates, chunk):
-        state, logs = podracer.train(state, jax.random.key(seed + index + 1), chunk * podracer.batch_size)
+        state, logs = podracer.train(
+            state, jax.random.key(seed + index + 1), chunk * podracer.batch_size
+        )
         returns = np.asarray(logs["episode_statistics/episode_return"])
-        print(f"  {pilot} {track} update {index + chunk}: return {np.nanmean(returns):.2f}", flush=True)
+        print(
+            f"  {pilot} {track} update {index + chunk}: return {np.nanmean(returns):.2f}",
+            flush=True,
+        )
     return racer, state
 
 
@@ -48,8 +53,12 @@ def record(racer, state, size, seed):
         final_state.timestep,
     )
     flat = {
-        "obs": np.asarray(all_timesteps.obs[:-1]).reshape(-1, *all_timesteps.obs.shape[2:])[:size],
-        "next_obs": np.asarray(all_timesteps.obs[1:]).reshape(-1, *all_timesteps.obs.shape[2:])[:size],
+        "obs": np.asarray(all_timesteps.obs[:-1]).reshape(
+            -1, *all_timesteps.obs.shape[2:]
+        )[:size],
+        "next_obs": np.asarray(all_timesteps.obs[1:]).reshape(
+            -1, *all_timesteps.obs.shape[2:]
+        )[:size],
         "action": np.asarray(actions).reshape(-1, *actions.shape[2:])[:size],
         "reward": np.asarray(all_timesteps.reward[1:]).reshape(-1)[:size],
         "terminated": np.asarray(all_timesteps.terminated[1:]).reshape(-1)[:size],
@@ -72,7 +81,9 @@ def write(track, flat, meta):
     packed = binary(obs) and binary(next_obs) and obs.ndim > 2
     fields = {
         "obs": obs.astype(np.uint8) if packed else obs.astype(np.float32),
-        "next_obs": next_obs.astype(np.uint8) if packed else next_obs.astype(np.float32),
+        "next_obs": next_obs.astype(np.uint8)
+        if packed
+        else next_obs.astype(np.float32),
         "action": flat["action"].astype(np.int32),
         "reward": flat["reward"].astype(np.float32),
         "terminated": flat["terminated"].astype(np.bool_),

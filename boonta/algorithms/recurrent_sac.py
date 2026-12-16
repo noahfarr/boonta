@@ -12,7 +12,6 @@ from jax.sharding import PartitionSpec as P
 from boonta import Timestep, Trajectory
 from boonta.utils import (
     conditional_update,
-    remove_batch_axis,
     remove_feature_axis,
     remove_time_axis,
 )
@@ -87,11 +86,7 @@ class RecurrentSAC:
             actor_optimizer_state=self.actor_optimizer.init(actor_params["params"]),
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
             alpha_optimizer_state=self.alpha_optimizer.init(alpha_params["params"]),
-            buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis, (timestep, remove_time_axis(action), {})
-                )
-            ),
+            buffer_state=self.buffer.init((timestep, remove_time_axis(action), {})),
         )
 
         return state, carry

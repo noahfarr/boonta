@@ -17,13 +17,19 @@ from boonta.algorithms.pqn import PQN, PQNConfig
 from boonta.buffers import make_blockwise_buffer
 from boonta.environments.jumanji import Jumanji
 from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
-from boonta.networks import (ActorCritic, Categorical, EpsilonGreedy,
-                             FeatureExtractor, Network)
+from boonta.networks import (
+    ActorCritic,
+    Categorical,
+    EpsilonGreedy,
+    FeatureExtractor,
+    Network,
+)
 from boonta.podracers.anakin import Anakin, AnakinConfig
 from boonta.podracers.quadinaros import Quadinaros, QuadinarosConfig
 from boonta.podracers.sebulba import Sebulba, SebulbaConfig
 from boonta import Trajectory
 from boonta.utils import mesh
+
 
 @struct.dataclass(frozen=True)
 class BundledState:
@@ -173,15 +179,15 @@ def ppo(track, h):
         ),
         network=Network(
             feature_extractor=FeatureExtractor(
-                observation_extractor=trunk(track, h, ACTIVATIONS[h.get("activation", "relu")])
+                observation_extractor=trunk(
+                    track, h, ACTIVATIONS[h.get("activation", "relu")]
+                )
             ),
             head=ActorCritic(
                 actor=Categorical(nn.Dense(num_actions(track))), critic=nn.Dense(1)
             ),
         ),
-        optimizer=optax.chain(
-            optax.clip_by_global_norm(0.5), optax.adam(rate(h))
-        ),
+        optimizer=optax.chain(optax.clip_by_global_norm(0.5), optax.adam(rate(h))),
     )
 
 
@@ -209,12 +215,11 @@ def pqn(track, h):
 
 
 def dqn(track, h):
-    num_envs, batch_size = h["num_envs"], h["batch_size"]
+    batch_size = h["batch_size"]
     buffer = make_blockwise_buffer(
-        max_length_time_axis=h["capacity"] // num_envs,
-        min_length_time_axis=max(2, h.get("warmup", batch_size) // num_envs),
+        max_size=h["capacity"],
+        min_length=h.get("warmup", batch_size),
         sample_batch_size=batch_size,
-        add_batch_size=num_envs,
         sample_sequence_length=2,
         period=1,
     )

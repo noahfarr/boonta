@@ -189,9 +189,8 @@ def explore(num_steps):
 def transitions(num_envs, capacity=4096, batch_size=64):
     return make_blockwise_buffer(
         max_size=capacity,
-        min_length_time_axis=max(2, batch_size // num_envs),
+        min_length=batch_size,
         sample_batch_size=batch_size,
-        add_batch_size=num_envs,
         sample_sequence_length=2,
         period=1,
     )
@@ -200,9 +199,8 @@ def transitions(num_envs, capacity=4096, batch_size=64):
 def trajectories(num_envs, length=8, capacity=4096, batch_size=32):
     return make_blockwise_buffer(
         max_size=capacity,
-        min_length_time_axis=length,
+        min_length=length,
         sample_batch_size=batch_size,
-        add_batch_size=num_envs,
         sample_sequence_length=length,
         period=1,
     )

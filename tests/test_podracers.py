@@ -536,6 +536,16 @@ def sharded_anakin(algorithm, environment, num_envs, num_steps, model=1):
     return anakin.Anakin(algorithm, environment, rollout_length=num_steps)
 
 
+def test_sebulba_replay_buffers_hold_the_rows_of_every_actor():
+    podracer = zoo.dqn(corridor(), num_envs=NUM_ENVS, podracer=zoo.asynchronous)
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), podracer.batch_size)
+    podracer.close(state)
+    leaf, *_ = jax.tree.leaves(state.algorithm_state.buffer_state.experience)
+    rows, *_ = leaf.shape
+    assert rows == ACTORS * NUM_ENVS
+
+
 def sharded_sebulba(algorithm, environment, num_envs, num_steps):
     jax.set_mesh(mesh(2))
     return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)

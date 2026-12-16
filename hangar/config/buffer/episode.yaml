@@ -6,5 +6,4 @@ buffer:
   min_length: ${buffer.sample_sequence_length}
   sample_batch_size: 256
   sample_sequence_length: ???
-  add_batch_size: ${environment.num_envs}
   add_sequences: true
