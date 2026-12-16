@@ -5,7 +5,7 @@ from hydra.utils import instantiate
 
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics
-from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
+from boonta.networks import Embed, EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
 from boonta.utils import log_schedule
 
@@ -20,13 +20,13 @@ class Grid(nn.Module):
     @nn.compact
     def __call__(self, obs):
         grid = obs.astype(jnp.int32)
-        tiles = nn.Embed(
+        tiles = Embed(
             num_embeddings=32,
             features=16,
             dtype=self.dtype,
             param_dtype=self.param_dtype,
         )(grid[..., 0])
-        colors = nn.Embed(
+        colors = Embed(
             num_embeddings=32,
             features=16,
             dtype=self.dtype,

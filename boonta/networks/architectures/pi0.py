@@ -14,6 +14,7 @@ from ..blocks import (
     rotary_positional_embedding,
     sinusoidal_time_embedding,
 )
+from ..embed import Embed
 from ..kernels import get_attention_implementation
 from .vit import ViT
 
@@ -209,7 +210,7 @@ class PI0(nn.Module):
             batch_size, num_cameras * num_patches_per_camera, vlm.features
         )
         image_mask = jnp.repeat(obs["image_mask"], num_patches_per_camera, axis=1)
-        language_embeddings = nn.Embed(
+        language_embeddings = Embed(
             self.vocab_size,
             vlm.features,
             dtype=self.dtype,

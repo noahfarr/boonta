@@ -47,6 +47,7 @@ from .blocks import (
     rotary_positional_embedding,
     sinusoidal_time_embedding,
 )
+from .embed import Embed
 from .feature_extractor import FeatureExtractor
 from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
 from .kernels import get_attention_implementation, get_scan_implementation
@@ -112,6 +113,7 @@ __all__ = [
     "Stateless",
     "Tower",
     "repeat",
+    "Embed",
     "Unembed",
     "ViT",
     "ViTLayer",

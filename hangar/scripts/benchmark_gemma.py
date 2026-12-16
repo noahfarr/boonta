@@ -5,7 +5,7 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
-from boonta.networks import Gemma, Network
+from boonta.networks import Embed, Gemma, Network
 from boonta.utils import load_config, load_gemma, load_tokenizer, load_weights
 
 
@@ -17,7 +17,7 @@ class TokenEmbedding(nn.Module):
 
     @nn.compact
     def __call__(self, obs, action=None):
-        embeddings = nn.Embed(
+        embeddings = Embed(
             self.vocab_size,
             self.features,
             dtype=self.dtype,

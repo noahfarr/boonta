@@ -6,7 +6,7 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
-from boonta.networks import Network, Qwen3, dequantize, quantize, quantizing
+from boonta.networks import Embed, Network, Qwen3, dequantize, quantize, quantizing
 from boonta.utils import load_config, load_qwen3, load_tokenizer, load_weights
 
 
@@ -18,7 +18,7 @@ class TokenEmbedding(nn.Module):
 
     @nn.compact
     def __call__(self, obs, action=None):
-        return nn.Embed(
+        return Embed(
             self.vocab_size,
             self.features,
             dtype=self.dtype,
