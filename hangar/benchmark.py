@@ -66,9 +66,9 @@ def main(cfg):
             ),
         }
         for name, (fn, key, num_steps) in benchmarks.items():
-            state, measured = measure(fn, state, key, num_steps, cfg.repeats, monitor)
+            state, metrics = measure(fn, state, key, num_steps, cfg.repeats, monitor)
             logger.log(
-                {f"{name}/{key}": value for key, value in measured.items()}, steps
+                {f"{name}/{key}": value for key, value in metrics.items()}, steps
             )
         if cfg.profile and hasattr(podracer, "rollout_length"):
             logger.log(profile(podracer, profile_key, cfg.repeats, monitor), steps)
@@ -163,10 +163,10 @@ def profile(podracer, key, repeats, monitor):
     update = jax.jit(lox.spool(algorithm.update))
 
     state = init(init_key)
-    state, measured = measure(rollout, state, rollout_key, num_steps, repeats, monitor)
-    measurements = {f"rollout/{key}": value for key, value in measured.items()}
+    state, metrics = measure(rollout, state, rollout_key, num_steps, repeats, monitor)
+    measurements = {f"rollout/{key}": value for key, value in metrics.items()}
     _, trajectory = rollout(state, rollout_key)
-    environment_state, measured = measure(
+    environment_state, metrics = measure(
         lambda environment_state, key: (
             replay(environment_state, key, trajectory.actions),
             None,
@@ -177,8 +177,8 @@ def profile(podracer, key, repeats, monitor):
         repeats,
         monitor,
     )
-    measurements |= {f"environment/{key}": value for key, value in measured.items()}
-    _, measured = measure(
+    measurements |= {f"environment/{key}": value for key, value in metrics.items()}
+    _, metrics = measure(
         lambda algorithm_state, key: update(algorithm_state, key, trajectory),
         state[2],
         update_key,
@@ -186,7 +186,7 @@ def profile(podracer, key, repeats, monitor):
         repeats,
         monitor,
     )
-    return measurements | {f"update/{key}": value for key, value in measured.items()}
+    return measurements | {f"update/{key}": value for key, value in metrics.items()}
 
 
 if __name__ == "__main__":
