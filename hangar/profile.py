@@ -150,8 +150,9 @@ class Tracked:
 
 def profile(directory, fn, state, key):
     traced = directory / "trace" / fn.__name__
+    traceable = jax.jit(fn, compiler_options={"xla_gpu_enable_command_buffer": ""})
     with jax.profiler.trace(str(traced)):
-        state, _ = jax.block_until_ready(fn(state, key))
+        state, _ = jax.block_until_ready(traceable(state, key))
     scopes = {}
     for dump in Path(HLO.name).glob("module_*after_optimizations.txt"):
         module, *_ = dump.name.split(".")
@@ -159,7 +160,6 @@ def profile(directory, fn, state, key):
         for kernel, op_name in INSTRUCTION.findall(dump.read_text()):
             if scope := part(op_name):
                 scopes[program, kernel] = scope
-                scopes[program, re.sub(r"[.\-]", "_", kernel)] = scope
     (path,) = traced.rglob("*.xplane.pb")
     durations = collections.Counter()
     for plane in jax.profiler.ProfileData.from_file(str(path)).planes:
@@ -170,9 +170,9 @@ def profile(directory, fn, state, key):
                 stats = dict(event.stats)
                 program = int(stats.get("program_id", -1))
                 owner = "memcpy" if "memcpy" in event.name.lower() else "podracer"
-                scope = scopes.get((program, stats.get("hlo_op")))
-                scope = scope or scopes.get((program, event.name), owner)
-                durations[scope] += event.duration_ns
+                durations[scopes.get((program, stats.get("hlo_op")), owner)] += (
+                    event.duration_ns
+                )
     return state, {scope: duration / 1e9 for scope, duration in durations.items()}
 
 
