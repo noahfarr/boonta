@@ -21,14 +21,6 @@ from boonta.utils import PyTree
 
 MIN_WIDTH, MAX_WIDTH = 80, 120
 SPS = "monitor/SPS"
-SYSTEM = (
-    ("GPU", "gpu/utilization", "percent"),
-    ("VRAM", "gpu/memory_consumption", "G"),
-    ("Power", "gpu/power_consumption", "W"),
-    ("CPU", "cpu/utilization", "percent"),
-    ("RAM", "cpu/memory_consumption", "G"),
-    ("Overhead", "monitor/overhead", "s"),
-)
 COMPILE = "monitor/compilation_time"
 PALETTE = (
     "rgb(206,206,92)",
@@ -211,32 +203,15 @@ class DashboardLogger:
         return " · ".join(parts)
 
     def groups(self) -> dict[str, list[tuple[str, float]]]:
-        shown = {SPS, COMPILE} | {key for _, key, _ in SYSTEM}
         groups = {}
         for key, value in self.metrics.items():
-            if key in shown or "/" not in key or key.startswith("summary/"):
+            if "/" not in key or key.startswith(
+                ("summary/", "monitor/", "gpu/", "cpu/")
+            ):
                 continue
             group, name = key.split("/", 1)
             groups.setdefault(group, []).append((name, value))
         return groups
-
-    def system(self) -> list[tuple[str, str]]:
-        entries = []
-        for label, key, unit in SYSTEM:
-            if key not in self.metrics or (
-                label == "VRAM" and "gpu/utilization" not in self.metrics
-            ):
-                continue
-            value = self.metrics[key]
-            if unit == "percent":
-                entries.append((label, f"{100 * value:.0f}%"))
-            elif unit == "s":
-                entries.append((label, f"{value:.1f}s"))
-            elif unit == "W":
-                entries.append((label, f"{value:.0f}W"))
-            else:
-                entries.append((label, f"{value:.1f}{unit}"))
-        return entries
 
     def section(
         self,
@@ -278,13 +253,11 @@ class DashboardLogger:
         if COMPILE in self.metrics:
             run.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
         sections = [self.section("Run", run, color=0)]
-        if system := self.system():
-            sections.append(self.section("System", system, color=1))
         sections += [
             self.section(
                 name, [(label, number(value)) for label, value in entries], color=index
             )
-            for index, (name, entries) in enumerate(self.groups().items(), start=2)
+            for index, (name, entries) in enumerate(self.groups().items(), start=1)
         ]
         return sections
 
