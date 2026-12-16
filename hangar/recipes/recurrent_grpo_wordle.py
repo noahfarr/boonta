@@ -89,7 +89,7 @@ def make(
 
     def to_action(arguments, cursor):
         def parse(arguments, cursor):
-            text = tokenizer.decode([int(token) for token in arguments[: int(cursor)]])
+            text = tokenizer.decode(np.asarray(arguments)[: int(cursor)].tolist())
             try:
                 guess = json.loads(text)["arguments"]["guess"].lower()
                 letters = [ord(character) - ord("a") for character in guess]
