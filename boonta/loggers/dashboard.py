@@ -22,9 +22,9 @@ from boonta.utils import PyTree
 MIN_WIDTH, MAX_WIDTH = 80, 120
 SPEEDS = (
     ("Overall", "monitor/SPS"),
-    ("Environment", "environment/throughput"),
-    ("Rollout", "rollout/throughput"),
-    ("Update", "update/throughput"),
+    ("Environment", "environment/SPS"),
+    ("Rollout", "rollout/SPS"),
+    ("Update", "update/SPS"),
 )
 SYSTEM = (
     ("GPU", "gpu/utilization", "percent"),
