@@ -135,7 +135,17 @@ class DQN:
             return loss, (variables, q_value)
 
         state = state.replace(
-            buffer_state=self.buffer.add(state.buffer_state, trajectory),
+            buffer_state=self.buffer.add(
+                state.buffer_state,
+                jax.tree.map(
+                    lambda leaf: jnp.swapaxes(leaf, 0, 1),
+                    (
+                        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
+                        trajectory.actions,
+                        trajectory.aux,
+                    ),
+                ),
+            ),
             step=state.step + trajectory.rewards.size,
         )
 
@@ -181,7 +191,15 @@ class DQN:
 
         def draw(state: DQNState, keys: tuple[Key, Key]) -> tuple[DQNState, None]:
             sample_key, update_key = keys
-            trajectory = self.buffer.sample(state.buffer_state, sample_key)
+            timesteps, actions, aux = jax.tree.map(
+                lambda leaf: jnp.swapaxes(leaf, 0, 1),
+                self.buffer.sample(state.buffer_state, sample_key).experience,
+            )
+            trajectory = Trajectory(
+                timesteps=timesteps,
+                actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
+                aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
+            )
             return minibatch_fn(state, trajectory, update_key), None
 
         updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))

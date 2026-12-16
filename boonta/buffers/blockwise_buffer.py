@@ -3,26 +3,21 @@ from functools import partial
 
 import flashbax as fbx
 import jax
-import jax.numpy as jnp
 from flashbax.buffers.trajectory_buffer import (
+    Experience,
     TrajectoryBuffer,
+    TrajectoryBufferSample,
     TrajectoryBufferState,
 )
 from flashbax.buffers.trajectory_buffer import add as add_rows
 from flashbax.buffers.trajectory_buffer import sample as sample_rows
 from jax.experimental.layout import Layout, with_layout_constraint
 
-from boonta import Trajectory
 from boonta.utils.typing import Key
 
 
-def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBufferState:
-    steps = (
-        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
-        trajectory.actions,
-        trajectory.aux,
-    )
-    state = add_rows(state, jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps))
+def add(state: TrajectoryBufferState, experience: Experience) -> TrajectoryBufferState:
+    state = add_rows(state, experience)
     return state.replace(
         experience=jax.tree.map(
             lambda leaf: with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim)))),
@@ -37,7 +32,7 @@ def sample(
     batch_size: int,
     sequence_length: int,
     period: int,
-) -> Trajectory:
+) -> TrajectoryBufferSample:
     leaf, *_ = jax.tree.leaves(state.experience)
     rows, *_ = leaf.shape
     blocks = math.gcd(batch_size, rows)
@@ -56,14 +51,10 @@ def sample(
         ).experience
 
     experience = jax.vmap(block)(experience, jax.random.split(key, blocks))
-    timesteps, actions, aux = jax.tree.map(
-        lambda leaf: jnp.swapaxes(leaf.reshape(batch_size, *leaf.shape[2:]), 0, 1),
-        experience,
-    )
-    return Trajectory(
-        timesteps=timesteps,
-        actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
-        aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
+    return TrajectoryBufferSample(
+        experience=jax.tree.map(
+            lambda leaf: leaf.reshape(batch_size, *leaf.shape[2:]), experience
+        )
     )
 
 

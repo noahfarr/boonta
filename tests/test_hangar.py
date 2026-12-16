@@ -214,6 +214,17 @@ def configure(algorithm, environment, *overrides):
         return compose("train", overrides=overrides, return_hydra_config=True)
 
 
+@pytest.mark.parametrize("num_devices, num_actors", [(3, 1), (2, 2)])
+def test_sebulba_sizes_the_replay_buffer_for_every_actor(num_devices, num_actors):
+    cfg = configure(
+        "dqn",
+        "gymnasium/atari/breakout",
+        "podracer=sebulba",
+        f"mesh.num_devices={num_devices}",
+    )
+    assert cfg.buffer.add_batch_size == num_actors * cfg.environment.num_envs
+
+
 def shrink(cfg):
     if "rollout_length" in cfg.podracer:
         cfg.podracer.rollout_length = 4

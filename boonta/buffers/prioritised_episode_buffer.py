@@ -18,15 +18,12 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
 from flashbax.buffers.trajectory_buffer import Experience, can_sample
 from jax.experimental.layout import Layout, with_layout_constraint
 
-from boonta import Trajectory
 from boonta.utils import Array, Key
 
 from .episode_buffer import (
     candidates,
     episode_starts,
-    pack,
     startable,
-    unpack,
     validate,
     window,
 )
@@ -54,8 +51,8 @@ def sample(
     probabilities = weights / weights.sum()
     flat = jax.random.choice(key, size * time, (sample_batch_size,), p=probabilities)
     return PrioritisedTrajectoryBufferSample(
-        experience=pack(
-            window(state.experience, flat // time, flat % time, sample_sequence_length)
+        experience=window(
+            state.experience, flat // time, flat % time, sample_sequence_length
         ),
         indices=flat,
         probabilities=jnp.take(probabilities, flat),
@@ -64,11 +61,9 @@ def sample(
 
 def add(
     state: PrioritisedTrajectoryBufferState,
-    trajectory: Trajectory,
-    add_batches: bool,
+    batch: Experience,
     device: str,
 ) -> PrioritisedTrajectoryBufferState:
-    batch = unpack(trajectory, add_batches)
     _, length = utils.get_tree_shape_prefix(batch, n_axes=2)
     size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)
     assert length <= time, (
@@ -113,7 +108,6 @@ def make_prioritised_episode_buffer(
     device: str = "cpu",
 ) -> PrioritisedTrajectoryBuffer:
     del add_sequences
-    add_batches = add_batch_size is not None
     rows = add_batch_size or 1
     validate(max_size, min_length, sample_sequence_length, rows)
     validate_priority_exponent(priority_exponent)
@@ -125,7 +119,7 @@ def make_prioritised_episode_buffer(
         init=functools.partial(
             prioritised_init, add_batch_size=rows, max_length_time_axis=time, period=1
         ),
-        add=functools.partial(add, add_batches=add_batches, device=device),
+        add=functools.partial(add, device=device),
         sample=functools.partial(
             sample,
             sample_batch_size=sample_batch_size,
