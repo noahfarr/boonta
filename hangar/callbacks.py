@@ -65,8 +65,8 @@ class PrintEvaluateCommandCallback(Callback):
                 )
             for heading, checkpoints in commands.items():
                 arguments = [f"checkpoint={','.join(checkpoints)}", *overrides]
-                command = " \\\n    ".join([program, *map(shlex.quote, arguments)])
-                print(f"\n{heading}\n\n  {command}\n", flush=True)
+                command = " ".join([program, *map(shlex.quote, arguments)])
+                print(f"\n{heading}\n\n{command}\n", flush=True)
 
 
 class OpenVideoCallback(Callback):

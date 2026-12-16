@@ -501,7 +501,7 @@ def evaluation_command(capsys, run_dir, overrides):
     (run_dir / "checkpoints").mkdir(parents=True)
     finish(run_dir, overrides)
     *_, command = capsys.readouterr().out.strip().split("\n\n")
-    return " ".join(part.strip() for part in command.split("\\\n"))
+    return command
 
 
 def test_the_evaluation_command_keeps_what_shapes_the_model_and_drops_what_only_trains(
@@ -533,11 +533,9 @@ def test_a_run_prints_only_the_evaluation_command(capsys, tmp_path):
 
     printed = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert printed[0] == "Evaluate this run with:"
-    assert [line.strip(" \\") for line in printed[1:4]] == [
-        "boonta evaluate",
-        f"checkpoint={tmp_path}",
-        "algorithm=ippo",
-    ]
+    assert printed[1].startswith(
+        f"boonta evaluate checkpoint={tmp_path} algorithm=ippo"
+    )
 
 
 def test_a_run_with_saved_steps_also_prints_its_latest_checkpoint(capsys, tmp_path):
@@ -547,10 +545,7 @@ def test_a_run_with_saved_steps_also_prints_its_latest_checkpoint(capsys, tmp_pa
     finish(tmp_path, TRAINED_WITH)
 
     output = capsys.readouterr().out
-    first, latest = (
-        " ".join(part.strip() for part in block.split("\\\n"))
-        for block in output.strip().split("\n\n")[1::2]
-    )
+    first, latest = output.strip().split("\n\n")[1::2]
     assert "Evaluate the latest checkpoint of this run with:" in output
     assert first.startswith(f"boonta evaluate checkpoint={tmp_path} ")
     assert latest.startswith(
@@ -591,10 +586,7 @@ def multirun_commands(capsys, sweep_dir, sweeper="BasicSweeper"):
         }
     )
     PrintEvaluateCommandCallback().on_multirun_end(config)
-    return [
-        " ".join(part.strip() for part in block.split("\\\n"))
-        for block in capsys.readouterr().out.strip().split("\n\n")[1::2]
-    ]
+    return capsys.readouterr().out.strip().split("\n\n")[1::2]
 
 
 def test_a_multirun_ends_with_one_evaluation_multirun_over_its_checkpoints(
