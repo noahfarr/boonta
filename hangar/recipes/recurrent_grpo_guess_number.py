@@ -212,7 +212,6 @@ recipe(
         },
         "dune_sea/guess_number": {
             "num_steps": 2_000_000,
-            "num_epochs": 40,
             "environment": {
                 "num_envs": 32,
             },

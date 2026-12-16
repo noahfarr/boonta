@@ -180,6 +180,11 @@ def _pull_hf(uri: str) -> Path:
 def resolve_checkpoint(path):
     if path is None:
         return None
+    *_, latest = resolve_checkpoints(path)
+    return latest
+
+
+def resolve_checkpoints(path):
     text = str(path)
     if text.startswith("hf://"):
         held = _pull_hf(text)
@@ -192,9 +197,12 @@ def resolve_checkpoint(path):
             held = held / sub
             break
     if not held.is_dir():
-        return str(held)
-    steps = [item for item in held.iterdir() if item.name.isdigit()]
-    return str(max(steps, key=lambda item: int(item.name))) if steps else str(held)
+        return [str(held)]
+    steps = sorted(
+        (item for item in held.iterdir() if item.name.isdigit()),
+        key=lambda item: int(item.name),
+    )
+    return [str(step) for step in steps] or [str(held)]
 
 
 def save_checkpoint(

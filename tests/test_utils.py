@@ -26,6 +26,7 @@ from boonta.utils import (
     load_checkpoint,
     permute,
     resolve_checkpoint,
+    resolve_checkpoints,
     save_checkpoint,
 )
 from boonta.utils.checkpoint import remote_parts
@@ -380,6 +381,17 @@ def test_resolve_checkpoint_finds_the_latest_checkpoint_of_a_run_directory(tmp_p
         tmp_path / "checkpoints/best/2"
     )
     assert resolve_checkpoint(None) is None
+
+
+def test_resolve_checkpoints_lists_every_checkpoint_of_a_run_in_step_order(tmp_path):
+    log_scores(tmp_path / "checkpoints", [1.0, 3.0, 2.0])
+
+    assert resolve_checkpoints(tmp_path) == [
+        str(tmp_path / f"checkpoints/latest/{step}") for step in (1, 2, 3)
+    ]
+    assert resolve_checkpoints(tmp_path / "checkpoints/latest/2") == [
+        str(tmp_path / "checkpoints/latest/2")
+    ]
 
 
 class Layout:

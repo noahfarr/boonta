@@ -147,7 +147,6 @@ recipe(
         },
         "ale/montezuma": {
             "num_steps": 50_000_000,
-            "num_epochs": 50,
             "environment": {
                 "num_envs": 128,
             },

@@ -106,22 +106,21 @@ class DashboardLogger:
         total_timesteps=0,
         refresh_per_second=10,
         summary=None,
-        num_epochs=None,
         max_rows=8,
         **kwargs,
     ):
-        if jax.process_index() != 0:
+        self.live = None
+        self.console = Console(theme=THEME)
+        if jax.process_index() != 0 or not self.console.is_terminal:
             return
         self.summary = {**(summary or {})}
         self.total_timesteps = total_timesteps
-        self.num_epochs = num_epochs
         self.max_rows = max_rows
         self.generations = {}
         self.metrics = {}
         self.step = 0
         self.start = time.monotonic()
 
-        self.console = Console(theme=THEME)
         self.progress = Progress(
             TimeElapsedColumn(),
             BarColumn(bar_width=None),
@@ -131,15 +130,13 @@ class DashboardLogger:
         )
         self.task = self.progress.add_task("", total=total_timesteps or None)
 
-        self.live = None
-        if self.console.is_terminal:
-            self.live = Live(
-                self,
-                console=self.console,
-                refresh_per_second=refresh_per_second,
-                transient=False,
-            )
-            self.live.start()
+        self.live = Live(
+            self,
+            console=self.console,
+            refresh_per_second=refresh_per_second,
+            transient=False,
+        )
+        self.live.start()
         atexit.register(_uncover)
         self.signals = {}
         if threading.current_thread() is threading.main_thread():
@@ -149,7 +146,7 @@ class DashboardLogger:
                 signal.signal(signum, self.interrupted(handler))
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
         step = int(np.asarray(steps).max())
         metrics = {
@@ -161,21 +158,16 @@ class DashboardLogger:
         self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
         self.step = step
         self.progress.update(self.task, completed=step)
-        if self.live is not None:
-            self.live.refresh()
-        else:
-            self.console.print(self.line(), soft_wrap=True)
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
             self.log(artifact.data, steps=step)
-        if jax.process_index() == 0 and isinstance(artifact, Text):
+        if self.live is not None and isinstance(artifact, Text):
             self.generations[artifact.name] = artifact.data
-            if self.live is not None:
-                self.live.refresh()
+            self.live.refresh()
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
         for key, value in data.items():
             self.summary[key] = (
@@ -197,11 +189,10 @@ class DashboardLogger:
         return handle
 
     def finish(self) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
-        if self.live is not None:
-            self.live.stop()
-            self.console.show_cursor(True)
+        self.live.stop()
+        self.console.show_cursor(True)
         _uncover()
         atexit.unregister(_uncover)
         if threading.current_thread() is threading.main_thread():
@@ -209,18 +200,10 @@ class DashboardLogger:
                 signal.signal(signum, handler)
             self.signals.clear()
 
-    def epoch(self) -> str:
-        if not (self.total_timesteps and self.num_epochs):
-            return ""
-        done = round(self.step * self.num_epochs / self.total_timesteps)
-        return f"{done}/{self.num_epochs}"
-
     def line(self) -> str:
         parts = [f"step {abbreviate(self.step)}"]
         if self.total_timesteps:
             parts[0] += f"/{abbreviate(self.total_timesteps)}"
-        if self.epoch():
-            parts.append(f"epoch {self.epoch()}")
         if "monitor/SPS" in self.metrics:
             parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
         groups = self.groups()
@@ -295,8 +278,6 @@ class DashboardLogger:
             if key.startswith("summary/")
         ]
         run.append(("Steps", abbreviate(self.step)))
-        if self.epoch():
-            run.append(("Epoch", self.epoch()))
         speed = [
             (label, abbreviate(self.metrics[key]))
             for label, key in SPEEDS

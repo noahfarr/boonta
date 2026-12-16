@@ -77,7 +77,6 @@ def population(tmp_path, score, **settings):
                 "hydra/sweeper=pbt",
                 f"hydra.sweep.dir={tmp_path}",
                 "num_steps=1200",
-                "num_epochs=6",
             ],
             return_hydra_config=True,
         )
@@ -204,8 +203,8 @@ def test_a_member_without_a_score_always_copies():
 
 
 def test_generations_must_divide_the_budget(tmp_path):
-    built = population(tmp_path, lambda job: 0.0, generations=4)
-    with pytest.raises(ValueError, match=r"must divide \{'num_epochs': 6\}"):
+    built = population(tmp_path, lambda job: 0.0, generations=7)
+    with pytest.raises(ValueError, match=r"must divide \{'num_steps': 1200\}"):
         built.sweep([])
     assert built.launcher.batches == []
 
@@ -218,7 +217,7 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
         seeds=2,
         generations=3,
     )
-    results = built.sweep(["algorithm=ppo", "num_steps=5", "num_epochs=7"])
+    results = built.sweep(["algorithm=ppo", "num_steps=5"])
 
     batches = built.launcher.batches
     assert len(batches) == 3
@@ -228,7 +227,6 @@ def test_each_generation_resumes_from_the_one_before(tmp_path):
             member, seed = divmod(index, 2)
             assert job["algorithm"] == "ppo"
             assert job["num_steps"] == str(400 * (generation + 1))
-            assert job["num_epochs"] == str(2 * (generation + 1))
             assert job["scoring"] == "final"
             assert (
                 job["hydra.sweep.subdir"]
@@ -306,7 +304,7 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             "environment.num_envs=8",
             "podracer.rollout_length=4",
             "algorithm.num_minibatches=1",
-            "num_epochs=2",
+            "num_artifacts=2",
             "num_steps=128",
             "hydra.sweeper.members=2",
             "hydra.sweeper.seeds=1",
@@ -330,7 +328,8 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             assert [item.name for item in (run / "checkpoints/latest").iterdir()] == [
                 str(step)
             ]
-            assert np.load(run / "metrics.npz")["steps"].max() == step
+            last = (run / "metrics.jsonl").read_text().splitlines()[-1]
+            assert json.loads(last)["step"] == step
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
     assert set(results.best_params) == {
         "recipe.learning_rate",

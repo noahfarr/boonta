@@ -1,0 +1,2 @@
+open_video:
+  _target_: hangar.callbacks.OpenVideoCallback

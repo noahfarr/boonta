@@ -5,7 +5,8 @@ checkpoint: null
 dtype: bfloat16
 param_dtype: float32
 
-num_epochs: 10
+
+num_artifacts: 10
 
 metric: training/episode_return
 

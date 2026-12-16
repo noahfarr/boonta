@@ -25,18 +25,18 @@ def main(cfg):
     from hangar.system_monitor import SystemMonitor
 
     start = time.monotonic()
-    scores = []
+    episode_returns = []
     jax.set_mesh(None)
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
 
-    num_updates = int(cfg.num_steps) // (podracer.batch_size * cfg.num_epochs)
-    steps_per_epoch = num_updates * podracer.batch_size
-    assert num_updates >= 1, (
-        f"Expected num_steps ({cfg.num_steps}) over {cfg.num_epochs} epochs to "
-        f"cover at least one update ({podracer.batch_size} steps) per epoch. "
-        f"Increase num_steps or decrease num_envs, podracer.rollout_length or num_epochs."
+    num_epochs = int(cfg.num_steps) // podracer.batch_size
+    assert num_epochs >= 1, (
+        f"Expected num_steps ({cfg.num_steps}) to cover at least one epoch "
+        f"({podracer.batch_size} steps). Increase num_steps or decrease num_envs "
+        f"or podracer.rollout_length."
     )
+    artifact_interval = max(num_epochs // cfg.num_artifacts, 1)
 
     config = OmegaConf.to_container(cfg, resolve=True)
 
@@ -65,17 +65,10 @@ def main(cfg):
             {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
         )
 
-    start_epoch, remainder = divmod(
-        int(jax.device_get(state.step)),
-        steps_per_epoch,
+    assert int(state.step) % podracer.batch_size == 0, (
+        f"The checkpoint stopped at step {int(state.step)}, which is not a whole "
+        f"number of epochs of this run ({podracer.batch_size} steps each)."
     )
-    assert remainder == 0, (
-        f"The checkpoint stopped at step {int(state.step)}, which is not an epoch "
-        f"boundary of this run ({steps_per_epoch} steps per epoch)."
-    )
-
-    train_keys = jax.random.split(train_key, cfg.num_epochs)
-    artifact_keys = jax.random.split(artifact_key, cfg.num_epochs + 1)
 
     artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
     scoring = instantiate(cfg.scoring)
@@ -91,36 +84,38 @@ def main(cfg):
     summarize = jax.jit(lambda logs: jax.tree.map(jnp.nanmean, logs))
 
     try:
-        data = {}
-        if start_epoch == 0:
-            data = monitor.metrics(num_steps=0)
-            logger.log(data, steps=jnp.array([0, 0]))
-            log_artifacts(artifact_keys[0], state, {}, 0)
+        if int(state.step) == 0:
+            logger.log(monitor.metrics(num_steps=0), steps=jnp.array([0, 0]))
+            log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
 
-        for epoch in range(start_epoch, cfg.num_epochs):
+        for epoch in range(int(state.step) // podracer.batch_size, num_epochs):
             monitor.start()
-            state, logs = podracer.train(state, train_keys[epoch], steps_per_epoch)
-            logs = summarize(logs)
-            data = {
-                name.replace("episode_statistics/", "training/"): np.nanmean(value)
-                for name, value in logs.items()
-            }
+            state, logs = podracer.train(
+                state, jax.random.fold_in(train_key, epoch), podracer.batch_size
+            )
+            logs = jax.block_until_ready(summarize(logs))
             monitor.stop()
-
-            steps = np.array([epoch, epoch + 1], dtype=np.int64) * steps_per_epoch
-            log_artifacts(artifact_keys[epoch + 1], state, logs, int(steps.max()))
-
-            data |= monitor.metrics(num_steps=steps_per_epoch)
-            logger.log(data, steps=steps)
-
-            returns = data.get(cfg.metric)
-            if returns is not None and np.isfinite(returns).any():
-                scores.append(float(np.nanmean(returns)))
+            step = (epoch + 1) * podracer.batch_size
+            data = {
+                name.replace("episode_statistics/", "training/"): value
+                for name, value in logs.items()
+            } | monitor.metrics(num_steps=podracer.batch_size)
+            logger.log(data, steps=np.array([step - podracer.batch_size, step]))
+            episode_returns.append(
+                float(np.asarray(data.get(cfg.metric, np.nan)).mean())
+            )
+            if (epoch + 1) % artifact_interval == 0 or epoch == num_epochs - 1:
+                log_artifacts(jax.random.fold_in(artifact_key, step), state, logs, step)
     finally:
         podracer.close(state)
         logger.finish()
         jax.set_mesh(None)
 
+    scores = [
+        float(np.nanmean(returns))
+        for returns in np.array_split(np.asarray(episode_returns), cfg.num_artifacts)
+        if np.isfinite(returns).any()
+    ]
     return {
         "score": scoring(scores) if scores else float("-inf"),
         "cost": time.monotonic() - start,

@@ -19,6 +19,7 @@ from .checkpoint import (
     filter_tree,
     load_checkpoint,
     resolve_checkpoint,
+    resolve_checkpoints,
     save_checkpoint,
 )
 from .ema import EMA
@@ -50,6 +51,7 @@ __all__ = [
     "flatten",
     "load_checkpoint",
     "resolve_checkpoint",
+    "resolve_checkpoints",
     "save_checkpoint",
     "load_config",
     "load_gemma",

@@ -132,7 +132,6 @@ recipe(
     hyperparameters={
         "fineweb": {
             "num_steps": 122_880_000,
-            "num_epochs": 100,
             "metric": "network/nll",
             "algorithm": {
                 "batch_size": 6,
