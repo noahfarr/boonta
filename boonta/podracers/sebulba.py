@@ -290,10 +290,10 @@ class Sebulba:
                     jax.device_put(actor_key, SingleDeviceSharding(device)), index
                 )
                 for rollout in itertools.count():
-                    received = parameters.get()
-                    if received is None:
+                    message = parameters.get()
+                    if message is None:
                         return
-                    version, (algorithm_state, pit_state, step) = received
+                    version, (algorithm_state, pit_state, step) = message
                     actor_state = jax.device_put(
                         actor_state.replace(
                             algorithm_state=jax.tree.map(
@@ -360,13 +360,11 @@ class Sebulba:
         logs = []
         try:
             for update in range(num_updates):
-                received = [rollouts.get() for rollouts in self.rollouts]
-                for item in received:
+                batch = [rollouts.get() for rollouts in self.rollouts]
+                for item in batch:
                     if isinstance(item, BaseException):
                         raise item
-                versions, actors, trajectories, actor_logs, rollout_steps = zip(
-                    *received
-                )
+                versions, actors, trajectories, actor_logs, rollout_steps = zip(*batch)
                 timesteps, actions, aux = concatenate(
                     [
                         jax.device_put(
