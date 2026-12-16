@@ -13,6 +13,7 @@ from boonta.utils import PyTree
 class XdgLogger:
     def __init__(self, directory: str = ".", **kwargs):
         self.directory = Path(directory)
+        self.opened = None
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
         pass
@@ -29,12 +30,13 @@ class XdgLogger:
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         path = artifact.encode(self.directory / f"{artifact.name}-{step}.mp4")
-        subprocess.Popen(
-            [opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+        self.opened = (opener, path)
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
         pass
 
     def finish(self) -> None:
-        pass
+        if self.opened is not None:
+            subprocess.Popen(
+                self.opened, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
