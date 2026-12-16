@@ -106,10 +106,10 @@ def main(cfg):
             print("  top kernels")
             for kernel, share in result["kernels"].items():
                 print(f"    {share:6.1%}  {kernel[:80]}")
-    if "components" not in results["training"]:
-        print("\nNo profile: it needs a GPU.")
-    else:
+    if "components" in results["training"]:
         print(f"\nTraces: {Path(results['training']['trace']).parent}")
+    elif cfg.profile:
+        print("\nNo profile: it needs a GPU.")
 
 
 def evaluation_steps(podracer):
