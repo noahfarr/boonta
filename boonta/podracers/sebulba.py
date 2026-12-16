@@ -447,9 +447,7 @@ class Sebulba:
 
         specs = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
         actor, *_ = state.actors
-        partition_spec = jax.tree.map(
-            lambda leaf: P("data") if jnp.ndim(leaf) else P(), actor
-        ).replace(
+        partition_spec = get_partition_spec(actor, P("data")).replace(
             algorithm_state=jax.tree.map(
                 lambda spec: None if "data" in spec else spec,
                 specs.algorithm_state,
