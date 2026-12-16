@@ -540,6 +540,24 @@ def test_a_run_prints_only_the_evaluation_command(capsys, tmp_path):
     ]
 
 
+def test_a_run_with_saved_steps_also_prints_its_latest_checkpoint(capsys, tmp_path):
+    for step in [0, 512, 1024]:
+        (tmp_path / "checkpoints/latest" / str(step)).mkdir(parents=True)
+
+    finish(tmp_path, TRAINED_WITH)
+
+    output = capsys.readouterr().out
+    first, latest = (
+        " ".join(part.strip() for part in block.split("\\\n"))
+        for block in output.strip().split("\n\n")[1::2]
+    )
+    assert "Evaluate the latest checkpoint of this run with:" in output
+    assert first.startswith(f"boonta evaluate checkpoint={tmp_path} ")
+    assert latest.startswith(
+        f"boonta evaluate checkpoint={tmp_path}/checkpoints/latest/1024 "
+    )
+
+
 def test_a_run_without_a_checkpoint_prints_nothing(capsys, tmp_path):
     finish(tmp_path, TRAINED_WITH)
 
