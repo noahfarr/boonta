@@ -14,7 +14,7 @@ DROPPED_OVERRIDES = (
     "artifacts",
     "seed",
     "num_steps",
-    "num_epochs",
+    "artifact_interval",
     "num_processes",
     "checkpoint",
     "metric",

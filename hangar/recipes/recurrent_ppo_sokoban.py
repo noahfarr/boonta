@@ -159,7 +159,7 @@ recipe(
         },
         "jumanji/sokoban": {
             "num_steps": 100_000_000,
-            "num_epochs": 50,
+            "artifact_interval": 2_000_000,
             "environment": {
                 "num_envs": 4096,
             },

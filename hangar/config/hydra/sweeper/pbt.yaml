@@ -4,7 +4,6 @@ defaults:
 
 budget_variable:
   num_steps: ${num_steps}
-  num_epochs: ${num_epochs}
 checkpoint: checkpoint
 overrides:
   - scoring=final

@@ -106,7 +106,6 @@ class DashboardLogger:
         total_timesteps=0,
         refresh_per_second=10,
         summary=None,
-        num_epochs=None,
         max_rows=8,
         **kwargs,
     ):
@@ -116,7 +115,6 @@ class DashboardLogger:
             return
         self.summary = {**(summary or {})}
         self.total_timesteps = total_timesteps
-        self.num_epochs = num_epochs
         self.max_rows = max_rows
         self.generations = {}
         self.metrics = {}
@@ -202,18 +200,10 @@ class DashboardLogger:
                 signal.signal(signum, handler)
             self.signals.clear()
 
-    def epoch(self) -> str:
-        if not (self.total_timesteps and self.num_epochs):
-            return ""
-        done = round(self.step * self.num_epochs / self.total_timesteps)
-        return f"{done}/{self.num_epochs}"
-
     def line(self) -> str:
         parts = [f"step {abbreviate(self.step)}"]
         if self.total_timesteps:
             parts[0] += f"/{abbreviate(self.total_timesteps)}"
-        if self.epoch():
-            parts.append(f"epoch {self.epoch()}")
         if "monitor/SPS" in self.metrics:
             parts.append(f"{abbreviate(self.metrics['monitor/SPS'])} SPS")
         groups = self.groups()
@@ -288,8 +278,6 @@ class DashboardLogger:
             if key.startswith("summary/")
         ]
         run.append(("Steps", abbreviate(self.step)))
-        if self.epoch():
-            run.append(("Epoch", self.epoch()))
         speed = [
             (label, abbreviate(self.metrics[key]))
             for label, key in SPEEDS

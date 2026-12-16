@@ -192,7 +192,7 @@ recipe(
         },
         "peanut_gb/pokemon_red": {
             "num_steps": 1_000_000_000,
-            "num_epochs": 635,
+            "artifact_interval": 1_575_000,
             "environment": {
                 "num_envs": 1024,
             },
