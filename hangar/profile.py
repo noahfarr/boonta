@@ -90,7 +90,7 @@ def main(cfg):
                 fn, state, key, num_steps, cfg.num_trials, monitor
             )
             state, seconds = profile(directory, fn, state, key)
-            metrics |= {f"profile/{scope}": value for scope, value in seconds.items()}
+            metrics |= seconds
             logger.log(
                 {f"{name}/{key}": value for key, value in metrics.items()}, steps
             )

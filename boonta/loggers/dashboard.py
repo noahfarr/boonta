@@ -286,9 +286,15 @@ class DashboardLogger:
         if COMPILE in self.metrics:
             speed.append(("Compile", f"{self.metrics[COMPILE]:.0f}s"))
         sections = [
-            self.section("Run", run, color=0),
-            self.section("Speed", speed, "SPS", color=1),
-            self.section("System", self.system(), color=2),
+            self.section(heading, entries, unit, color=color)
+            for color, (heading, entries, unit) in enumerate(
+                [
+                    ("Run", run, ""),
+                    ("Speed", speed, "SPS"),
+                    ("System", self.system(), ""),
+                ]
+            )
+            if entries
         ]
         sections += [
             self.section(
