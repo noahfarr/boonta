@@ -16,6 +16,7 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
     validate_priority_exponent,
 )
 from flashbax.buffers.trajectory_buffer import Experience, can_sample
+from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta import Trajectory
 from boonta.utils import Array, Key
@@ -76,7 +77,9 @@ def add(
     )
     positions = (jnp.arange(length) + state.current_index) % time
     experience = jax.tree.map(
-        lambda stored, added: stored.at[:, positions].set(added),
+        lambda stored, added: with_layout_constraint(
+            stored.at[:, positions].set(added), Layout(tuple(range(stored.ndim)))
+        ),
         state.experience,
         batch,
     )
