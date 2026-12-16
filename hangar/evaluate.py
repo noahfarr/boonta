@@ -58,13 +58,13 @@ def main(cfg):
             name.replace("episode_statistics/", "evaluation/"): np.nanmean(value)
             for name, value in logs.items()
         }
-        monitor.stop()
+        monitor.stop(num_steps)
         artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
         for key, artifact in zip(
             jax.random.split(artifact_key, max(len(artifacts), 1)), artifacts
         ):
             logger.log_artifact(artifact(key, podracer, state, logs), step)
-        data |= monitor.metrics(num_steps=num_steps)
+        data |= monitor.metrics()
         logger.log(data, steps=jnp.array([step, step]))
     finally:
         podracer.close(state)

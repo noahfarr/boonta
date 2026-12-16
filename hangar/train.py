@@ -93,11 +93,10 @@ def main(cfg):
     try:
         data = {}
         if start_epoch == 0:
-            data = monitor.metrics(num_steps=0)
+            data = monitor.metrics()
             logger.log(data, steps=jnp.array([0, 0]))
             log_artifacts(artifact_keys[0], state, {}, 0)
 
-        reported, reported_step = time.monotonic(), start_epoch * steps_per_epoch
         for epoch in range(start_epoch, cfg.num_epochs):
             updates, returns = [], []
             for update in range(num_updates):
@@ -107,7 +106,7 @@ def main(cfg):
                     jax.random.fold_in(train_keys[epoch], update),
                     podracer.batch_size,
                 )
-                monitor.stop()
+                monitor.stop(podracer.batch_size)
                 logs = summarize(logs)
                 updates.append(logs)
                 step = (epoch * num_updates + update + 1) * podracer.batch_size
@@ -115,9 +114,8 @@ def main(cfg):
                     name.replace("episode_statistics/", "training/"): value
                     for name, value in logs.items()
                 }
-                if time.monotonic() >= reported + 1.0 or update == num_updates - 1:
-                    data |= monitor.metrics(num_steps=step - reported_step)
-                    reported, reported_step = time.monotonic(), step
+                if monitor.due():
+                    data |= monitor.metrics()
                 logger.log(data, steps=np.array([step - podracer.batch_size, step]))
                 if cfg.metric in data:
                     returns.append(np.asarray(data[cfg.metric]))
