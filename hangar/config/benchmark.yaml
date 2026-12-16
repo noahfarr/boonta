@@ -1,5 +1,5 @@
 repeats: 10
-breakdown: true
+profile: true
 
 defaults:
   - train

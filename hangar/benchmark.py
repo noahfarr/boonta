@@ -32,13 +32,13 @@ def main(cfg):
     OmegaConf.save(
         OmegaConf.to_container(cfg, resolve=True), directory / "resolved.yaml"
     )
-    if cfg.breakdown:
+    if cfg.profile:
         flags = os.environ.get("XLA_FLAGS", "")
         subprocess.run(
             [
                 sys.executable,
                 "-c",
-                "import sys; from hangar.benchmark import trace; trace(sys.argv[1])",
+                "import sys; from hangar.benchmark import profile; profile(sys.argv[1])",
                 str(directory),
             ],
             env=os.environ
@@ -52,74 +52,98 @@ def main(cfg):
     jax.set_mesh(None)
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
-    init_key, *keys = jax.random.split(jax.random.key(cfg.seed), cfg.repeats + 3)
-
-    def train(state, key):
-        state, _ = jax.block_until_ready(
-            podracer.train(state, key, podracer.batch_size)
-        )
-        return state
+    init_key, train_key, evaluate_key = jax.random.split(jax.random.key(cfg.seed), 3)
+    num_steps = evaluation_steps(podracer)
 
     start = time.monotonic()
     state = jax.block_until_ready(podracer.init(init_key))
-    init_time = time.monotonic() - start
-    start = time.monotonic()
-    state = train(state, keys[0])
-    first_train_time = time.monotonic() - start
-    state = train(state, keys[1])
-
-    durations = []
-    for key in keys[2:]:
-        start = time.monotonic()
-        state = train(state, key)
-        durations.append(time.monotonic() - start)
+    results = {
+        "batch_size": podracer.batch_size,
+        "evaluation_steps": num_steps,
+        "init_seconds": time.monotonic() - start,
+    }
+    state, results["training"] = measure(
+        lambda state, key: podracer.train(state, key, podracer.batch_size),
+        state,
+        train_key,
+        podracer.batch_size,
+        cfg.repeats,
+    )
+    state, results["evaluation"] = measure(
+        lambda state, key: (state, podracer.evaluate(state, key, num_steps)[1]),
+        state,
+        evaluate_key,
+        num_steps,
+        cfg.repeats,
+    )
     podracer.close(state)
     jax.set_mesh(None)
 
-    steps_per_second = podracer.batch_size / np.asarray(durations)
-    results = {
-        "batch_size": podracer.batch_size,
-        "init_seconds": init_time,
-        "first_train_seconds": first_train_time,
-        "update_milliseconds": float(np.median(durations) * 1e3),
+    if (directory / "profile.json").exists():
+        for name, profiled in json.loads(
+            (directory / "profile.json").read_text()
+        ).items():
+            results[name] |= profiled
+    (directory / "benchmark.json").write_text(json.dumps(results, indent=2))
+    report(cfg, results)
+
+
+def evaluation_steps(podracer):
+    environment = podracer.environment
+    steps_per_round = environment.num_envs * environment.num_agents
+    return max(podracer.batch_size // steps_per_round, 1) * steps_per_round
+
+
+def measure(call, state, key, num_steps, repeats):
+    first, *keys = jax.random.split(key, repeats + 2)
+    start = time.monotonic()
+    state, _ = jax.block_until_ready(call(state, first))
+    first_seconds = time.monotonic() - start
+    durations = []
+    for index, key in enumerate(keys):
+        start = time.monotonic()
+        state, _ = jax.block_until_ready(call(state, key))
+        if index:
+            durations.append(time.monotonic() - start)
+    steps_per_second = num_steps / np.asarray(durations)
+    return state, {
+        "first_call_seconds": first_seconds,
+        "milliseconds": float(np.median(durations) * 1e3),
         "steps_per_second": float(np.median(steps_per_second)),
         "steps_per_second_min": float(steps_per_second.min()),
         "steps_per_second_max": float(steps_per_second.max()),
     }
 
-    if (directory / "breakdown.json").exists():
-        results |= json.loads((directory / "breakdown.json").read_text())
-    (directory / "benchmark.json").write_text(json.dumps(results, indent=2))
-    report(cfg, results)
-
 
 def report(cfg, results):
     choices = HydraConfig.get().runtime.choices
-    print(
-        f"\nboonta benchmark: {choices.algorithm} on {choices.environment}, "
-        f"{results['batch_size']:,} steps per update\n"
-    )
-    print("Compilation")
-    print(f"  init                {results['init_seconds']:10.1f} s")
-    print(f"  first train         {results['first_train_seconds']:10.1f} s\n")
-    print(f"Throughput, median of {cfg.repeats} updates")
-    print(
-        f"  steps per second    {results['steps_per_second']:10,.0f}"
-        f"   ({results['steps_per_second_min']:,.0f} to "
-        f"{results['steps_per_second_max']:,.0f})"
-    )
-    print(f"  per update          {results['update_milliseconds']:10.1f} ms")
-    if "components" not in results:
-        print("\nNo breakdown: it needs a GPU.")
-        return
-    print("\nDevice time by component, one update with CUDA graphs off")
-    for name, share in results["components"].items():
-        print(f"  {name:28s}{share:7.1%}")
-    print(f"  device busy {results['device_busy']:23.0%} of the update")
-    print("\nTop kernels")
-    for name, share in results["kernels"].items():
-        print(f"  {share:6.1%}  {name[:80]}")
-    print(f"\nTrace: {results['trace']}")
+    print(f"\nboonta benchmark: {choices.algorithm} on {choices.environment}")
+    print(f"\n  init {results['init_seconds']:31.1f} s")
+    for name, steps in [
+        ("training", f"{results['batch_size']:,} steps per update"),
+        ("evaluation", f"{results['evaluation_steps']:,} steps per call"),
+    ]:
+        result = results[name]
+        print(f"\n{name.capitalize()}, {steps}, median of {cfg.repeats} calls")
+        print(f"  first call, compiling  {result['first_call_seconds']:12.1f} s")
+        print(
+            f"  steps per second       {result['steps_per_second']:12,.0f}"
+            f"   ({result['steps_per_second_min']:,.0f} to "
+            f"{result['steps_per_second_max']:,.0f})"
+        )
+        print(f"  per call               {result['milliseconds']:12.1f} ms")
+        if "components" in result:
+            print("  profile, one call with CUDA graphs off")
+            for component, share in result["components"].items():
+                print(f"    {component:28s}{share:7.1%}")
+            print(f"    device busy {result['device_busy']:23.0%} of the call")
+            print("  top kernels")
+            for kernel, share in result["kernels"].items():
+                print(f"    {share:6.1%}  {kernel[:80]}")
+    if "components" not in results["training"]:
+        print("\nNo profile: it needs a GPU.")
+    else:
+        print(f"\nTraces: {Path(results['training']['trace']).parent}")
 
 
 SCOPE = re.compile(r"benchmark/([^/)]+)")
@@ -187,7 +211,7 @@ class TrackedLap(Lap):
         return track("lap", self.lap)(key, state)
 
 
-def trace(directory):
+def profile(directory):
     directory = Path(directory)
     if jax.default_backend() != "gpu":
         return
@@ -200,27 +224,48 @@ def trace(directory):
     components["lap"] = TrackedLap(components.get("lap") or Lap())
     podracer = instantiate(cfg.podracer)(**components)
     jax.set_mesh(instantiate(cfg.mesh))
-    keys = jax.random.split(jax.random.key(cfg.seed), 4)
+    num_steps = evaluation_steps(podracer)
+    key = jax.random.key(cfg.seed)
+    calls = {
+        "training": lambda state, key: podracer.train(state, key, podracer.batch_size),
+        "evaluation": lambda state, key: (
+            state,
+            podracer.evaluate(state, key, num_steps)[1],
+        ),
+    }
 
-    def train(state, key):
-        state, _ = jax.block_until_ready(
-            podracer.train(state, key, podracer.batch_size)
-        )
-        return state
-
-    state = train(train(podracer.init(keys[0]), keys[1]), keys[2])
+    state = podracer.init(key)
     options = jax.profiler.ProfileOptions()
     options.python_tracer_level = 0
     options.host_tracer_level = 1
-    traced = directory / "trace"
-    with jax.profiler.trace(str(traced), profiler_options=options):
-        start = time.monotonic()
-        state = train(state, keys[3])
-        wall = time.monotonic() - start
+    walls = {}
+    for name, call in calls.items():
+        for index in range(2):
+            state, _ = jax.block_until_ready(
+                call(state, jax.random.fold_in(key, index))
+            )
+        with jax.profiler.trace(
+            str(directory / "trace" / name), profiler_options=options
+        ):
+            start = time.monotonic()
+            state, _ = jax.block_until_ready(call(state, jax.random.fold_in(key, 2)))
+            walls[name] = time.monotonic() - start
     podracer.close(state)
 
     scopes = _scopes(directory / "hlo")
     shutil.rmtree(directory / "hlo")
+    (directory / "profile.json").write_text(
+        json.dumps(
+            {
+                name: _profile(directory / "trace" / name, scopes, wall)
+                for name, wall in walls.items()
+            },
+            indent=2,
+        )
+    )
+
+
+def _profile(traced, scopes, wall):
     (path, *_) = sorted(traced.rglob("*.trace.json.gz"))
     with gzip.open(path) as file:
         events = json.load(file)["traceEvents"]
@@ -243,22 +288,16 @@ def trace(directory):
             components[scope or "other"] += event["dur"]
             kernels[f"{event['name']} ({scope or 'other'})"] += event["dur"]
     total = sum(components.values())
-    (directory / "breakdown.json").write_text(
-        json.dumps(
-            {
-                "components": {
-                    name: duration / total
-                    for name, duration in components.most_common()
-                },
-                "device_busy": total / 1e6 / len(jax.devices()) / wall,
-                "kernels": {
-                    name: duration / total for name, duration in kernels.most_common(10)
-                },
-                "trace": str(traced),
-            },
-            indent=2,
-        )
-    )
+    return {
+        "components": {
+            name: duration / total for name, duration in components.most_common()
+        },
+        "device_busy": total / 1e6 / len(devices) / wall,
+        "kernels": {
+            name: duration / total for name, duration in kernels.most_common(10)
+        },
+        "trace": str(traced),
+    }
 
 
 def _scopes(dump):

@@ -750,7 +750,7 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
 
 
 @pytest.mark.slow
-def test_benchmark_times_the_updates_of_a_training_config(tmp_path):
+def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     environment = os.environ | {
         "JAX_PLATFORMS": "cpu",
         "PYTHONPATH": os.pathsep.join(
@@ -767,14 +767,15 @@ def test_benchmark_times_the_updates_of_a_training_config(tmp_path):
     )
 
     results = json.loads((tmp_path / "benchmark.json").read_text())
-    assert results["batch_size"] > 0
-    assert (
-        0
-        < results["steps_per_second_min"]
-        <= results["steps_per_second"]
-        <= results["steps_per_second_max"]
-    )
-    assert "components" not in results
+    assert results["batch_size"] > 0 and results["evaluation_steps"] > 0
+    for measured in [results["training"], results["evaluation"]]:
+        assert (
+            0
+            < measured["steps_per_second_min"]
+            <= measured["steps_per_second"]
+            <= measured["steps_per_second_max"]
+        )
+        assert "components" not in measured
 
 
 @pytest.mark.slow
