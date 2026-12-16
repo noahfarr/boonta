@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import flax.linen as nn
@@ -8,6 +9,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
+from boonta.auxiliary_losses import Anchor, k3
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
 from boonta.networks import (
     Chunk,
@@ -28,6 +30,7 @@ from . import recipe
 WORD_LENGTH = 5
 CAPACITY = 32
 BUDGET = 4096
+KL_COEFFICIENT = 0.04
 FEEDBACK = ["0", "1", "2", "3"]
 SYSTEM_PROMPT = (
     "<|im_start|>system\n"
@@ -184,6 +187,18 @@ def make(
             materialize_gradients(),
             optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
+        ),
+    )
+
+    _, timestep = jax.eval_shape(env.init, jax.random.key(0))
+    timestep = jax.tree.map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), timestep)
+    initial = jax.jit(lambda key: agent.init(key, timestep)[0].params["params"])(
+        jax.random.key(0)
+    )
+    agent = dataclasses.replace(
+        agent,
+        auxiliary_losses=(
+            Anchor({"params": initial}, coefficient=KL_COEFFICIENT, divergence=k3),
         ),
     )
 

@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import distrax
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
@@ -17,7 +18,6 @@ from boonta.utils.typing import Array, Key, PyTree
 @struct.dataclass(frozen=True)
 class FlowGRPOState:
     params: PyTree
-    reference_params: PyTree
     optimizer_state: optax.OptState
 
 
@@ -29,7 +29,6 @@ class FlowGRPO:
     num_minibatches: int
     update_epochs: int
     clip_coefficient: float
-    kl_coefficient: float
     gamma: float
     action_shape: tuple[int, ...]
     num_denoising_steps: int = 10
@@ -84,7 +83,6 @@ class FlowGRPO:
         )
         state = FlowGRPOState(
             params=params,
-            reference_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
         )
         return state, None
@@ -178,44 +176,29 @@ class FlowGRPO:
                 * mask
             ).sum() / num_unmasked
 
-            if self.kl_coefficient > 0.0:
-                reference_mean, _ = self.transition(
-                    state.reference_params,
-                    obs,
-                    x,
-                    time,
-                    next_time,
-                    self.noise_level,
-                )
-                squared_distance = (mean - jax.lax.stop_gradient(reference_mean)) ** 2
-                reference_kl = (
-                    (squared_distance / (2.0 * jnp.maximum(scale, 1e-8) ** 2)).mean(
-                        axis=tuple(range(1, squared_distance.ndim))
-                    )
-                    * mask
-                ).sum() / num_unmasked
-            else:
-                reference_kl = jnp.zeros(())
-
             approximate_kl = ((old_log_prob - log_prob) * mask).sum() / num_unmasked
             clip_fraction = (
                 (jnp.abs(ratio - 1.0) > self.clip_coefficient).astype(jnp.float32)
                 * mask
             ).sum() / num_unmasked
-            loss = actor_loss + self.kl_coefficient * reference_kl
+            loss = actor_loss
 
-            def apply(params: PyTree) -> Array:
-                return self.network.apply(params, obs, x, time=time)
+            def apply(params: PyTree) -> distrax.Normal:
+                mean, scale = self.transition(
+                    params, obs, x, time, next_time, self.noise_level
+                )
+                return distrax.Normal(mean, jnp.maximum(scale, 1e-8))
 
             for auxiliary_loss in self.auxiliary_losses:
                 loss = loss + auxiliary_loss(
                     params=params,
                     apply=apply,
+                    dist=distrax.Normal(mean, jnp.maximum(scale, 1e-8)),
                     log_prob=log_prob,
                     old_log_prob=old_log_prob,
                     mask=mask,
                 )
-            return loss, (actor_loss, reference_kl, approximate_kl, clip_fraction)
+            return loss, (actor_loss, approximate_kl, clip_fraction)
 
         advantages, episode_mask = self.advantage_estimator(
             trajectory, self.gamma, self.group_size
@@ -247,11 +230,10 @@ class FlowGRPO:
             (_, outputs), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
             )(state.params, observations, aux)
-            actor_loss, reference_kl, approximate_kl, clip_fraction = outputs
+            actor_loss, approximate_kl, clip_fraction = outputs
             lox.log(
                 {
                     "actor/loss": actor_loss,
-                    "actor/reference_kl": reference_kl,
                     "actor/approximate_kl": approximate_kl,
                     "actor/clip_fraction": clip_fraction,
                     "actor/advantage": (advantages * episode_mask).sum()

@@ -7,7 +7,7 @@ import pytest
 import zoo
 from dummies import corridor, reach, recall, recall_continuous
 
-from boonta.auxiliary_losses import DR3, Anchor
+from boonta.auxiliary_losses import DR3, Anchor, k3
 from boonta.networks import distributions
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
@@ -91,7 +91,7 @@ SHARED = {"params", "apply", "observations", "actions", "aux", "dist", "variable
 EVERY = [
     pytest.param(zoo.ppo, corridor, {"value"}, id="ppo"),
     pytest.param(zoo.magnet, corridor, {"value"}, id="magnet"),
-    pytest.param(zoo.grpo, corridor, set(), id="grpo"),
+    pytest.param(zoo.grpo, corridor, {"mask"}, id="grpo"),
     pytest.param(zoo.pqn, corridor, {"q_values"}, id="pqn"),
     pytest.param(zoo.dqn, corridor, {"q_values"}, id="dqn"),
     pytest.param(zoo.sac, reach, set(), id="sac"),
@@ -99,7 +99,9 @@ EVERY = [
     pytest.param(
         zoo.recurrent_ppo, recall, {"value", "dones", "carry"}, id="recurrent_ppo"
     ),
-    pytest.param(zoo.recurrent_grpo, recall, {"dones", "carry"}, id="recurrent_grpo"),
+    pytest.param(
+        zoo.recurrent_grpo, recall, {"dones", "carry", "mask"}, id="recurrent_grpo"
+    ),
     pytest.param(
         zoo.recurrent_pqn, recall, {"q_values", "dones", "carry"}, id="recurrent_pqn"
     ),
@@ -227,25 +229,82 @@ def test_dr3_is_rejected_by_ppo_whose_minibatches_are_shuffled_transitions():
 def test_anchor_is_the_coefficient_times_the_mean_kl_to_the_anchored_policy(
     coefficient,
 ):
-    anchor = jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])
-    current = jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])
-    apply = distributions.categorical
+    anchor = {"params": jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])}
+    current = {"params": jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])}
 
-    same = Anchor(anchor, coefficient)(dist=apply(anchor), apply=apply)
-    shifted = Anchor(anchor, coefficient)(dist=apply(current), apply=apply)
+    def apply(params):
+        return distributions.categorical(params["params"])
+
+    same = Anchor(anchor, coefficient)(dist=apply(anchor), apply=apply, params=anchor)
+    shifted = Anchor(anchor, coefficient)(
+        dist=apply(current), apply=apply, params=current
+    )
 
     np.testing.assert_allclose(float(same), 0.0, atol=1e-6)
     expected = coefficient * float(apply(current).kl_divergence(apply(anchor)).mean())
     np.testing.assert_allclose(float(shifted), expected, rtol=1e-6)
 
 
+def test_anchor_averages_only_over_unmasked_steps():
+    anchor = {"params": jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])}
+    current = {"params": jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])}
+
+    def apply(params):
+        return distributions.categorical(params["params"])
+
+    masked = Anchor(anchor, 1.0)(
+        dist=apply(current), apply=apply, params=current, mask=jnp.asarray([1.0, 0.0])
+    )
+    first, _ = apply(current).kl_divergence(apply(anchor))
+    np.testing.assert_allclose(float(masked), float(first), rtol=1e-6)
+
+
+def test_anchor_with_k3_estimates_the_kl_on_the_taken_actions():
+    anchor = {"params": jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])}
+    current = {"params": jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])}
+    actions = jnp.asarray([2, 0])
+
+    def apply(params):
+        return distributions.categorical(params["params"])
+
+    estimate = Anchor(anchor, 1.0, divergence=k3)(
+        dist=apply(current), apply=apply, params=current, actions=actions
+    )
+    log_ratio = apply(anchor).log_prob(actions) - apply(current).log_prob(actions)
+    expected = (jnp.exp(log_ratio) - log_ratio - 1.0).mean()
+    np.testing.assert_allclose(float(estimate), float(expected), rtol=1e-6)
+
+    probs = jax.nn.softmax(current["params"])
+    every = jnp.arange(3)[:, None]
+    log_ratios = apply(anchor).log_prob(every) - apply(current).log_prob(every)
+    average = (probs.T * (jnp.exp(log_ratios) - log_ratios - 1.0)).sum(0)
+    exact = apply(current).kl_divergence(apply(anchor))
+    np.testing.assert_allclose(average, exact, rtol=1e-5)
+
+
+def test_anchor_takes_unanchored_collections_from_the_current_variables():
+    frozen = jnp.asarray([2.0, 0.0, -1.0])
+    anchor = {"params": jnp.zeros(3)}
+    current = {"params": jnp.asarray([0.3, -0.2, 0.1]), "frozen": frozen}
+
+    def apply(variables):
+        return distributions.categorical(variables["params"] + variables["frozen"])
+
+    divergence = Anchor(anchor, 1.0)(dist=apply(current), apply=apply, params=current)
+    expected = apply(current).kl_divergence(distributions.categorical(frozen))
+    np.testing.assert_allclose(float(divergence), float(expected), rtol=1e-6)
+
+
 def test_anchor_gradient_pulls_the_policy_toward_the_anchor():
-    anchor = jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])
+    anchor = {"params": jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])}
     current = jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])
-    apply = distributions.categorical
+
+    def apply(params):
+        return distributions.categorical(params["params"])
 
     def loss(logits):
-        return Anchor(anchor, 2.0)(dist=apply(logits), apply=apply)
+        params = {"params": logits}
+        return Anchor(anchor, 2.0)(dist=apply(params), apply=apply, params=params)
 
     stepped = current - 0.1 * jax.grad(loss)(current)
     assert float(loss(stepped)) < float(loss(current))

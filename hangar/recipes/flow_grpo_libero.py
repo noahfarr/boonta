@@ -1,3 +1,5 @@
+import dataclasses
+
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
@@ -6,6 +8,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
+from boonta.auxiliary_losses import Anchor
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import Group, RecordEpisodeStatistics
 from boonta.environments.wrappers.wrapper import Wrapper
@@ -17,6 +20,8 @@ from boonta.utils import load_pi0, load_tokenizer, load_weights
 from boonta.utils.typing import Array, PyTree
 
 from . import recipe
+
+KL_COEFFICIENT = 0.04
 
 NUM_CAMERAS = 3
 LANGUAGE_LENGTH = 48
@@ -181,6 +186,16 @@ def make(
             optax.clip_by_global_norm(max_grad_norm),
             optax.adam(learning_rate),
         ),
+    )
+
+    _, timestep = jax.eval_shape(env.init, jax.random.key(0))
+    timestep = jax.tree.map(lambda leaf: jnp.zeros(leaf.shape, leaf.dtype), timestep)
+    initial = jax.jit(lambda key: agent.init(key, timestep)[0].params["params"])(
+        jax.random.key(0)
+    )
+    agent = dataclasses.replace(
+        agent,
+        auxiliary_losses=(Anchor({"params": initial}, coefficient=KL_COEFFICIENT),),
     )
 
     agent, env, pit = instantiate(curriculum)(agent, env)

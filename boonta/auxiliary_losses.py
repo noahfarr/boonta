@@ -30,10 +30,20 @@ class DR3:
         return self.coefficient * dr3
 
 
+def kl(dist: PyTree, reference: PyTree, **kwargs) -> Array:
+    return dist.kl_divergence(reference)
+
+
+def k3(dist: PyTree, reference: PyTree, actions: Array, **kwargs) -> Array:
+    log_ratio = reference.log_prob(actions) - dist.log_prob(actions)
+    return jnp.exp(log_ratio) - log_ratio - 1.0
+
+
 @dataclass
 class Anchor:
     params: PyTree
     coefficient: float
+    divergence: Callable = kl
 
     def __post_init__(self):
         self.params = jax.tree.map(
@@ -45,7 +55,23 @@ class Anchor:
             self.params,
         )
 
-    def __call__(self, dist: PyTree, apply: Callable, **kwargs) -> Array:
-        divergence = dist.kl_divergence(apply(self.params)).mean()
+    def __call__(
+        self,
+        dist: PyTree,
+        apply: Callable,
+        params: PyTree,
+        mask: Array = 1.0,
+        **kwargs,
+    ) -> Array:
+        divergence = self.divergence(
+            dist=dist, reference=apply({**params, **self.params}), **kwargs
+        )
+        weights = jnp.broadcast_to(
+            jnp.reshape(
+                mask, jnp.shape(mask) + (1,) * (divergence.ndim - jnp.ndim(mask))
+            ),
+            divergence.shape,
+        )
+        divergence = (divergence * weights).sum() / jnp.maximum(weights.sum(), 1.0)
         lox.log({"auxiliary_loss/anchor_divergence": divergence})
         return self.coefficient * divergence

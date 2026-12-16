@@ -7,5 +7,4 @@ algorithm:
   num_minibatches: 16
   update_epochs: 2
   clip_coefficient: 0.2
-  kl_coefficient: 0.04
   gamma: 0.99

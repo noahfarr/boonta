@@ -17,7 +17,6 @@ from boonta.utils.typing import Array, Key, PyTree
 @struct.dataclass(frozen=True)
 class RecurrentGRPOState:
     params: PyTree
-    reference_params: PyTree
     optimizer_state: optax.OptState
 
 
@@ -29,7 +28,6 @@ class RecurrentGRPO:
     num_minibatches: int
     update_epochs: int
     clip_coefficient: float
-    kl_coefficient: float
     gamma: float
     auxiliary_losses: tuple[Callable, ...] = ()
     advantage_estimator: Callable = group_relative_advantage_estimator
@@ -49,7 +47,6 @@ class RecurrentGRPO:
 
         state = RecurrentGRPOState(
             params=params,
-            reference_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
         )
 
@@ -126,12 +123,7 @@ class RecurrentGRPO:
                 * episode_mask
             ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
 
-            log_ratio = aux["reference_log_prob"] - log_probs
-            reference_kl = (
-                (jnp.exp(log_ratio) - log_ratio - 1.0) * episode_mask
-            ).sum() / jnp.maximum(episode_mask.sum(), 1.0)
-
-            loss = actor_loss + self.kl_coefficient * reference_kl
+            loss = actor_loss
 
             def apply(params: PyTree) -> PyTree:
                 _, dist = self.network.apply(
@@ -154,11 +146,11 @@ class RecurrentGRPO:
                     dist=dist,
                     carry=carry,
                     variables=variables,
+                    mask=episode_mask,
                 )
             return loss, (
                 variables,
                 actor_loss,
-                reference_kl,
                 entropy,
                 approximate_kl,
                 clip_fraction,
@@ -167,19 +159,6 @@ class RecurrentGRPO:
         advantages, episode_mask = self.advantage_estimator(
             trajectory, self.gamma, self.group_size
         )
-
-        observations, dones = jax.tree.map(
-            lambda x: jnp.swapaxes(x, 0, 1),
-            (trajectory.observations, trajectory.dones),
-        )
-        _, reference = self.network.apply(
-            state.reference_params,
-            observations,
-            done=dones,
-            carry=trajectory.initial_carry,
-            temperature=1.0,
-        )
-        reference_log_prob = reference.log_prob(jnp.swapaxes(trajectory.actions, 0, 1))
 
         batch = jax.tree.map(
             lambda leaf: leaf.reshape(
@@ -193,7 +172,6 @@ class RecurrentGRPO:
                     **trajectory.aux,
                     "advantages": advantages,
                     "episode_mask": episode_mask,
-                    "reference_log_prob": jnp.swapaxes(reference_log_prob, 0, 1),
                 },
             ),
         )
@@ -227,7 +205,6 @@ class RecurrentGRPO:
             (
                 variables,
                 actor_loss,
-                reference_kl,
                 entropy,
                 approximate_kl,
                 clip_fraction,
@@ -235,7 +212,6 @@ class RecurrentGRPO:
             lox.log(
                 {
                     "actor/loss": actor_loss,
-                    "actor/reference_kl": reference_kl,
                     "actor/entropy": entropy,
                     "actor/approximate_kl": approximate_kl,
                     "actor/clip_fraction": clip_fraction,
