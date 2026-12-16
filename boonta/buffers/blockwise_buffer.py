@@ -10,6 +10,7 @@ from flashbax.buffers.trajectory_buffer import (
 )
 from flashbax.buffers.trajectory_buffer import add as add_rows
 from flashbax.buffers.trajectory_buffer import sample as sample_rows
+from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta import Trajectory
 from boonta.utils.typing import Key
@@ -21,7 +22,13 @@ def add(state: TrajectoryBufferState, trajectory: Trajectory) -> TrajectoryBuffe
         trajectory.actions,
         trajectory.aux,
     )
-    return add_rows(state, jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps))
+    state = add_rows(state, jax.tree.map(lambda leaf: jnp.swapaxes(leaf, 0, 1), steps))
+    return state.replace(
+        experience=jax.tree.map(
+            lambda leaf: with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim)))),
+            state.experience,
+        )
+    )
 
 
 def sample(
