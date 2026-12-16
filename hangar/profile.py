@@ -162,7 +162,7 @@ def profile(directory, fn, state, key):
         for line in plane.lines:
             for event in line.events:
                 program = int(dict(event.stats).get("program_id", -1))
-                other = "copies" if "memcpy" in event.name.lower() else "other"
+                other = "memcpy" if "memcpy" in event.name.lower() else "other"
                 durations[scopes.get((program, event.name), other)] += event.duration_ns
     return state, {scope: duration / 1e9 for scope, duration in durations.items()}
 
