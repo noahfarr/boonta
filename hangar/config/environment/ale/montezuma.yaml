@@ -3,7 +3,7 @@ env_id: montezuma_revenge
 kwargs:
   num_envs: ${environment.num_envs}
   frame_skip: 4
-  num_threads: 28
+  num_threads: ${cpu_count:}
   fraction: 0.0
   capacity: 4096
   depth: 8
