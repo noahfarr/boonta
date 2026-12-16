@@ -7,7 +7,7 @@ import pytest
 import zoo
 from dummies import corridor, reach, recall, recall_continuous
 
-from boonta.auxiliary_losses import DR3, Anchor
+from boonta.auxiliary_losses import DR3, Anchor, k3
 from boonta.networks import distributions
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
@@ -257,6 +257,29 @@ def test_anchor_averages_only_over_unmasked_steps():
     )
     first, _ = apply(current).kl_divergence(apply(anchor))
     np.testing.assert_allclose(float(masked), float(first), rtol=1e-6)
+
+
+def test_anchor_with_k3_estimates_the_kl_on_the_taken_actions():
+    anchor = {"params": jnp.asarray([[0.5, -0.5, 1.0], [-1.0, 0.2, 0.8]])}
+    current = {"params": jnp.asarray([[1.2, 0.1, -0.4], [0.3, -0.7, 0.2]])}
+    actions = jnp.asarray([2, 0])
+
+    def apply(params):
+        return distributions.categorical(params["params"])
+
+    estimate = Anchor(anchor, 1.0, divergence=k3)(
+        dist=apply(current), apply=apply, params=current, actions=actions
+    )
+    log_ratio = apply(anchor).log_prob(actions) - apply(current).log_prob(actions)
+    expected = (jnp.exp(log_ratio) - log_ratio - 1.0).mean()
+    np.testing.assert_allclose(float(estimate), float(expected), rtol=1e-6)
+
+    probs = jax.nn.softmax(current["params"])
+    every = jnp.arange(3)[:, None]
+    log_ratios = apply(anchor).log_prob(every) - apply(current).log_prob(every)
+    average = (probs.T * (jnp.exp(log_ratios) - log_ratios - 1.0)).sum(0)
+    exact = apply(current).kl_divergence(apply(anchor))
+    np.testing.assert_allclose(average, exact, rtol=1e-5)
 
 
 def test_anchor_takes_unanchored_collections_from_the_current_variables():

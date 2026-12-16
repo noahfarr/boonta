@@ -9,7 +9,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.auxiliary_losses import Anchor
+from boonta.auxiliary_losses import Anchor, k3
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
 from boonta.networks import (
     Chunk,
@@ -202,7 +202,9 @@ def make(
     )
     agent = dataclasses.replace(
         agent,
-        auxiliary_losses=(Anchor({"params": initial}, coefficient=KL_COEFFICIENT),),
+        auxiliary_losses=(
+            Anchor({"params": initial}, coefficient=KL_COEFFICIENT, divergence=k3),
+        ),
     )
 
     agent, env, pit = instantiate(curriculum)(agent, env)
