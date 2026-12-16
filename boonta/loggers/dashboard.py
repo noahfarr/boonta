@@ -104,14 +104,15 @@ class DashboardLogger:
     def __init__(
         self,
         total_timesteps=0,
-        refresh_per_second=1,
-        print_interval=60.0,
+        refresh_per_second=10,
         summary=None,
         num_epochs=None,
         max_rows=8,
         **kwargs,
     ):
-        if jax.process_index() != 0:
+        self.live = None
+        self.console = Console(theme=THEME)
+        if jax.process_index() != 0 or not self.console.is_terminal:
             return
         self.summary = {**(summary or {})}
         self.total_timesteps = total_timesteps
@@ -121,10 +122,7 @@ class DashboardLogger:
         self.metrics = {}
         self.step = 0
         self.start = time.monotonic()
-        self.print_interval = print_interval
-        self.printed = float("-inf")
 
-        self.console = Console(theme=THEME)
         self.progress = Progress(
             TimeElapsedColumn(),
             BarColumn(bar_width=None),
@@ -134,15 +132,13 @@ class DashboardLogger:
         )
         self.task = self.progress.add_task("", total=total_timesteps or None)
 
-        self.live = None
-        if self.console.is_terminal:
-            self.live = Live(
-                self,
-                console=self.console,
-                refresh_per_second=refresh_per_second,
-                transient=False,
-            )
-            self.live.start()
+        self.live = Live(
+            self,
+            console=self.console,
+            refresh_per_second=refresh_per_second,
+            transient=False,
+        )
+        self.live.start()
         atexit.register(_uncover)
         self.signals = {}
         if threading.current_thread() is threading.main_thread():
@@ -152,7 +148,7 @@ class DashboardLogger:
                 signal.signal(signum, self.interrupted(handler))
 
     def log(self, data: PyTree, steps: PyTree, **kwargs) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
         step = int(np.asarray(steps).max())
         metrics = {
@@ -164,20 +160,16 @@ class DashboardLogger:
         self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
         self.step = step
         self.progress.update(self.task, completed=step)
-        if self.live is None and time.monotonic() >= self.printed + self.print_interval:
-            self.console.print(self.line(), soft_wrap=True)
-            self.printed = time.monotonic()
 
     def log_artifact(self, artifact, step: int, **kwargs) -> None:
         if isinstance(artifact, Metrics):
             self.log(artifact.data, steps=step)
-        if jax.process_index() == 0 and isinstance(artifact, Text):
+        if self.live is not None and isinstance(artifact, Text):
             self.generations[artifact.name] = artifact.data
-            if self.live is not None:
-                self.live.refresh()
+            self.live.refresh()
 
     def log_summary(self, data: PyTree, **kwargs) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
         for key, value in data.items():
             self.summary[key] = (
@@ -199,13 +191,10 @@ class DashboardLogger:
         return handle
 
     def finish(self) -> None:
-        if jax.process_index() != 0:
+        if self.live is None:
             return
-        if self.live is not None:
-            self.live.stop()
-            self.console.show_cursor(True)
-        elif self.metrics:
-            self.console.print(self.line(), soft_wrap=True)
+        self.live.stop()
+        self.console.show_cursor(True)
         _uncover()
         atexit.unregister(_uncover)
         if threading.current_thread() is threading.main_thread():

@@ -1,4 +1,5 @@
 import io
+import os
 import shutil
 import signal
 import subprocess
@@ -87,18 +88,14 @@ def test_the_file_logger_saves_at_most_once_per_interval_and_at_the_end(tmp_path
     )
 
 
-def test_the_dashboard_prints_a_line_at_most_once_per_interval_off_a_terminal(
-    capsys,
-):
-    logger = DashboardLogger(total_timesteps=300, print_interval=3600.0)
-    for step in (100, 200, 300):
-        logger.log({"loss": np.array([1.0])}, steps=np.array([step - 100, step]))
-    printed = capsys.readouterr().out
+def test_the_dashboard_does_nothing_off_a_terminal(capsys):
+    logger = DashboardLogger(total_timesteps=300)
+    logger.log({"loss": np.array([1.0])}, steps=np.array([100]))
+    logger.log_summary({"Params": 1.0})
     logger.finish()
-    finished = capsys.readouterr().out
 
     assert logger.live is None
-    assert printed.count("\n") == 1 and finished.count("\n") == 1
+    assert capsys.readouterr().out == ""
 
 
 def test_the_file_logger_writes_each_video_as_an_mp4_and_nothing_else(tmp_path):
@@ -129,7 +126,10 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(
     received, status
 ):
     process = subprocess.Popen(
-        [sys.executable, "-c", RUN], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        [sys.executable, "-c", RUN],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "TTY_COMPATIBLE": "1"},
     )
     while b"ready" not in process.stdout.readline():
         assert process.poll() is None, process.stderr.read().decode()
@@ -145,8 +145,9 @@ def test_a_signal_stops_a_run_using_the_dashboard_and_gives_the_cursor_back(
     "total_timesteps, bar", [(1000, True), (0, False)], ids=["training", "evaluation"]
 )
 def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(
-    total_timesteps, bar
+    total_timesteps, bar, monkeypatch
 ):
+    monkeypatch.setenv("TTY_COMPATIBLE", "1")
     from rich.console import Console
 
     from boonta.loggers.dashboard import THEME
