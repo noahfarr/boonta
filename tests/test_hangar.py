@@ -484,6 +484,9 @@ TRAINED_WITH = [
     "hydra/launcher=submitit",
     "curriculum=plr",
     "curriculum.replay_probability=0.8",
+    "+logger@loggers.orbax=orbax",
+    "+artifact@artifacts.checkpoint=checkpoint",
+    "++loggers.orbax.max_to_keep=1",
 ]
 
 

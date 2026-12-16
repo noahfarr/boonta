@@ -49,7 +49,7 @@ class PrintEvaluateCommandCallback(Callback):
                 overrides = [
                     override
                     for override in OmegaConf.load(run_dir / ".hydra/overrides.yaml")
-                    if re.split(r"[./=]", override.lstrip("+~"))[0]
+                    if re.split(r"[./=@]", override.lstrip("+~"))[0]
                     not in DROPPED_OVERRIDES
                 ]
                 groups.setdefault(tuple(overrides), []).append(str(run_dir))
