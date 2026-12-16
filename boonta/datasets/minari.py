@@ -13,6 +13,7 @@ from boonta.utils import Key, canonicalize_dtype
 @struct.dataclass(frozen=True)
 class MinariState:
     trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
+    cursor: jax.Array
 
 
 class Minari:
@@ -34,17 +35,23 @@ class Minari:
             self.trajectories = load(self.episodes, self.episodes.episode_indices, rows)
 
     def init(self) -> MinariState:
-        return MinariState(self.trajectories)
+        return MinariState(self.trajectories, np.int32(0))
 
     def stage(self, key: Key, sharding) -> MinariState:
         generator = np.random.default_rng(np.asarray(jax.random.key_data(key)))
         indices = generator.permutation(self.episodes.episode_indices)
         return jax.device_put(
-            MinariState(load(self.episodes, indices, self.pool_size)), sharding
+            MinariState(load(self.episodes, indices, self.pool_size), np.int32(0)),
+            sharding,
         )
 
     def update(self, state: MinariState, key: Key, sharding) -> MinariState:
         if not self.pool_size:
+            return state
+        if (
+            self.pending is not None
+            and int(jax.device_get(state.cursor)) < self.pool_size
+        ):
             return state
         if self.pending is None:
             self.pending = self.executor.submit(self.stage, key, sharding)
@@ -67,7 +74,8 @@ class Minari:
         leaf, *_ = jax.tree.leaves(state.trajectories)
         size, *_ = leaf.shape
         index = jax.random.randint(key, batch_shape, 0, size)
-        return state, jax.tree.map(
+        num_samples, *_ = batch_shape
+        return state.replace(cursor=state.cursor + num_samples), jax.tree.map(
             lambda x: jnp.swapaxes(x[index], 0, 1), state.trajectories
         )
 

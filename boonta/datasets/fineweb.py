@@ -35,6 +35,8 @@ class FineWeb:
         return self.pool(self.seed)
 
     def update(self, state, key, sharding):
+        if int(jax.device_get(state.cursor)) < self.pool_size:
+            return state
         seed = int(np.asarray(jax.random.bits(key, (), dtype=np.uint32)))
         return jax.device_put(self.pool(seed), sharding)
 
@@ -53,9 +55,7 @@ class FineWeb:
             actions=tokens[1:],
             aux={},
         )
-        return state.replace(
-            cursor=(state.cursor + batch_size) % self.pool_size
-        ), trajectory
+        return state.replace(cursor=state.cursor + batch_size), trajectory
 
     def close(self):
         pass
