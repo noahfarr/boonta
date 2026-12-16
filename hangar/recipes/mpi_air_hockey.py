@@ -141,7 +141,7 @@ recipe(
                 "min_length_time_axis": "${eval:'max(${buffer.sample_sequence_length}, ${buffer.sample_batch_size} // ${environment.num_envs})'}",
             },
             "num_steps": 100_000_000,
-            "num_epochs": 10,
+            "num_artifacts": 10,
             # float32, as in the runs before main moved to bfloat16
             "dtype": "float32",
             "metric": "trueskill/rating",
