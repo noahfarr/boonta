@@ -39,13 +39,13 @@ def main(cfg):
         ]
     )
     monitor = SystemMonitor()
-    steps_per_round = environment.num_envs * environment.num_agents
+    num_instances = environment.num_envs * environment.num_agents
     num_steps = (
-        (environment.time_limit() + 1) * steps_per_round
+        (environment.time_limit() + 1) * num_instances
         if cfg.num_steps is None
         else int(cfg.num_steps)
     )
-    num_steps -= num_steps % steps_per_round
+    num_steps -= num_steps % num_instances
 
     init_key, evaluate_key, artifact_key = jax.random.split(jax.random.key(cfg.seed), 3)
     initial = podracer.init(init_key)

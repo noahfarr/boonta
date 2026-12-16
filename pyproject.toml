@@ -24,7 +24,6 @@ ale = [
     "ale_py[xla]>=0.12.0",
 ]
 benchmark = [
-    "performax",
     "tqdx>=0.1.5",
     "wandb>=0.28.0",
 ]
@@ -207,7 +206,6 @@ isaaclab-arena = { git = "https://github.com/isaac-sim/IsaacLab-Arena" }
 jaxtari = { git = "https://github.com/k4ntz/JAXtari" }
 lox = { git = "https://github.com/huterguier/lox", rev = "7549cdf67848fc75d10eaf513b8b5413d1cb569f" }
 mapox = { git = "https://github.com/gabe00122/mapox" }
-performax = { git = "https://github.com/noahfarr/performax", rev = "f22adf27970a4bfff51d364e757e47be6b0a62ee" }
 pynes = { git = "ssh://git@github.com/noahfarr/pynes.git", rev = "150735eb55be0b0e46da226ff308cfde8fc875ac" }
 slurmpilot = { git = "https://github.com/noahfarr/slurmpilot.git", branch = "feat/spignore" }
 torch = [
@@ -279,4 +277,3 @@ ignore = ["E501", "E731", "B008", "B905"]
 
 [tool.ruff.lint.per-file-ignores]
 "boonta/environments/__init__.py" = ["E402"]
-"hangar/scripts/benchmark_boonta.py" = ["E402"]

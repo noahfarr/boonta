@@ -750,6 +750,43 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
 
 
 @pytest.mark.slow
+def test_profile_times_training_and_evaluation_of_a_training_config(tmp_path):
+    environment = os.environ | {
+        "JAX_PLATFORMS": "cpu",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+    }
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "hangar.profile",
+            "algorithm=ppo",
+            "environment=gymnax/minatar/breakout",
+            "environment.num_envs=64",
+            "dtype=float32",
+            "num_trials=3",
+            "hydra.run.dir=.",
+        ],
+        cwd=tmp_path,
+        env=environment,
+        check=True,
+        capture_output=True,
+    )
+
+    logged = {}
+    for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
+        logged |= json.loads(line)
+    for name in ["init", "train", "evaluate"]:
+        assert logged[f"{name}/compilation"] > 0
+        assert logged[f"{name}/latency"] > 0
+    for name in ["train", "evaluate"]:
+        assert logged[f"{name}/throughput"] > 0
+        assert (tmp_path / "trace" / name).is_dir()
+
+
+@pytest.mark.slow
 def test_a_run_across_two_processes_equals_the_same_run_in_one(tmp_path):
     port = free_port()
     outputs = [tmp_path / f"process{index}.log" for index in range(2)] + [
