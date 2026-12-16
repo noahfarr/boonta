@@ -144,6 +144,8 @@ void* ale_vec_create(int num_envs, const char* rom_path, int frame_skip,
     vec->ram.assign((int64_t)num_envs * kRamSize, 0);
     omp_set_num_threads(num_threads);
     ale::Logger::setMode(ale::Logger::Error);
+    vec->envs.assign(num_envs, nullptr);
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < num_envs; i++) {
         auto* env = new ale::ALEInterface();
         env->setInt("random_seed", seed + i);
@@ -151,10 +153,10 @@ void* ale_vec_create(int num_envs, const char* rom_path, int frame_skip,
         env->setInt("frame_skip", 1);
         env->setInt("max_num_frames_per_episode", 108000);
         env->loadROM(rom_path);
-        vec->envs.push_back(env);
-        vec->actions = env->getMinimalActionSet();
+        vec->envs[i] = env;
         observe_env(vec, i);
     }
+    vec->actions = vec->envs[0]->getMinimalActionSet();
     return vec;
 }
 
