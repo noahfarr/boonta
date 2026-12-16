@@ -562,8 +562,9 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
     jax.set_mesh(mesh(1))
     podracer = anakin.Anakin(algorithm, environment, rollout_length=1, pit=pit, lap=lap)
     state = podracer.init(jax.random.key(0))
-    state = state.replace(
-        pit_state=state.pit_state.replace(levels=rates),
+    state = jax.jit(lambda key, state: pit(key, state))(
+        jax.random.key(3),
+        state.replace(pit_state=state.pit_state.replace(levels=rates)),
     )
     specs = get_partition_spec(state).pit_state
     assert specs.levels == P()
@@ -581,7 +582,7 @@ def test_sgs_concentrates_sampling_on_frontier_levels_with_anakin_and_sharding()
     assert float(np.asarray(logs["sgs/visited_fraction"]).ravel()[-1]) == 1.0
     assert float(np.asarray(logs["sgs/effective_levels"]).ravel()[-1]) < 2.5
 
-    evaluated, _ = podracer.evaluate(state, jax.random.key(2), 4)
+    evaluated, _ = podracer.evaluate(state, jax.random.key(2), 16)
     for kept, held in zip(
         jax.tree.leaves(state.pit_state), jax.tree.leaves(evaluated.pit_state)
     ):
