@@ -405,6 +405,9 @@ class Sebulba:
         )
         return state, concatenate(logs)
 
+    @partial(jax.jit, static_argnums=(0, 3))
+    @lox.spool
+    @partial(lox.strip, tags=["training"])
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
         rollout_length = num_steps // (
             self.environment.num_envs * self.environment.num_agents
@@ -416,43 +419,46 @@ class Sebulba:
                 f"{self.environment.num_agents} agents)."
             )
 
-        def evaluate_fn(state: ActorState, key: Key) -> ActorState:
+        def evaluate_fn(state: SebulbaState, key: Key) -> ActorState:
             reset_key, rollout_key, call_key = jax.random.split(key, 3)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
-            state = self.pit(
+            actor_state = self.pit(
                 call_key,
-                state.replace(
+                ActorState(
                     timestep=timestep,
                     environment_state=environment_state,
                     carry=carry,
+                    algorithm_state=jax.tree.map(
+                        lambda leaf, spec: None if "data" in spec else leaf,
+                        state.algorithm_state,
+                        get_partition_spec(state.algorithm_state),
+                    ),
+                    step=state.step,
+                    pit_state=state.pit_state,
                 ),
             )
             rollout_keys = jax.random.split(rollout_key, rollout_length)
-            state, _ = jax.lax.scan(
-                partial(self.rollout, temperature=0.0), state, rollout_keys
+            actor_state, _ = jax.lax.scan(
+                partial(self.rollout, temperature=0.0), actor_state, rollout_keys
             )
-            self.environment.close(state.environment_state)
-            return state
+            self.environment.close(actor_state.environment_state)
+            return actor_state
 
-        device, *_ = self.actor_mesh.devices.flat
-        actor_state, *_ = state.actors
-        actor_state = actor_state.replace(
+        specs = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        partition_spec = ActorState(
+            timestep=P("data"),
+            environment_state=P("data"),
+            carry=P("data"),
             algorithm_state=jax.tree.map(
-                lambda leaf, spec: None if "data" in spec else leaf,
-                state.algorithm_state,
-                get_partition_spec(state.algorithm_state),
+                lambda spec: None if "data" in spec else spec,
+                specs.algorithm_state,
+                is_leaf=lambda node: isinstance(node, P),
             ),
-            pit_state=state.pit_state,
-            step=state.step,
+            step=specs.step,
+            pit_state=specs.pit_state,
         )
-        with jax.set_mesh(None):
-            actor_state, key = jax.device_put(
-                (actor_state, key), SingleDeviceSharding(device)
-            )
-            return jax.jit(lox.spool(lox.strip(evaluate_fn, tags=["training"])))(
-                actor_state, key
-            )
+        return auto_axes(evaluate_fn, out_sharding=partition_spec)(state, key)
 
     def close(self, state) -> PyTree:
         self.join_actors()
