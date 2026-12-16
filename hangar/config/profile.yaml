@@ -16,7 +16,7 @@ defaults:
   - environment: gymnax/minatar/breakout
   - logger: [dashboard, file]
   - curriculum: default
-  - recipe: ${algorithm}/${environment}/${curriculum}
+  - optional recipe: ${algorithm}/${environment}/${curriculum}
 
 hydra:
   run:

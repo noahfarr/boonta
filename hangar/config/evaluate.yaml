@@ -20,7 +20,7 @@ defaults:
   - artifact: video
   - /hydra/callbacks: [open_video]
   - curriculum: default
-  - recipe: ${algorithm}/${environment}/${curriculum}
+  - optional recipe: ${algorithm}/${environment}/${curriculum}
   - _self_
 
 hydra:
