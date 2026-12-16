@@ -53,7 +53,7 @@ def main(cfg):
         logger.log_summary(
             {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
         )
-        programs = {
+        benchmarks = {
             "train": (
                 lambda state, key: podracer.train(state, key, podracer.batch_size),
                 train_key,
@@ -65,7 +65,7 @@ def main(cfg):
                 num_steps,
             ),
         }
-        for name, (call, key, num_steps) in programs.items():
+        for name, (call, key, num_steps) in benchmarks.items():
             state, measured = measure(call, state, key, num_steps, cfg.repeats, monitor)
             logger.log(
                 {f"{name}/{key}": value for key, value in measured.items()}, steps
