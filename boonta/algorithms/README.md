@@ -60,9 +60,10 @@ Every algorithm takes `auxiliary_losses: tuple[Callable, ...]` and adds each one
 - Every algorithm passes `params`, `apply`, `observations`, `actions`, `aux`, `dist` and `variables`.
 - Those with a critic pass `value`. Those with Q-values pass `q_values`.
 - Recurrent algorithms also pass `dones` and `carry`, the carry that was live when the loss ran.
+- The GRPO variants pass `mask`, which is 0 on the padding after an episode ends.
 - SAC, REPPO and IQL pass their actor's values.
 
-A loss takes `**kwargs` and reads only what it needs. `variables` holds every collection the forward pass returned, so `variables["intermediates"]["features"]` is what the head saw. [`auxiliary_losses.py`](../auxiliary_losses.py) has two real ones, `DR3` and `Anchor`. A minimal loss, from [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py):
+A loss takes `**kwargs` and reads only what it needs. `variables` holds every collection the forward pass returned, so `variables["intermediates"]["features"]` is what the head saw. [`auxiliary_losses.py`](../auxiliary_losses.py) has two real ones, `DR3` and `Anchor`. `Anchor(params, coefficient)` is the KL from the policy to the policy under fixed parameters, averaged over unmasked steps; it is how a GRPO recipe keeps a language model near its pretrained start. It holds only the collections it anchors, usually `{"params": ...}`, and takes the rest, such as frozen pretrained weights, from the current variables. A minimal loss, from [`tests/test_auxiliary_losses.py`](../../tests/test_auxiliary_losses.py):
 
 ```python
 def energy(weight):
@@ -207,6 +208,6 @@ averages their first episode returns up to `podracer.rollout_length`, set to
 
 [Flow-GRPO](https://arxiv.org/abs/2505.05470) trains a flow-matching policy with GRPO. The network is a velocity field, called as `network(obs, x, time)` with one time per sample, not a head returning a distribution: time runs from 1, which is noise, to 0, the action, and the velocity points from the action towards the noise. `step` starts from Gaussian noise and takes `num_denoising_steps` steps of the SDE the paper derives from the flow's ODE, whose noise grows with `noise_level`, `a` in the paper. Each step is Gaussian, so it has a log-probability, which is the mean of its log-density over the action's dimensions, as in the official code. `step` returns the last latent as the action and stores the whole chain and every step's log-probability in `aux`.
 
-`update` replays each step of each chain: the ratio of a step's log-probability now to when it was sampled is clipped as in GRPO, and every step of a transition shares its group-relative advantage, clipped to `advantage_clip`. With `kl_coefficient` above 0, the loss adds the Gaussian KL from each step to the same step under the initial parameters. A minibatch holds transitions, as in GRPO, and the loss covers all their denoising steps. Temperature scales the noise level, so evaluation at temperature 0 integrates the ODE with Euler steps.
+`update` replays each step of each chain: the ratio of a step's log-probability now to when it was sampled is clipped as in GRPO, and every step of a transition shares its group-relative advantage, clipped to `advantage_clip`. It passes each step's Gaussian transition as `dist`, so `Anchor` measures the KL from it to the same step under the anchored parameters. A minibatch holds transitions, as in GRPO, and the loss covers all their denoising steps. Temperature scales the noise level, so evaluation at temperature 0 integrates the ODE with Euler steps.
 
 As in GRPO, a group shares its start: wrap the environment in `Group(num_steps=<rollout length>, group_size=algorithm.group_size)` after its auto-reset. A policy that acts in chunks, such as π0, wraps the environment in `ChunkAction` and takes the chunk as its action.

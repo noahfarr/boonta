@@ -45,7 +45,21 @@ class Anchor:
             self.params,
         )
 
-    def __call__(self, dist: PyTree, apply: Callable, **kwargs) -> Array:
-        divergence = dist.kl_divergence(apply(self.params)).mean()
+    def __call__(
+        self,
+        dist: PyTree,
+        apply: Callable,
+        params: PyTree,
+        mask: Array = 1.0,
+        **kwargs,
+    ) -> Array:
+        divergence = dist.kl_divergence(apply({**params, **self.params}))
+        weights = jnp.broadcast_to(
+            jnp.reshape(
+                mask, jnp.shape(mask) + (1,) * (divergence.ndim - jnp.ndim(mask))
+            ),
+            divergence.shape,
+        )
+        divergence = (divergence * weights).sum() / jnp.maximum(weights.sum(), 1.0)
         lox.log({"auxiliary_loss/anchor_divergence": divergence})
         return self.coefficient * divergence

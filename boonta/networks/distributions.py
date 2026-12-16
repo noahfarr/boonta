@@ -93,8 +93,18 @@ class ChunkedCategorical:
     def mode(self) -> Array:
         return self.materialize().mode()
 
-    def kl_divergence(self, other) -> Array:
-        return self.materialize().kl_divergence(other.materialize())
+    def kl_divergence(self, other: "ChunkedCategorical") -> Array:
+        *batch_shape, _ = self.hidden.shape
+        temperature = jnp.broadcast_to(
+            jnp.asarray(other.temperature), (*batch_shape, 1)
+        )
+        return self.chunked(
+            lambda dist, hidden, temperature: dist.kl_divergence(
+                other.project(hidden, temperature)
+            ),
+            other.hidden,
+            temperature,
+        )
 
 
 class Independent(distrax.Independent):

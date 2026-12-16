@@ -316,7 +316,6 @@ def grpo(
         num_minibatches=4,
         update_epochs=2,
         clip_coefficient=0.2,
-        kl_coefficient=0.0,
         gamma=0.99,
         network=Network(feature_extractor=encoder(), head=policy(environment)),
         optimizer=optimizer or adam(),
@@ -362,7 +361,6 @@ def flow_grpo(
     optimizer=None,
     auxiliary_losses=(),
     group_size=8,
-    kl_coefficient=0.0,
 ):
     action_shape = environment.action_space().shape
     algorithm = FlowGRPO(
@@ -370,7 +368,6 @@ def flow_grpo(
         num_minibatches=4,
         update_epochs=2,
         clip_coefficient=0.2,
-        kl_coefficient=kl_coefficient,
         gamma=0.99,
         action_shape=action_shape,
         num_denoising_steps=4,
@@ -538,7 +535,6 @@ def recurrent_grpo(
         num_minibatches=4,
         update_epochs=2,
         clip_coefficient=0.2,
-        kl_coefficient=0.0,
         gamma=0.99,
         network=Network(
             feature_extractor=encoder(),

@@ -70,7 +70,6 @@ recipe(
                 "group_size": 8,
                 "num_minibatches": 16,
                 "update_epochs": 4,
-                "kl_coefficient": 0.01,
                 "gamma": 0.995,
             },
             "podracer": {
