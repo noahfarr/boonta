@@ -13,7 +13,7 @@ from boonta.utils import Key, canonicalize_dtype
 @struct.dataclass(frozen=True)
 class MinariState:
     trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
-    drawn: jax.Array
+    cursor: jax.Array
 
 
 class Minari:
@@ -50,7 +50,7 @@ class Minari:
             return state
         if (
             self.pending is not None
-            and int(jax.device_get(state.drawn)) < self.pool_size
+            and int(jax.device_get(state.cursor)) < self.pool_size
         ):
             return state
         if self.pending is None:
@@ -75,7 +75,7 @@ class Minari:
         size, *_ = leaf.shape
         index = jax.random.randint(key, batch_shape, 0, size)
         num_samples, *_ = batch_shape
-        return state.replace(drawn=state.drawn + num_samples), jax.tree.map(
+        return state.replace(cursor=state.cursor + num_samples), jax.tree.map(
             lambda x: jnp.swapaxes(x[index], 0, 1), state.trajectories
         )
 

@@ -205,7 +205,7 @@ def test_each_refresh_hands_over_the_pool_staged_the_one_before(archive):
 
     handed = [dataset.update(dataset.init(), first, sharding)]
     handed.append(
-        dataset.update(handed[0].replace(drawn=np.int32(4)), second, sharding)
+        dataset.update(handed[0].replace(cursor=np.int32(4)), second, sharding)
     )
     dataset.close()
 
@@ -231,8 +231,8 @@ def test_a_streamed_pool_is_kept_until_sample_has_drawn_all_of_it(archive):
     refreshed = dataset.update(state, jax.random.key(2), sharding)
     dataset.close()
 
-    assert int(kept.drawn) == 3
-    assert int(refreshed.drawn) == 0
+    assert int(kept.cursor) == 3
+    assert int(refreshed.cursor) == 0
 
 
 def test_close_stops_the_staging_thread(archive):
