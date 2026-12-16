@@ -51,12 +51,6 @@ def on_sebulba(algorithm=None, environment=None, **hooks):
     )
 
 
-def on_sebulba_host(algorithm=None, environment=None, **hooks):
-    return on_sebulba(
-        algorithm, environment, host_environment=True, threads_per_device=2, **hooks
-    )
-
-
 def on_quadinaros(algorithm=None, environment=None, dataset=None, **hooks):
     environment = Vectorize(environment or Dial(), num_envs=NUM_ENVS)
     dataset = dataset or Episodes(
@@ -68,8 +62,8 @@ def on_quadinaros(algorithm=None, environment=None, dataset=None, **hooks):
     )
 
 
-ONLINE = [on_anakin, on_sebulba, on_sebulba_host]
-EVERY = [on_anakin, on_sebulba, on_sebulba_host, on_quadinaros]
+ONLINE = [on_anakin, on_sebulba]
+EVERY = [on_anakin, on_sebulba, on_quadinaros]
 
 
 def environment_states(state):
@@ -140,12 +134,12 @@ def test_evaluate_refuses_a_budget_below_one_step_of_every_environment(build):
 @pytest.mark.parametrize("build", EVERY)
 def test_lap_fires_after_every_environment_step(build):
     podracer = build(lap=Tick())
+    actors = ACTORS if build is on_sebulba else 1
     offline = build is on_quadinaros
+    laps = 0 if offline else 2 * actors * NUM_STEPS
     steps = 2 * podracer.batch_size
 
     state = podracer.init(jax.random.key(0))
-    actors = len(getattr(state, "actors", [state]))
-    laps = 0 if offline else 2 * actors * NUM_STEPS
     assert int(state.step) == actors * 1000
 
     state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
@@ -362,13 +356,12 @@ def test_sebulba_rollouts_are_exactly_policy_lag_updates_stale(policy_lag, acted
     np.testing.assert_array_equal(np.asarray(logs["probe/acted"]), acted)
 
 
-@pytest.mark.parametrize("build", [on_sebulba, on_sebulba_host])
 @pytest.mark.parametrize(
     "policy_lag, acted",
     [(0, [0, 1, 2, 3, 4]), (1, [0, 0, 1, 2, 3]), (2, [0, 0, 0, 1, 2])],
 )
-def test_sebulba_keeps_its_policy_lag_across_train_calls(build, policy_lag, acted):
-    podracer = build(policy_lag=policy_lag)
+def test_sebulba_keeps_its_policy_lag_across_train_calls(policy_lag, acted):
+    podracer = on_sebulba(policy_lag=policy_lag)
     state = podracer.init(jax.random.key(0))
     played, lags = [], []
     for call in range(5):
@@ -394,29 +387,6 @@ def test_sebulba_trains_the_same_from_the_same_state_twice():
         np.asarray(first_logs["probe/acted"]), np.asarray(second_logs["probe/acted"])
     )
     assert int(first.step) == int(second.step)
-
-
-def test_sebulba_on_host_environments_steps_them_on_the_cpu_with_actors_per_device():
-    podracer = on_sebulba_host()
-    state = podracer.init(jax.random.key(0))
-    cpu = jax.devices("cpu")[0]
-    assert len(state.actors) == 2 * ACTORS
-    assert podracer.batch_size == 2 * ACTORS * NUM_ENVS * NUM_STEPS
-    state, logs = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    podracer.close(state)
-    for actor in state.actors:
-        placed = {
-            device
-            for leaf in jax.tree.leaves(actor.environment_state)
-            for device in leaf.devices()
-        }
-        assert placed == {cpu}
-        np.testing.assert_array_equal(
-            np.asarray(actor.environment_state.clock), 2 * NUM_STEPS
-        )
-    np.testing.assert_array_equal(
-        np.asarray(logs["probe/width"]), 2 * ACTORS * NUM_ENVS
-    )
 
 
 @struct.dataclass(frozen=True)
@@ -445,10 +415,9 @@ class Rows(Probe):
         return state.replace(probe=super().update(state.probe, key, trajectory))
 
 
-@pytest.mark.parametrize("build", [on_sebulba, on_sebulba_host])
-def test_sebulba_keeps_per_environment_state_on_the_learner(build):
+def test_sebulba_keeps_per_environment_state_on_the_learner():
     algorithm = Rows()
-    podracer = build(algorithm)
+    podracer = on_sebulba(algorithm)
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
     podracer.evaluate(state, jax.random.key(2), NUM_ENVS)
@@ -458,11 +427,6 @@ def test_sebulba_keeps_per_environment_state_on_the_learner(build):
     assert all(rows is None for rows in algorithm.seen)
     num_rows, *_ = state.algorithm_state.rows.shape
     assert num_rows == len(state.actors) * NUM_ENVS
-
-
-def test_sebulba_refuses_a_threads_per_device_below_one():
-    with pytest.raises(ValueError, match="threads_per_device"):
-        on_sebulba(threads_per_device=0)
 
 
 def test_sebulba_refuses_a_negative_lag():
