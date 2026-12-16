@@ -1,4 +1,4 @@
-repeats: 10
+num_trials: 10
 profile: true
 
 defaults:

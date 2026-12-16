@@ -759,7 +759,7 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     }
     command = [sys.executable, str(ROOT / "hangar/benchmark.py"), *RUN]
     subprocess.run(
-        [*command, "repeats=3", "hydra.run.dir=."],
+        [*command, "num_trials=3", "hydra.run.dir=."],
         cwd=tmp_path,
         env=environment,
         check=True,

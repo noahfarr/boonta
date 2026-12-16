@@ -66,12 +66,12 @@ def main(cfg):
             ),
         }
         for name, (fn, key, num_steps) in benchmarks.items():
-            state, metrics = measure(fn, state, key, num_steps, cfg.repeats, monitor)
+            state, metrics = measure(fn, state, key, num_steps, cfg.num_trials, monitor)
             logger.log(
                 {f"{name}/{key}": value for key, value in metrics.items()}, steps
             )
         if cfg.profile and hasattr(podracer, "rollout_length"):
-            logger.log(profile(podracer, profile_key, cfg.repeats, monitor), steps)
+            logger.log(profile(podracer, profile_key, cfg.num_trials, monitor), steps)
     finally:
         podracer.close(state)
         logger.finish()
@@ -84,8 +84,8 @@ def evaluation_steps(podracer):
     return max(podracer.batch_size // steps_per_round, 1) * steps_per_round
 
 
-def measure(fn, state, key, num_steps, repeats, monitor):
-    first, *keys = jax.random.split(key, repeats + 2)
+def measure(fn, state, key, num_steps, num_trials, monitor):
+    first, *keys = jax.random.split(key, num_trials + 2)
     (state, _), compilation, _ = clock(monitor, fn, state, first)
     latencies = []
     for index, key in enumerate(keys):
@@ -107,7 +107,7 @@ def clock(monitor, fn, *args):
     return result, monitor.compilation_time - compilation_time, time.monotonic() - start
 
 
-def profile(podracer, key, repeats, monitor):
+def profile(podracer, key, num_trials, monitor):
     algorithm, environment = podracer.algorithm, podracer.environment
     num_steps = environment.num_envs * environment.num_agents * podracer.rollout_length
     init_key, rollout_key, environment_key, update_key = jax.random.split(key, 4)
@@ -163,7 +163,9 @@ def profile(podracer, key, repeats, monitor):
     update = jax.jit(lox.spool(algorithm.update))
 
     state = init(init_key)
-    state, metrics = measure(rollout, state, rollout_key, num_steps, repeats, monitor)
+    state, metrics = measure(
+        rollout, state, rollout_key, num_steps, num_trials, monitor
+    )
     measurements = {f"rollout/{key}": value for key, value in metrics.items()}
     _, trajectory = rollout(state, rollout_key)
     environment_state, metrics = measure(
@@ -174,7 +176,7 @@ def profile(podracer, key, repeats, monitor):
         state[0],
         environment_key,
         num_steps,
-        repeats,
+        num_trials,
         monitor,
     )
     measurements |= {f"environment/{key}": value for key, value in metrics.items()}
@@ -183,7 +185,7 @@ def profile(podracer, key, repeats, monitor):
         state[2],
         update_key,
         num_steps,
-        repeats,
+        num_trials,
         monitor,
     )
     return measurements | {f"update/{key}": value for key, value in metrics.items()}
