@@ -770,7 +770,7 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
         logged |= json.loads(line)
     for name in ["init", "train", "evaluate"]:
-        assert logged[f"{name}/compile"] > 0
+        assert logged[f"{name}/compilation"] > 0
         assert logged[f"{name}/latency"] > 0
     for name in ["train", "evaluate"]:
         assert logged[f"{name}/throughput"] > 0

@@ -84,7 +84,8 @@ def main(cfg):
         start = time.monotonic()
         state = jax.block_until_ready(podracer.init(init_key))
         logger.log(
-            {"init/compile": compiling, "init/latency": time.monotonic() - start}, steps
+            {"init/compilation": compiling, "init/latency": time.monotonic() - start},
+            steps,
         )
         params = state.algorithm_state.params
         logger.log_summary(
@@ -131,17 +132,17 @@ def measure(call, state, key, num_steps, repeats, monitor):
     compiled = monitor.compilation_time
     state, _ = jax.block_until_ready(call(state, first))
     compiling = monitor.compilation_time - compiled
-    durations = []
+    latencies = []
     for index, key in enumerate(keys):
         start = time.monotonic()
         state, _ = jax.block_until_ready(call(state, key))
         if index:
-            durations.append(time.monotonic() - start)
-    duration = float(np.median(durations))
+            latencies.append(time.monotonic() - start)
+    latency = float(np.median(latencies))
     return state, {
-        "compile": compiling,
-        "latency": duration,
-        "throughput": num_steps / duration,
+        "compilation": compiling,
+        "latency": latency,
+        "throughput": num_steps / latency,
     }
 
 
