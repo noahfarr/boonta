@@ -20,6 +20,7 @@ HLO = tempfile.TemporaryDirectory()
 os.environ["XLA_FLAGS"] = (
     f"{os.environ.get('XLA_FLAGS', '')} --xla_dump_to={HLO.name} --xla_dump_hlo_as_text"
 )
+jax.config.update("jax_enable_compilation_cache", False)
 
 
 @hydra.main(
