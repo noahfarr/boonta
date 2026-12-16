@@ -153,6 +153,7 @@ def profile(directory, fn, state, key):
         program = int(module.removeprefix("module_"))
         for kernel, op_name in INSTRUCTION.findall(dump.read_text()):
             if scope := part(op_name):
+                scopes[program, kernel] = scope
                 scopes[program, re.sub(r"[.\-]", "_", kernel)] = scope
     (path,) = traced.rglob("*.xplane.pb")
     durations = collections.Counter()
@@ -161,9 +162,12 @@ def profile(directory, fn, state, key):
             continue
         for line in plane.lines:
             for event in line.events:
-                program = int(dict(event.stats).get("program_id", -1))
+                stats = dict(event.stats)
+                program = int(stats.get("program_id", -1))
                 owner = "memcpy" if "memcpy" in event.name.lower() else "podracer"
-                durations[scopes.get((program, event.name), owner)] += event.duration_ns
+                scope = scopes.get((program, stats.get("hlo_op")))
+                scope = scope or scopes.get((program, event.name), owner)
+                durations[scope] += event.duration_ns
     return state, {scope: duration / 1e9 for scope, duration in durations.items()}
 
 
