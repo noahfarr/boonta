@@ -54,7 +54,7 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 | `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat` |
 
-Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan, `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
+Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
 uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min_gru stack=highway stack.num_layers=2

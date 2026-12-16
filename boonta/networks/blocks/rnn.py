@@ -29,6 +29,7 @@ class RNNCellBase(nn.Module):
 
 class RNN(Block):
     cell: RNNCellBase
+    unroll: int = 8
 
     @nn.compact
     def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Carry, Array]:
@@ -50,6 +51,7 @@ class RNN(Block):
             split_rngs={"params": False},
             in_axes=1,
             out_axes=1,
+            unroll=self.unroll,
         )
         return scan(self.cell, carry, (inputs, done))
 
