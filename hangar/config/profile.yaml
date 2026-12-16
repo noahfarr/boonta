@@ -27,3 +27,5 @@ hydra:
     loggers:
       absl:
         level: WARNING
+      jax._src.xla_bridge:
+        level: WARNING
