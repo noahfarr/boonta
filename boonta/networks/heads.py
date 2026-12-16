@@ -21,6 +21,22 @@ class Categorical(nn.Module):
         )
 
 
+class ChunkedCategorical(nn.Module):
+    embed: nn.Embed
+    chunk_size: int = 1024
+
+    def __call__(
+        self, x: Array, temperature: float | Array, **kwargs
+    ) -> distributions.ChunkedCategorical:
+        return distributions.ChunkedCategorical(
+            hidden=x,
+            table=self.embed.embedding,
+            temperature=temperature,
+            dtype=self.embed.dtype or self.embed.param_dtype,
+            chunk_size=self.chunk_size,
+        )
+
+
 class EpsilonGreedy(nn.Module):
     layer: nn.Module
 

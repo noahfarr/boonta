@@ -13,6 +13,8 @@ from boonta.networks import (
     Categorical,
     Chunk,
     Chunked,
+    ChunkedCategorical,
+    Embed,
     EpsilonGreedy,
     FeatureExtractor,
     Gaussian,
@@ -23,6 +25,7 @@ from boonta.networks import (
     RunningNorm,
     SquashedGaussian,
     Tower,
+    Unembed,
     distributions,
     get_attention_implementation,
     llama,
@@ -324,6 +327,39 @@ def test_a_head_keeps_its_layer_parameters(head, width):
         jax.random.key(4), x, temperature=1.0
     )
     jax.tree.map(np.testing.assert_array_equal, plain, wrapped)
+
+
+def test_the_chunked_categorical_matches_the_categorical_over_its_unembedding():
+    tokens = jax.random.randint(jax.random.key(7), (5, 11), 0, 97)
+    actions = jax.random.randint(jax.random.key(8), (5, 11), 0, 97)
+
+    class Model(nn.Module):
+        chunked: bool
+
+        @nn.compact
+        def __call__(self, tokens, temperature):
+            embed = Embed(97, 16)
+            head = (
+                ChunkedCategorical(embed, chunk_size=7)
+                if self.chunked
+                else Categorical(Unembed(embed=embed))
+            )
+            return head(nn.Dense(16)(embed(tokens)), temperature)
+
+    params = Model(False).init(jax.random.key(9), tokens, 1.0)
+
+    def loss(params, chunked):
+        dist = Model(chunked).apply(params, tokens, 0.7)
+        return (dist.log_prob(actions) + dist.entropy()).sum()
+
+    np.testing.assert_allclose(loss(params, True), loss(params, False), rtol=1e-6)
+    jax.tree.map(
+        lambda a, b: np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-6),
+        jax.grad(loss)(params, True),
+        jax.grad(loss)(params, False),
+    )
+    greedy = [Model(c).apply(params, tokens, 0.0) for c in (True, False)]
+    np.testing.assert_array_equal(*(d.sample(seed=KEY) for d in greedy))
 
 
 def test_actor_critic_tempers_only_the_actor():

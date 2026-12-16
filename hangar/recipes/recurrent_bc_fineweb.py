@@ -5,7 +5,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import Timestep, datasets
-from boonta.networks import Categorical, Embed, Network, Unembed
+from boonta.networks import ChunkedCategorical, Embed, Network
 from boonta.utils import log_schedule
 
 from . import recipe
@@ -54,7 +54,7 @@ def make_network(vocab_size, features, torso, dtype, param_dtype):
     return Network(
         feature_extractor=TiedTokenEmbedding(embed=embed),
         torso=torso,
-        head=Categorical(Unembed(embed=embed)),
+        head=ChunkedCategorical(embed),
     )
 
 

@@ -21,11 +21,14 @@ There is no separate policy object. An actor ends in a head from [`heads.py`](he
 | Head | Distribution | Temperature means |
 | --- | --- | --- |
 | `Categorical` | categorical over discrete actions | divides the logits; 0 is greedy |
+| `ChunkedCategorical` | categorical over a tied unembedding, computed in chunks of positions | as `Categorical` |
 | `EpsilonGreedy` | ε-greedy over Q-values | ε |
 | `Gaussian` | diagonal Gaussian | scales the standard deviation |
 | `SquashedGaussian` | Gaussian through `tanh`, bounded | scales the standard deviation |
 
 A head wraps one layer, for example `Categorical(nn.Dense(num_actions))`, and shares that layer's scope. So wrapping a layer keeps its parameter names, and old checkpoints still load.
+
+`ChunkedCategorical(embed)` is for a language model's vocabulary. It never builds the logits of every position at once: `log_prob` and `entropy` compute them `chunk_size` positions at a time and recompute each chunk in the backward pass, so their memory is one chunk's logits. Sampling and `logits` build them whole, which suits acting one step at a time. It holds no parameters of its own, so a recipe can swap it for `Categorical(Unembed(embed=embed))` and old checkpoints still load.
 
 [`ActorCritic`](actor_critic.py) pairs an actor head with a critic and returns `(distribution, value)`. The value is cast to fp32. From [`hangar/recipes/ppo_minatar.py`](../../hangar/recipes/ppo_minatar.py):
 
