@@ -330,7 +330,8 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             assert [item.name for item in (run / "checkpoints/latest").iterdir()] == [
                 str(step)
             ]
-            assert np.load(run / "metrics.npz")["steps"].max() == step
+            last = (run / "metrics.jsonl").read_text().splitlines()[-1]
+            assert json.loads(last)["step"] == step
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
     assert set(results.best_params) == {
         "recipe.learning_rate",

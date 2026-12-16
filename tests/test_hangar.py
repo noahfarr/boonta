@@ -1,6 +1,7 @@
 import ast
 import importlib
 import importlib.util
+import json
 import os
 import pkgutil
 import socket
@@ -640,6 +641,14 @@ RUN = [
 LEARNING = ("actor/", "critic/", "training/")
 
 
+def series(path):
+    found = {}
+    for line in path.read_text().splitlines():
+        for key, value in json.loads(line).items():
+            found.setdefault(key, []).append(np.nan if value is None else value)
+    return {key: np.asarray(values) for key, values in found.items()}
+
+
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("localhost", 0))
@@ -707,8 +716,7 @@ def evaluate(directory: Path, overrides: list[str]) -> np.ndarray:
         timeout=600,
     )
     assert finished.returncode == 0, finished.stderr[-4000:]
-    with np.load(directory / "metrics.npz") as metrics:
-        return metrics["evaluation/episode_return"]
+    return series(directory / "metrics.jsonl")["evaluation/episode_return"]
 
 
 @pytest.mark.slow
@@ -751,9 +759,9 @@ def test_a_run_across_two_processes_equals_the_same_run_in_one(tmp_path):
         assert run.wait(timeout=900) == 0, output.read_text()[-4000:]
 
     shared = tmp_path / "cluster/outputs/4242-0"
-    together = np.load(shared / "metrics.npz")
-    alone = np.load(tmp_path / "single/metrics.npz")
-    learning = [key for key in alone.files if key.startswith(LEARNING)]
+    together = series(shared / "metrics.jsonl")
+    alone = series(tmp_path / "single/metrics.jsonl")
+    learning = [key for key in alone if key.startswith(LEARNING)]
     assert learning
     for key in learning:
         np.testing.assert_allclose(

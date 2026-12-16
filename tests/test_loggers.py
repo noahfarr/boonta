@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import shutil
 import signal
@@ -53,6 +54,10 @@ def test_the_orbax_logger_saves_only_checkpoints(tmp_path):
     assert kept(tmp_path / "best") == []
 
 
+def rows(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 def test_the_file_logger_gives_every_metric_one_row_per_logged_step(tmp_path):
     logger = FileLogger(directory=tmp_path)
     logger.log({"monitor/SPS": np.array([[0.0]])}, steps=np.array([0, 0]))
@@ -68,24 +73,26 @@ def test_the_file_logger_gives_every_metric_one_row_per_logged_step(tmp_path):
     )
     logger.finish()
 
-    metrics = np.load(tmp_path / "metrics.npz")
-    np.testing.assert_array_equal(metrics["steps"], [0, 100, 200])
-    np.testing.assert_array_equal(metrics["monitor/SPS"].ravel(), [0.0, 5.0, np.nan])
-    np.testing.assert_array_equal(
-        metrics["training/episode_return"].ravel(), [np.nan, 2.0, 4.0]
-    )
+    assert rows(tmp_path / "metrics.jsonl") == [
+        {"step": 0, "monitor/SPS": 0.0},
+        {"step": 100, "monitor/SPS": 5.0, "training/episode_return": 2.0},
+        {"step": 200, "training/episode_return": 4.0},
+    ]
 
 
-def test_the_file_logger_saves_at_most_once_per_interval_and_at_the_end(tmp_path):
-    logger = FileLogger(directory=tmp_path, save_interval=3600.0)
+def test_the_file_logger_writes_each_row_as_it_logs_and_appends_on_resume(tmp_path):
+    logger = FileLogger(directory=tmp_path)
     logger.log({"loss": np.array([1.0])}, steps=np.array([0, 100]))
-    logger.log({"loss": np.array([2.0])}, steps=np.array([100, 200]))
-    np.testing.assert_array_equal(np.load(tmp_path / "metrics.npz")["steps"], [100])
-
+    assert rows(tmp_path / "metrics.jsonl") == [{"step": 100, "loss": 1.0}]
     logger.finish()
-    np.testing.assert_array_equal(
-        np.load(tmp_path / "metrics.npz")["steps"], [100, 200]
-    )
+
+    resumed = FileLogger(directory=tmp_path)
+    resumed.log({"loss": np.array([2.0])}, steps=np.array([100, 200]))
+    resumed.finish()
+    assert rows(tmp_path / "metrics.jsonl") == [
+        {"step": 100, "loss": 1.0},
+        {"step": 200, "loss": 2.0},
+    ]
 
 
 def test_the_dashboard_does_nothing_off_a_terminal(capsys):
@@ -440,7 +447,7 @@ def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_pat
 
     empty_file = FileLogger(directory=tmp_path / "empty")
     empty_file.finish()
-    assert not (tmp_path / "empty" / "metrics.npz").exists()
+    assert not (tmp_path / "empty" / "metrics.jsonl").exists()
 
     nan_file = FileLogger(directory=tmp_path / "nan")
     nan_file.log(
@@ -448,8 +455,9 @@ def test_multilogger_finishes_all_loggers_and_dashboard_restores_signals(tmp_pat
         steps=np.array([0, 10]),
     )
     nan_file.finish()
-    loaded = np.load(tmp_path / "nan" / "metrics.npz")
-    assert loaded["r"].item() == 2.0 and np.isnan(loaded["all_nan"].item())
+    assert rows(tmp_path / "nan" / "metrics.jsonl") == [
+        {"step": 10, "r": 2.0, "all_nan": None}
+    ]
 
 
 def fake_tensorboard(monkeypatch):
