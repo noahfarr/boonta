@@ -199,20 +199,20 @@ def track(algorithm):
 
 
 def part(op_name):
-    owner, inner = None, None
+    owner, field = None, None
     for token in op_name.split("/"):
         if match := SCOPE.fullmatch(token):
             transforms, name = match.groups()
             if name.startswith(("network.", "optimizer.", "advantage_estimator")):
                 if name == "network.apply":
-                    backward = "transpose(" in transforms or inner == "network.backward"
+                    backward = "transpose(" in transforms or field == "network.backward"
                     name = "network.backward" if backward else "network.forward"
-                inner = name
+                field = name
             else:
-                owner, inner = name, None
+                owner, field = name, None
     if owner is None:
         return None
-    return f"{owner}/{inner}" if inner else owner
+    return f"{owner}/{field}" if field else owner
 
 
 if __name__ == "__main__":
