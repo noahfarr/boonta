@@ -30,13 +30,13 @@ def main(cfg):
     podracer = recipes.make(cfg)
     jax.set_mesh(instantiate(cfg.mesh))
 
-    num_updates = int(cfg.num_steps) // podracer.batch_size
-    assert num_updates >= 1, (
-        f"Expected num_steps ({cfg.num_steps}) to cover at least one update "
+    num_epochs = int(cfg.num_steps) // podracer.batch_size
+    assert num_epochs >= 1, (
+        f"Expected num_steps ({cfg.num_steps}) to cover at least one epoch "
         f"({podracer.batch_size} steps). Increase num_steps or decrease num_envs "
         f"or podracer.rollout_length."
     )
-    artifact_interval = max(num_updates // cfg.num_artifacts, 1)
+    artifact_interval = max(num_epochs // cfg.num_artifacts, 1)
 
     config = OmegaConf.to_container(cfg, resolve=True)
 
@@ -67,7 +67,7 @@ def main(cfg):
 
     assert int(state.step) % podracer.batch_size == 0, (
         f"The checkpoint stopped at step {int(state.step)}, which is not a whole "
-        f"number of updates of this run ({podracer.batch_size} steps each)."
+        f"number of epochs of this run ({podracer.batch_size} steps each)."
     )
 
     artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
@@ -89,14 +89,14 @@ def main(cfg):
             log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
 
         window, returns = [], []
-        for update in range(int(state.step) // podracer.batch_size, num_updates):
+        for epoch in range(int(state.step) // podracer.batch_size, num_epochs):
             monitor.start()
             state, logs = podracer.train(
-                state, jax.random.fold_in(train_key, update), podracer.batch_size
+                state, jax.random.fold_in(train_key, epoch), podracer.batch_size
             )
             logs = jax.block_until_ready(summarize(logs))
             monitor.stop()
-            step = (update + 1) * podracer.batch_size
+            step = (epoch + 1) * podracer.batch_size
             data = {
                 name.replace("episode_statistics/", "training/"): value
                 for name, value in logs.items()
@@ -106,7 +106,7 @@ def main(cfg):
             if cfg.metric in data:
                 returns.append(np.asarray(data[cfg.metric]))
 
-            if (update + 1) % artifact_interval == 0 or update == num_updates - 1:
+            if (epoch + 1) % artifact_interval == 0 or epoch == num_epochs - 1:
                 logs = jax.tree.map(lambda *values: jnp.stack(values), *window)
                 log_artifacts(jax.random.fold_in(artifact_key, step), state, logs, step)
                 if returns and np.isfinite(returns).any():
