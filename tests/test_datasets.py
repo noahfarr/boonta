@@ -144,7 +144,10 @@ def test_a_pool_as_large_as_the_dataset_loads_it_whole(archive):
 
 def test_a_streamed_pool_holds_distinct_transitions_placed_as_asked(archive):
     dataset = Minari(archive(), pool_size=7, num_devices=2)
-    sharding = jax.tree.map(lambda _: NamedSharding(mesh(2), P("data")), dataset.init())
+    sharding = jax.tree.map(
+        lambda leaf: NamedSharding(mesh(2), P("data") if np.ndim(leaf) else P()),
+        dataset.init(),
+    )
     pool = dataset.update(dataset.init(), jax.random.key(0), sharding).trajectories
     dataset.close()
 
@@ -195,12 +198,15 @@ def test_pools_depend_only_on_the_key(archive):
     assert not np.array_equal(first, other)
 
 
-def test_each_update_hands_over_the_pool_staged_the_call_before(archive):
+def test_each_refresh_hands_over_the_pool_staged_the_one_before(archive):
     dataset = Minari(archive(), pool_size=4)
     sharding = unsharded(dataset)
     first, second = jax.random.key(1), jax.random.key(2)
 
-    handed = [dataset.update(dataset.init(), key, sharding) for key in (first, second)]
+    handed = [dataset.update(dataset.init(), first, sharding)]
+    handed.append(
+        dataset.update(handed[0].replace(drawn=np.int32(4)), second, sharding)
+    )
     dataset.close()
 
     jax.tree.map(
@@ -211,6 +217,22 @@ def test_each_update_hands_over_the_pool_staged_the_call_before(archive):
         handed[1],
         dataset.stage(jax.random.fold_in(first, 1), sharding),
     )
+
+
+def test_a_streamed_pool_is_kept_until_sample_has_drawn_all_of_it(archive):
+    dataset = Minari(archive(), pool_size=4)
+    sharding = unsharded(dataset)
+    state = dataset.update(dataset.init(), jax.random.key(0), sharding)
+    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), (3,)))
+
+    state, _ = sample(state)
+    kept = dataset.update(state, jax.random.key(1), sharding)
+    state, _ = sample(kept)
+    refreshed = dataset.update(state, jax.random.key(2), sharding)
+    dataset.close()
+
+    assert int(kept.drawn) == 3
+    assert int(refreshed.drawn) == 0
 
 
 def test_close_stops_the_staging_thread(archive):
@@ -308,4 +330,24 @@ def test_fineweb_walks_through_its_pool_without_repeating_a_window(tmp_path):
     first_pass, second_pass = windows[:6], windows[6:]
     assert len(set(first_pass)) == 6
     assert second_pass == first_pass[:2]
-    assert int(state.cursor) == 8 % 6
+    assert int(state.cursor) == 8
+
+
+def test_fineweb_keeps_its_pool_until_one_pass_is_drawn(tmp_path):
+    from boonta.datasets.fineweb import FineWeb
+
+    path = tmp_path / "train.bin"
+    np.arange(4096, dtype="<u2").tofile(path)
+    dataset = FineWeb(str(path), length=8, pool_size=6, seed=0)
+    sharding = jax.tree.map(lambda _: None, dataset.init())
+    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), (4, 8)))
+
+    state, _ = sample(dataset.init())
+    kept = dataset.update(state, jax.random.key(1), sharding)
+    state, _ = sample(kept)
+    refreshed = dataset.update(state, jax.random.key(1), sharding)
+
+    assert int(kept.cursor) == 4
+    np.testing.assert_array_equal(kept.windows, dataset.init().windows)
+    assert int(refreshed.cursor) == 0
+    assert not np.array_equal(refreshed.windows, dataset.init().windows)
