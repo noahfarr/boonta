@@ -35,10 +35,10 @@ def main(cfg):
     jax.set_mesh(None)
     components = instantiate(cfg.recipe)
     components["algorithm"] = Tracked(
-        components["algorithm"], "algorithm", {"step", "update"}
+        components["algorithm"], "algorithm", {"init", "step", "update"}
     )
     components["environment"] = Tracked(
-        components["environment"], "environment", {"step"}
+        components["environment"], "environment", {"init", "step"}
     )
     if "dataset" in components:
         components["dataset"] = Tracked(components["dataset"], "dataset", {"sample"})
@@ -162,8 +162,8 @@ def profile(directory, fn, state, key):
         for line in plane.lines:
             for event in line.events:
                 program = int(dict(event.stats).get("program_id", -1))
-                other = "memcpy" if "memcpy" in event.name.lower() else "other"
-                durations[scopes.get((program, event.name), other)] += event.duration_ns
+                owner = "memcpy" if "memcpy" in event.name.lower() else "podracer"
+                durations[scopes.get((program, event.name), owner)] += event.duration_ns
     return state, {scope: duration / 1e9 for scope, duration in durations.items()}
 
 
