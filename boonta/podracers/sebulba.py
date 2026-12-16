@@ -30,14 +30,6 @@ from boonta.utils.typing import Environment, EnvState
 from .podracer import Lap, Pit
 
 
-def _acting(algorithm_state: PyTree) -> PyTree:
-    return jax.tree.map(
-        lambda leaf, spec: None if "data" in spec else leaf,
-        algorithm_state,
-        get_partition_spec(algorithm_state),
-    )
-
-
 @struct.dataclass(frozen=True)
 class ActorState:
     timestep: Timestep
@@ -247,7 +239,11 @@ class Sebulba:
                     timestep=actor_timestep,
                     environment_state=environment_state,
                     carry=take(carry, index, len(devices)),
-                    algorithm_state=_acting(algorithm_state),
+                    algorithm_state=jax.tree.map(
+                        lambda leaf, spec: None if "data" in spec else leaf,
+                        algorithm_state,
+                        get_partition_spec(algorithm_state),
+                    ),
                     step=step,
                     pit_state=pit_state,
                 )
@@ -300,7 +296,11 @@ class Sebulba:
                     version, (algorithm_state, pit_state, step) = received
                     actor_state = jax.device_put(
                         actor_state.replace(
-                            algorithm_state=algorithm_state,
+                            algorithm_state=jax.tree.map(
+                                lambda leaf, spec: None if "data" in spec else leaf,
+                                algorithm_state,
+                                get_partition_spec(algorithm_state),
+                            ),
                             pit_state=pit_state,
                             step=step,
                         ),
@@ -333,14 +333,7 @@ class Sebulba:
             for parameters in self.parameters:
                 for _ in range(self.policy_lag + 1):
                     parameters.put(
-                        (
-                            0,
-                            (
-                                _acting(state.algorithm_state),
-                                state.pit_state,
-                                state.step,
-                            ),
-                        )
+                        (0, (state.algorithm_state, state.pit_state, state.step))
                     )
             self.threads = [
                 threading.Thread(
@@ -404,9 +397,8 @@ class Sebulba:
                     [self.version - sum(versions) / len(versions)], jnp.float32
                 )
                 self.version += 1
-                acting = _acting(algorithm_state)
                 for parameters in self.parameters:
-                    parameters.put((self.version, (acting, pit_state, step)))
+                    parameters.put((self.version, (algorithm_state, pit_state, step)))
                 logs.append(
                     concatenate(actor_logs)
                     | update_log
@@ -459,7 +451,11 @@ class Sebulba:
         device, *_ = self.actor_mesh.devices.flat
         actor_state, *_ = state.actors
         actor_state = actor_state.replace(
-            algorithm_state=_acting(state.algorithm_state),
+            algorithm_state=jax.tree.map(
+                lambda leaf, spec: None if "data" in spec else leaf,
+                state.algorithm_state,
+                get_partition_spec(state.algorithm_state),
+            ),
             pit_state=state.pit_state,
             step=state.step,
         )
