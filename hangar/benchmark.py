@@ -50,6 +50,7 @@ def main(cfg):
         )
 
     from boonta.loggers import MultiLogger
+    from hangar.system_monitor import SystemMonitor
 
     jax.set_mesh(None)
     podracer = recipes.make(cfg)
@@ -74,10 +75,17 @@ def main(cfg):
     init_key, train_key, evaluate_key = jax.random.split(jax.random.key(cfg.seed), 3)
     num_steps = evaluation_steps(podracer)
 
+    monitor = SystemMonitor()
     try:
+        compiled = monitor.compilation_time
+        state = jax.block_until_ready(podracer.init(init_key))
+        compiling = monitor.compilation_time - compiled
+        del state
         start = time.monotonic()
         state = jax.block_until_ready(podracer.init(init_key))
-        logger.log({"init/first_call_seconds": time.monotonic() - start}, steps)
+        logger.log(
+            {"init/compile": compiling, "init/call": time.monotonic() - start}, steps
+        )
         params = getattr(state.algorithm_state, "params", None)
         if params is not None:
             logger.log_summary(
@@ -96,7 +104,9 @@ def main(cfg):
             ),
         }
         for name, (call, key, call_steps) in calls.items():
-            state, measured = measure(call, state, key, call_steps, cfg.repeats)
+            state, measured = measure(
+                call, state, key, call_steps, cfg.repeats, monitor
+            )
             logger.log(
                 {f"{name}/{key}": value for key, value in measured.items()}
                 | {
@@ -117,26 +127,19 @@ def evaluation_steps(podracer):
     return max(podracer.batch_size // steps_per_round, 1) * steps_per_round
 
 
-def measure(call, state, key, num_steps, repeats):
+def measure(call, state, key, num_steps, repeats, monitor):
     first, *keys = jax.random.split(key, repeats + 2)
-    start = time.monotonic()
+    compiled = monitor.compilation_time
     state, _ = jax.block_until_ready(call(state, first))
-    first_seconds = time.monotonic() - start
+    compiling = monitor.compilation_time - compiled
     durations = []
     for index, key in enumerate(keys):
         start = time.monotonic()
         state, _ = jax.block_until_ready(call(state, key))
         if index:
             durations.append(time.monotonic() - start)
-    steps_per_second = num_steps / np.asarray(durations)
-    return state, {
-        "num_steps": num_steps,
-        "first_call_seconds": first_seconds,
-        "call_seconds": float(np.median(durations)),
-        "steps_per_second": float(np.median(steps_per_second)),
-        "steps_per_second_min": float(steps_per_second.min()),
-        "steps_per_second_max": float(steps_per_second.max()),
-    }
+    duration = float(np.median(durations))
+    return state, {"compile": compiling, "call": duration, "SPS": num_steps / duration}
 
 
 SCOPE = re.compile(r"benchmark/([^/)]+)")

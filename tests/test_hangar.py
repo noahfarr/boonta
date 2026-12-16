@@ -769,15 +769,11 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     logged = {}
     for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
         logged |= json.loads(line)
-    assert logged["init/first_call_seconds"] > 0
+    for name in ["init", "train", "evaluate"]:
+        assert logged[f"{name}/compile"] > 0
+        assert logged[f"{name}/call"] > 0
     for name in ["train", "evaluate"]:
-        assert logged[f"{name}/num_steps"] > 0
-        assert (
-            0
-            < logged[f"{name}/steps_per_second_min"]
-            <= logged[f"{name}/steps_per_second"]
-            <= logged[f"{name}/steps_per_second_max"]
-        )
+        assert logged[f"{name}/SPS"] > 0
     assert not any("_profile/" in key for key in logged)
 
 
