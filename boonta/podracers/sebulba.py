@@ -146,7 +146,7 @@ class Sebulba:
         )
         return state, trajectory
 
-    def stop(self) -> None:
+    def join_actors(self) -> None:
         for parameters in self.parameters:
             while not parameters.empty():
                 parameters.get()
@@ -325,7 +325,7 @@ class Sebulba:
                 rollouts.put(error)
 
         if state is not self.trained:
-            self.stop()
+            self.join_actors()
             devices = list(self.actor_mesh.devices.flat)
             self.version = 0
             self.parameters = [queue.Queue() for _ in devices]
@@ -405,7 +405,7 @@ class Sebulba:
                     | lox.logdict({"sebulba/policy_lag": lag})
                 )
         except BaseException:
-            self.stop()
+            self.join_actors()
             raise
         self.trained = SebulbaState(
             actors=tuple(actors),
@@ -468,7 +468,7 @@ class Sebulba:
             )
 
     def close(self, state) -> PyTree:
-        self.stop()
+        self.join_actors()
         with jax.set_mesh(None):
             for actor_state in getattr(state, "actors", (state,)):
                 self.environment.close(actor_state.environment_state)
