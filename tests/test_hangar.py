@@ -611,29 +611,23 @@ def test_a_search_sweeper_prints_no_evaluation_multirun(capsys, tmp_path):
     assert multirun_commands(capsys, tmp_path, "CarbsSweeper") == []
 
 
-def measured(monitor, num_steps):
-    monitor.start()
-    monitor.stop(num_steps)
-    return monitor.metrics()["monitor/SPS"].item()
-
-
 def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkeypatch):
-    clock = iter([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 20.0])
+    clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
     monitor = system_monitor.SystemMonitor()
 
-    assert measured(monitor, 500) == 50.0
-    assert measured(monitor, 1000) == 100.0
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 50.0
+    assert monitor.metrics(num_steps=1000)["monitor/SPS"].item() == 100.0
 
 
 def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monkeypatch):
-    clock = iter([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 20.0])
+    clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
     monitor = system_monitor.SystemMonitor()
     monitor.record_compilation("/jax/core/compile/backend_compile_duration", 5.0)
 
-    assert measured(monitor, 500) == 100.0
-    assert measured(monitor, 500) == 50.0
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 100.0
+    assert monitor.metrics(num_steps=500)["monitor/SPS"].item() == 50.0
 
 
 RUN = [
