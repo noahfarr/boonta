@@ -1,5 +1,9 @@
+import os
 import re
 import shlex
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import jax
@@ -53,3 +57,28 @@ class PrintEvaluateCommandCallback(Callback):
             arguments = [f"checkpoint={','.join(checkpoints)}", *overrides]
             command = " \\\n    ".join([program, *map(shlex.quote, arguments)])
             print(f"\nEvaluate {what} with:\n\n  {command}\n", flush=True)
+
+
+class OpenVideoCallback(Callback):
+    def on_run_end(self, config, job_return, **kwargs) -> None:
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        videos = sorted(
+            Path(config.hydra.runtime.output_dir).glob("*.mp4"),
+            key=lambda path: path.stat().st_mtime,
+        )
+        if (
+            job_return.status == JobStatus.COMPLETED
+            and jax.process_index() == 0
+            and videos
+            and shutil.which(opener)
+            and (
+                sys.platform == "darwin"
+                or os.environ.get("DISPLAY")
+                or os.environ.get("WAYLAND_DISPLAY")
+            )
+        ):
+            subprocess.Popen(
+                [opener, videos[-1]],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )

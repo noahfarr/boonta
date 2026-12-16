@@ -1,7 +1,6 @@
 from .file import FileLogger
 from .logger import Logger, MultiLogger
 from .orbax import OrbaxLogger
-from .xdg import XdgLogger
 
 __all__ = [
     "DashboardLogger",
@@ -13,7 +12,6 @@ __all__ = [
     "TensorboardLogger",
     "TrackioLogger",
     "WandbLogger",
-    "XdgLogger",
 ]
 
 
