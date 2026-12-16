@@ -141,7 +141,7 @@ def measure(call, state, key, num_steps, repeats, monitor):
     return state, {
         "compile": compiling,
         "latency": duration,
-        "SPS": num_steps / duration,
+        "throughput": num_steps / duration,
     }
 
 
