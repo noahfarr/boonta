@@ -168,30 +168,18 @@ class RecurrentGRPO:
             trajectory, self.gamma, self.group_size
         )
 
-        def reference_fn(chunk):
-            observations, dones, actions, carry = chunk
-            _, reference = self.network.apply(
-                state.reference_params,
-                observations,
-                done=dones,
-                carry=carry,
-                temperature=1.0,
-            )
-            return reference.log_prob(actions)
-
-        chunks = jax.tree.map(
-            lambda leaf: leaf.reshape(self.num_minibatches, -1, *leaf.shape[1:]),
-            (
-                *jax.tree.map(
-                    lambda x: jnp.swapaxes(x, 0, 1),
-                    (trajectory.observations, trajectory.dones, trajectory.actions),
-                ),
-                trajectory.initial_carry,
-            ),
+        observations, dones = jax.tree.map(
+            lambda x: jnp.swapaxes(x, 0, 1),
+            (trajectory.observations, trajectory.dones),
         )
-        reference_log_prob = jax.lax.map(reference_fn, chunks)
-        _, _, *rest = reference_log_prob.shape
-        reference_log_prob = reference_log_prob.reshape(-1, *rest)
+        _, reference = self.network.apply(
+            state.reference_params,
+            observations,
+            done=dones,
+            carry=trajectory.initial_carry,
+            temperature=1.0,
+        )
+        reference_log_prob = reference.log_prob(jnp.swapaxes(trajectory.actions, 0, 1))
 
         batch = jax.tree.map(
             lambda leaf: leaf.reshape(
