@@ -26,6 +26,7 @@ from .self_attention import (
     causal_attention_mask,
     joint_attention_mask,
 )
+from .sliced import Sliced
 from .ssm import SSM, SSMCellBase
 from .stack import Stack
 from .stateless import Stateless
@@ -51,6 +52,7 @@ __all__ = [
     "RTUCarry",
     "RTUCell",
     "Highway",
+    "Sliced",
     "Tower",
     "Residual",
     "SSMCellBase",
