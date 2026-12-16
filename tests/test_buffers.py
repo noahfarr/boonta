@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from flax import struct
 
-from boonta import Trajectory
 from boonta.buffers import (
     every_step,
     importance_weights,
@@ -41,16 +40,15 @@ def fill(buffer, steps):
     state = buffer.init((Step(jnp.bool_(True), jnp.float32(0)), jnp.int32(0), {}))
 
     def push(state, step):
-        pair = jnp.stack([step, step + 1])[:, None]
-        trajectory = Trajectory(
-            timesteps=Step(
-                jnp.broadcast_to(pair % EPISODE == 0, (2, ROWS)),
-                jnp.broadcast_to(pair.astype(jnp.float32), (2, ROWS)),
+        experience = (
+            Step(
+                jnp.full((ROWS, 1), step % EPISODE == 0),
+                jnp.full((ROWS, 1), step, jnp.float32),
             ),
-            actions=jnp.zeros((1, ROWS), jnp.int32),
-            aux={},
+            jnp.zeros((ROWS, 1), jnp.int32),
+            {},
         )
-        return buffer.add(state, trajectory), None
+        return buffer.add(state, experience), None
 
     state, _ = jax.jit(lambda state: jax.lax.scan(push, state, jnp.arange(steps)))(
         state
@@ -64,14 +62,16 @@ BUFFERS = [
 ]
 
 
-def unpack(sampled):
-    return sampled.experience if hasattr(sampled, "experience") else sampled
+def time_first(sampled):
+    return jax.tree.map(
+        lambda leaf: np.swapaxes(np.asarray(leaf), 0, 1), sampled.experience
+    )
 
 
 @pytest.mark.parametrize("make", BUFFERS)
 def test_sequences_start_at_episode_starts(make):
     buffer = build(make)
-    sampled = unpack(buffer.sample(fill(buffer, 23), jax.random.key(0))).timesteps
+    sampled, *_ = time_first(buffer.sample(fill(buffer, 23), jax.random.key(0)))
     assert np.all(np.asarray(sampled.done)[0])
     np.testing.assert_array_equal(np.asarray(sampled.value)[0] % EPISODE, 0)
 
@@ -79,11 +79,10 @@ def test_sequences_start_at_episode_starts(make):
 @pytest.mark.parametrize("make", BUFFERS)
 def test_a_full_buffer_never_wraps_past_the_write_head(make):
     buffer = build(make, every_step)
-    values = np.asarray(
-        unpack(
-            buffer.sample(fill(buffer, TIME + 13), jax.random.key(0))
-        ).timesteps.value
+    timesteps, *_ = time_first(
+        buffer.sample(fill(buffer, TIME + 13), jax.random.key(0))
     )
+    values = timesteps.value
     np.testing.assert_array_equal(np.diff(values, axis=0), 1.0)
     assert values.min() >= 13
 
@@ -92,7 +91,8 @@ def test_a_full_buffer_never_wraps_past_the_write_head(make):
 def test_without_episode_starts_any_valid_window_is_drawn_uniformly(make):
     buffer = build(make, lambda experience: jnp.zeros_like(experience[0].done))
     sampled = buffer.sample(fill(buffer, TIME + 13), jax.random.key(0))
-    values = np.asarray(unpack(sampled).timesteps.value)
+    timesteps, *_ = time_first(sampled)
+    values = timesteps.value
 
     np.testing.assert_array_equal(np.diff(values, axis=0), 1.0)
     assert values.min() >= 13
@@ -105,7 +105,8 @@ def test_without_episode_starts_any_valid_window_is_drawn_uniformly(make):
 def test_every_new_start_gets_the_maximum_priority():
     buffer = build(make_prioritised_episode_buffer, every_step)
     sampled = buffer.sample(fill(buffer, 20), jax.random.key(0))
-    starts = np.unique(np.asarray(sampled.experience.timesteps.value)[0])
+    timesteps, *_ = time_first(sampled)
+    starts = np.unique(timesteps.value[0])
     np.testing.assert_array_equal(starts, np.arange(20 - LENGTH + 1))
 
 
@@ -113,7 +114,8 @@ def test_set_priorities_biases_sampling():
     buffer = build(make_prioritised_episode_buffer, every_step)
     state = buffer.set_priorities(fill(buffer, 20), jnp.array([3]), jnp.array([1000.0]))
     sampled = buffer.sample(state, jax.random.key(0))
-    starts = np.asarray(sampled.experience.timesteps.value)[0]
+    timesteps, *_ = time_first(sampled)
+    starts = timesteps.value[0]
     assert np.mean(starts == 3.0) > 0.5
     np.testing.assert_array_equal(
         np.asarray(sampled.indices) % TIME, starts.astype(int)
@@ -145,26 +147,24 @@ def test_blockwise_buffer_samples_contiguous_sequences_within_each_row_block(
 
     def push(state, step):
         row = jnp.arange(rows, dtype=jnp.int32)
-        pair = jnp.stack([step, step + 1])[:, None]
-        values = (row[None, :] * 1000 + pair).astype(jnp.float32)
-        trajectory = Trajectory(
-            timesteps=Step(jnp.zeros((2, rows), bool), values),
-            actions=(row * 1000 + step)[None, :],
-            aux={"row": row[None, :]},
+        value = (row * 1000 + step)[:, None]
+        experience = (
+            Step(jnp.zeros((rows, 1), bool), value.astype(jnp.float32)),
+            value,
+            {"row": row[:, None]},
         )
-        return buffer.add(state, trajectory), None
+        return buffer.add(state, experience), None
 
     state, _ = jax.jit(lambda state: jax.lax.scan(push, state, jnp.arange(time)))(state)
     sampled = buffer.sample(state, jax.random.key(0))
 
-    values = np.asarray(sampled.timesteps.value)
-    actions = np.asarray(sampled.actions)
-    sampled_rows = np.asarray(sampled.aux["row"])
+    timesteps, actions, aux = time_first(sampled)
+    values, sampled_rows = timesteps.value, aux["row"]
     assert values.shape == (LENGTH, batch_size)
-    assert actions.shape == (LENGTH - 1, batch_size)
-    assert sampled_rows.shape == (LENGTH - 1, batch_size)
+    assert actions.shape == (LENGTH, batch_size)
+    assert sampled_rows.shape == (LENGTH, batch_size)
     np.testing.assert_array_equal(np.diff(values, axis=0), 1.0)
-    np.testing.assert_array_equal(actions, values[:-1].astype(np.int32))
+    np.testing.assert_array_equal(actions, values.astype(np.int32))
 
     blocks = math.gcd(batch_size, rows)
     rows_per_block = rows // blocks

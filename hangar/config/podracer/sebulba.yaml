@@ -4,6 +4,9 @@ podracer:
   _partial_: true
   policy_lag: 1
 
+buffer:
+  add_batch_size: ${eval:'${environment.num_envs} * ((${device_count:} - ${mesh.num_devices}) or ${mesh.num_devices})'}
+
 mesh:
   offset: ${eval:'max(1, ${device_count:} // 4) if ${device_count:} > 1 else 0'}
   num_devices: ${eval:'${device_count:} - max(1, ${device_count:} // 4) if ${device_count:} > 1 else 1'}
