@@ -112,9 +112,9 @@ def main(cfg):
         jax.set_mesh(None)
 
     scores = [
-        float(np.nanmean(stretch))
-        for stretch in np.array_split(np.asarray(episode_returns), cfg.num_artifacts)
-        if np.isfinite(stretch).any()
+        float(np.nanmean(returns))
+        for returns in np.array_split(np.asarray(episode_returns), cfg.num_artifacts)
+        if np.isfinite(returns).any()
     ]
     return {
         "score": scoring(scores) if scores else float("-inf"),
