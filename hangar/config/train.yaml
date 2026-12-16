@@ -27,7 +27,7 @@ defaults:
   - artifact: checkpoint
   - /hydra/callbacks: [print_evaluate_command]
   - curriculum: default
-  - recipe: ${algorithm}/${environment}/${curriculum}
+  - optional recipe: ${algorithm}/${environment}/${curriculum}
   - scoring: best
 
 hydra:

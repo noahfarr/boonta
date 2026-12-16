@@ -3,6 +3,7 @@ import inspect
 import pkgutil
 from pathlib import Path
 
+from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from hydra_zen import builds, store
 from omegaconf import OmegaConf
@@ -98,8 +99,14 @@ def recipe(
                 )
 
 
-def make(cfg):
-    return instantiate(cfg.podracer)(**instantiate(cfg.recipe))
+def make(cfg, wrap=lambda components: components):
+    if "recipe" not in cfg:
+        choices = HydraConfig.get().runtime.choices
+        raise ValueError(
+            f"There is no recipe for algorithm={choices.algorithm}, "
+            f"environment={choices.environment}, curriculum={choices.curriculum}."
+        )
+    return instantiate(cfg.podracer)(**wrap(instantiate(cfg.recipe)))
 
 
 def load_agent(run: str):

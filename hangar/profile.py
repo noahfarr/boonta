@@ -14,7 +14,7 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from boonta.podracers.podracer import Pit
-from hangar import recipes  # noqa: F401
+from hangar import recipes
 
 HLO = tempfile.TemporaryDirectory()
 os.environ["XLA_FLAGS"] = (
@@ -33,18 +33,22 @@ def main(cfg):
     from boonta.loggers import MultiLogger
     from hangar.system_monitor import SystemMonitor
 
+    def wrap(components):
+        components["algorithm"] = Tracked(
+            track(components["algorithm"]), "algorithm", {"init", "step", "update"}
+        )
+        components["environment"] = Tracked(
+            components["environment"], "environment", {"init", "step"}
+        )
+        if "dataset" in components:
+            components["dataset"] = Tracked(
+                components["dataset"], "dataset", {"sample"}
+            )
+        components["pit"] = Tracked(components.get("pit") or Pit(), "pit", {"update"})
+        return components
+
     jax.set_mesh(None)
-    components = instantiate(cfg.recipe)
-    components["algorithm"] = Tracked(
-        track(components["algorithm"]), "algorithm", {"init", "step", "update"}
-    )
-    components["environment"] = Tracked(
-        components["environment"], "environment", {"init", "step"}
-    )
-    if "dataset" in components:
-        components["dataset"] = Tracked(components["dataset"], "dataset", {"sample"})
-    components["pit"] = Tracked(components.get("pit") or Pit(), "pit", {"update"})
-    podracer = instantiate(cfg.podracer)(**components)
+    podracer = recipes.make(cfg, wrap)
     jax.set_mesh(instantiate(cfg.mesh))
     logger = MultiLogger(
         [
