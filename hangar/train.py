@@ -114,7 +114,7 @@ def main(cfg):
                     name.replace("episode_statistics/", "training/"): value
                     for name, value in logs.items()
                 }
-                if monitor.due():
+                if time.monotonic() >= monitor.time + 1.0:
                     data |= monitor.metrics()
                 logger.log(data, steps=np.array([step - podracer.batch_size, step]))
                 if cfg.metric in data:

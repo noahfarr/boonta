@@ -5,7 +5,7 @@ import numpy as np
 
 
 class SystemMonitor:
-    def __init__(self, interval: float = 1.0):
+    def __init__(self):
         import psutil
         import pynvml
 
@@ -13,7 +13,6 @@ class SystemMonitor:
         self.compilation_time = 0.0
         self.reported_compilation_time = 0.0
         self.process = psutil.Process()
-        self.interval = interval
         self.time = time.monotonic()
         self.work = 0.0
         self.num_steps = 0
@@ -31,9 +30,6 @@ class SystemMonitor:
     def stop(self, num_steps: int = 0):
         self.work += time.monotonic() - self.mark
         self.num_steps += num_steps
-
-    def due(self) -> bool:
-        return time.monotonic() >= self.time + self.interval
 
     def record_compilation(self, event: str, duration: float, **kwargs) -> None:
         if event.startswith("/jax/core/compile/"):

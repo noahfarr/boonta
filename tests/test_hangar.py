@@ -636,15 +636,6 @@ def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monke
     assert measured(monitor, 500) == 50.0
 
 
-def test_the_system_monitor_is_due_once_its_interval_has_passed(monkeypatch):
-    clock = iter([0.0, 0.5, 1.0])
-    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
-    monitor = system_monitor.SystemMonitor(interval=1.0)
-
-    assert not monitor.due()
-    assert monitor.due()
-
-
 RUN = [
     "algorithm=ppo",
     "environment=gymnax/minatar/breakout",
