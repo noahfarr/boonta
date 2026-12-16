@@ -201,7 +201,7 @@ def part(op_name):
             transforms, name = match.groups()
             if name.startswith(("network.", "optimizer.", "advantage_estimator")):
                 if name == "network.apply":
-                    backward = "transpose(" in transforms
+                    backward = "transpose(" in transforms or inner == "network.backward"
                     name = "network.backward" if backward else "network.forward"
                 inner = name
             else:
