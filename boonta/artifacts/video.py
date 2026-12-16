@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.sharding import PartitionSpec as P
-from jax.sharding import SingleDeviceSharding, auto_axes
+from jax.sharding import auto_axes, make_single_device_sharding
 
 from boonta.podracers.sebulba import SebulbaState
 
@@ -59,7 +59,7 @@ class Video(Artifact):
                         ),
                         key,
                     ),
-                    SingleDeviceSharding(device),
+                    make_single_device_sharding(device),
                 )
                 trajectory, done = jax.device_get(
                     jax.jit(partial(self.rollout, podracer))(state, key)

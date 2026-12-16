@@ -165,7 +165,10 @@ class Libero(Environment):
 
     def init(self, key: Key) -> tuple[LiberoState, Timestep]:
         image, proprioception = io_callback(
-            self.open, (self.image_shape, self.proprioception_shape), self.seeds(key)
+            self.open,
+            (self.image_shape, self.proprioception_shape),
+            self.seeds(key),
+            ordered=True,
         )
         flags = jnp.zeros((self.num_envs,), bool)
         return LiberoState(jnp.zeros((self.num_envs,), jnp.int32)), Timestep(
@@ -191,6 +194,7 @@ class Libero(Environment):
             action,
             self.seeds(key),
             state.time,
+            ordered=True,
         )
         time = jnp.where(terminated | truncated, 0, state.time + self.chunk_size)
         return LiberoState(time), Timestep(

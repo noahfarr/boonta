@@ -9,7 +9,13 @@ import jax
 import jax.numpy as jnp
 import lox
 from flax import struct
-from jax.sharding import AxisType, Mesh, NamedSharding, SingleDeviceSharding, auto_axes
+from jax.sharding import (
+    AxisType,
+    Mesh,
+    NamedSharding,
+    auto_axes,
+    make_single_device_sharding,
+)
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
@@ -196,7 +202,7 @@ class Sebulba:
                 jax.jit(self.environment.init)(
                     jax.device_put(
                         jax.random.fold_in(environment_key, index),
-                        SingleDeviceSharding(device),
+                        make_single_device_sharding(device),
                     )
                 )
                 for index, device in enumerate(devices)
@@ -239,7 +245,7 @@ class Sebulba:
                 actor_state = jax.jit(self.pit)(
                     *jax.device_put(
                         (jax.random.fold_in(hook_key, index), actor_state),
-                        SingleDeviceSharding(device),
+                        make_single_device_sharding(device),
                     )
                 )
                 num_steps += jax.device_get(actor_state.step) - initial_step
@@ -276,7 +282,8 @@ class Sebulba:
         def actor_fn(index, device, actor_state, parameters, rollouts):
             try:
                 key = jax.random.fold_in(
-                    jax.device_put(actor_key, SingleDeviceSharding(device)), index
+                    jax.device_put(actor_key, make_single_device_sharding(device)),
+                    index,
                 )
                 for rollout in itertools.count():
                     message = parameters.get()
@@ -293,7 +300,7 @@ class Sebulba:
                             pit_state=pit_state,
                             step=step,
                         ),
-                        SingleDeviceSharding(device),
+                        make_single_device_sharding(device),
                     )
                     initial_step = actor_state.step
                     (actor_state, trajectory), log = self.unroll(
