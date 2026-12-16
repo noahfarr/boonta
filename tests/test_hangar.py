@@ -20,7 +20,6 @@ from hydra.core.utils import JobStatus
 from hydra.errors import (
     ConfigCompositionException,
     InstantiationException,
-    MissingConfigException,
 )
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
@@ -250,11 +249,19 @@ def test_every_recipe_has_a_smoke_case():
     assert covered >= served
 
 
-def test_a_combination_no_recipe_serves_fails_to_compose():
+def refuse(algorithm, environment, *overrides):
+    cfg = configure(algorithm, environment, *overrides)
+    assert "recipe" not in cfg
+    HydraConfig.instance().set_config(cfg)
     with pytest.raises(
-        MissingConfigException, match="recipe/dqn/brax/mujoco/ant/default"
+        ValueError,
+        match=f"no recipe for algorithm={algorithm}, environment={environment}",
     ):
-        configure("dqn", "brax/mujoco/ant")
+        recipes.make(cfg)
+
+
+def test_a_combination_no_recipe_serves_composes_but_fails_to_build():
+    refuse("dqn", "brax/mujoco/ant")
     with pytest.raises(ConfigCompositionException, match="intrinsic_reward"):
         configure("ppo", "gymnax/classic_control/cartpole", "intrinsic_reward=rnd")
     with pytest.raises(ConfigCompositionException, match="recipe.encodr"):
@@ -302,10 +309,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
         plr.curriculum.generate_level._target_
         == "boonta.environments.kinetix.level_sampler"
     )
-    with pytest.raises(
-        MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/plr"
-    ):
-        configure("ppo", MINATAR, "curriculum=plr")
+    refuse("ppo", MINATAR, "curriculum=plr")
     maze = configure("recurrent_ppo", "dune_sea/maze", "curriculum=plr")
     assert maze.hydra.runtime.choices.recipe == "recurrent_ppo/dune_sea/maze/plr"
     assert (
@@ -316,10 +320,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     sgs = configure("ppo", "kinetix/holdout_m", "curriculum=sgs")
     assert sgs.hydra.runtime.choices.recipe == "ppo/kinetix/holdout_m/sgs"
     assert sgs.curriculum.success_key == "GoalR"
-    with pytest.raises(
-        MissingConfigException, match="recipe/ppo/gymnax/minatar/breakout/sgs"
-    ):
-        configure("ppo", MINATAR, "curriculum=sgs")
+    refuse("ppo", MINATAR, "curriculum=sgs")
     sgs_maze = configure("recurrent_ppo", "dune_sea/maze", "curriculum=sgs")
     assert sgs_maze.hydra.runtime.choices.recipe == "recurrent_ppo/dune_sea/maze/sgs"
 
