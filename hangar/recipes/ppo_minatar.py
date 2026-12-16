@@ -125,9 +125,9 @@ def make(
                 f"The PPO MinAtar recipe builds networks for RND, not {intrinsic_reward.func.__name__}."
             )
 
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+    return {"algorithm": agent, "environment": env, "pit": pit}
 
 
 recipe(

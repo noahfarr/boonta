@@ -26,7 +26,7 @@ from boonta.algorithms.wrappers.population import Population
 from boonta.datasets.minari import Minari
 from boonta.environments.wrappers import Vectorize
 from boonta.podracers import anakin, quadinaros, sebulba
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from boonta.utils import mesh
 
 NUM_ENVS, NUM_STEPS, ACTORS = 8, 3, 2
@@ -82,11 +82,6 @@ class Turn(Pit):
         )
 
 
-class Tick(Lap):
-    def __call__(self, key, state):
-        return state.replace(step=state.step + 1000)
-
-
 @pytest.mark.parametrize("build", EVERY)
 def test_train_runs_the_whole_updates_that_fit_in_num_steps(build):
     podracer = build()
@@ -129,29 +124,6 @@ def test_evaluate_refuses_a_budget_below_one_step_of_every_environment(build):
     width = podracer.environment.num_envs * podracer.environment.num_agents
     with pytest.raises(ValueError, match="at least one step"):
         podracer.evaluate(state, jax.random.key(1), width - 1)
-
-
-@pytest.mark.parametrize("build", EVERY)
-def test_lap_fires_after_every_environment_step(build):
-    podracer = build(lap=Tick())
-    actors = ACTORS if build is on_sebulba else 1
-    offline = build is on_quadinaros
-    laps = 0 if offline else 2 * actors * NUM_STEPS
-    steps = 2 * podracer.batch_size
-
-    state = podracer.init(jax.random.key(0))
-    assert int(state.step) == actors * 1000
-
-    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    assert int(state.step) == actors * 1000 + laps * 1000 + steps
-
-    trained = int(state.step)
-    state, _ = podracer.evaluate(
-        state,
-        jax.random.key(2),
-        5 * podracer.environment.num_envs * podracer.environment.num_agents,
-    )
-    assert int(state.step) == trained + 1000 + 5 * (NUM_ENVS + 1000)
 
 
 @pytest.mark.parametrize("build", ONLINE)
@@ -213,39 +185,6 @@ def test_the_pit_keeps_its_state_and_learns_once_per_update(build):
     )
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 103.0)
-
-
-class Odometer(Lap):
-    def init(self, key, state):
-        return jnp.float32(0.0)
-
-    def __call__(self, key, state):
-        return state.replace(lap_state=state.lap_state + 1.0)
-
-
-def lap_states(state):
-    if hasattr(state, "actors"):
-        return [float(actor.lap_state) for actor in state.actors]
-    return [float(state.lap_state)]
-
-
-@pytest.mark.parametrize("build", EVERY)
-def test_the_lap_keeps_its_state_across_steps_updates_and_evaluation(build):
-    podracer = build(lap=Odometer())
-    offline = build is on_quadinaros
-    state = podracer.init(jax.random.key(0))
-    assert lap_states(state) == [1.0] * len(lap_states(state))
-
-    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    trained = 1.0 + (0 if offline else 2 * NUM_STEPS)
-    assert lap_states(state) == [trained] * len(lap_states(state))
-
-    state, _ = podracer.evaluate(
-        state,
-        jax.random.key(2),
-        5 * podracer.environment.num_envs * podracer.environment.num_agents,
-    )
-    assert float(state.lap_state) == trained + 1 + 5
 
 
 @pytest.mark.parametrize("build", EVERY)

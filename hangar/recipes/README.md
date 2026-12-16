@@ -94,7 +94,7 @@ A recipe with one optimizer per network takes one rate per network, such as SAC'
 
 ## What make returns
 
-A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, `pit` and `lap` are always there; `pit` and `lap` come from the curriculum. Any other key becomes a podracer argument, such as `dataset` for `quadinaros`. See [podracers](../../boonta/podracers/README.md).
+A dict that is splatted into the podracer's `make`. `algorithm`, `environment` and `pit` are always there; `pit` comes from the curriculum. Any other key becomes a podracer argument, such as `dataset` for `quadinaros`. See [podracers](../../boonta/podracers/README.md).
 
 ## A recipe, step by step
 
@@ -146,9 +146,9 @@ A dict that is splatted into the podracer's `make`. `algorithm`, `environment`, 
 4. Apply the curriculum, then the wrappers that record or reshape what the agent experiences. The curriculum always gets a vectorized, auto-resetting environment and only wraps the outside, so the statistics see the levels it chose.
 
    ```python
-   agent, env, pit, lap = instantiate(curriculum)(agent, env)
+   agent, env, pit = instantiate(curriculum)(agent, env)
    env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
-   return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+   return {"algorithm": agent, "environment": env, "pit": pit}
    ```
 
 

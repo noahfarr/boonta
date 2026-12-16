@@ -10,7 +10,7 @@ from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.environments.wrappers import UED
 from boonta.environments.wrappers.ued import UEDState
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from boonta.target_estimators import generalized_advantage_estimator
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment
@@ -345,7 +345,7 @@ def make(
     generate_level: Callable[[Key], PyTree],
     score: Callable[[LevelStats, Array], Array] = positive_value_loss,
     **kwargs,
-) -> tuple[Algorithm, UED, PLR, Lap]:
+) -> tuple[Algorithm, UED, PLR]:
     pit = PLR(
         UED(environment),
         buffer_size=buffer_size,
@@ -359,4 +359,4 @@ def make(
         generate_level=generate_level,
         score=score,
     )
-    return algorithm, pit.environment, pit, Lap()
+    return algorithm, pit.environment, pit

@@ -12,7 +12,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from boonta.podracers.podracer import Lap, Pit
+from boonta.podracers.podracer import Pit
 from hangar import recipes  # noqa: F401
 
 HLO = tempfile.TemporaryDirectory()
@@ -43,7 +43,6 @@ def main(cfg):
     if "dataset" in components:
         components["dataset"] = Tracked(components["dataset"], "dataset", {"sample"})
     components["pit"] = Tracked(components.get("pit") or Pit(), "pit", {"update"})
-    components["lap"] = Tracked(components.get("lap") or Lap(), "lap", set())
     podracer = instantiate(cfg.podracer)(**components)
     jax.set_mesh(instantiate(cfg.mesh))
     logger = MultiLogger(
@@ -168,7 +167,7 @@ def profile(directory, fn, state, key):
 
 
 INSTRUCTION = re.compile(r'^ +(?:ROOT )?%?([\w.\-]+) = [^\n]*op_name="([^"]*)"', re.M)
-SCOPE = re.compile(r".*(?:^|/)((?:algorithm|environment|dataset)\.\w+|pit|lap)(?=/|$)")
+SCOPE = re.compile(r".*(?:^|/)((?:algorithm|environment|dataset)\.\w+|pit)(?=/|$)")
 
 
 if __name__ == "__main__":

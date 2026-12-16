@@ -21,13 +21,13 @@ class Video(Artifact):
     kwargs: dict[str, Any] = field(default_factory=dict)
 
     def rollout(self, podracer, state, key):
-        reset_key, lap_key, call_key, key = jax.random.split(key, 4)
+        reset_key, call_key, key = jax.random.split(key, 3)
         environment_state, timestep = podracer.environment.init(reset_key)
         _, carry = podracer.algorithm.init(reset_key, timestep)
         state = state.replace(
             timestep=timestep, environment_state=environment_state, carry=carry
         )
-        state = podracer.pit(call_key, podracer.lap(lap_key, state))
+        state = podracer.pit(call_key, state)
         num_steps = podracer.environment.time_limit() + 1
 
         def step(state, key):

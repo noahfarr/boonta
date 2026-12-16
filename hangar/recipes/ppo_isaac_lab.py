@@ -68,10 +68,10 @@ def make(
         ),
     )
 
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = ClipAction(env)
-    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+    return {"algorithm": agent, "environment": env, "pit": pit}
 
 
 recipe(

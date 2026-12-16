@@ -16,7 +16,7 @@ from boonta.datasets import Dataset, DatasetState
 from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit
+from .podracer import Pit
 
 
 @struct.dataclass(frozen=True)
@@ -28,7 +28,6 @@ class QuadinarosState:
     algorithm_state: PyTree
     step: Array = struct.field(metadata={"partition_spec": P()})
     pit_state: PyTree = None
-    lap_state: PyTree = None
 
 
 @dataclass(eq=False)
@@ -38,16 +37,14 @@ class Quadinaros:
     dataset: Dataset
     batch_shape: tuple[int, ...]
     pit: Pit = field(default_factory=Pit)
-    lap: Lap = field(default_factory=Lap)
 
     def __post_init__(self):
         self.batch_shape = tuple(self.batch_shape)
 
     def init(self, key: Key) -> QuadinarosState:
         def init_fn(key: Key, dataset_state: DatasetState) -> QuadinarosState:
-            environment_key, algorithm_key, pit_key, lap_key = jax.random.split(key, 4)
+            environment_key, algorithm_key, pit_key = jax.random.split(key, 3)
             pit_key, call_key = jax.random.split(pit_key)
-            lap_key, step_key = jax.random.split(lap_key)
             environment_state, timestep = self.environment.init(environment_key)
             algorithm_state, carry = self.algorithm.init(algorithm_key, timestep)
             state = QuadinarosState(
@@ -58,11 +55,8 @@ class Quadinaros:
                 algorithm_state=algorithm_state,
                 step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
             )
-            state = state.replace(
-                pit_state=self.pit.init(pit_key, state),
-                lap_state=self.lap.init(lap_key, state),
-            )
-            return self.pit(call_key, self.lap(step_key, state))
+            state = state.replace(pit_state=self.pit.init(pit_key, state))
+            return self.pit(call_key, state)
 
         dataset_state = jax.device_get(self.dataset.init())
         shapes = jax.eval_shape(
@@ -77,7 +71,7 @@ class Quadinaros:
         )(key, dataset_state)
 
     def rollout(self, state: QuadinarosState, key, temperature):
-        algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
+        algorithm_key, environment_key = jax.random.split(key)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state,
@@ -91,16 +85,12 @@ class Quadinaros:
         )
 
         step = (state.timestep, action, aux)
-        state = self.lap(
-            lap_key,
-            state.replace(
-                algorithm_state=algorithm_state,
-                carry=carry,
-                timestep=timestep,
-                environment_state=environment_state,
-                step=state.step
-                + self.environment.num_envs * self.environment.num_agents,
-            ),
+        state = state.replace(
+            algorithm_state=algorithm_state,
+            carry=carry,
+            timestep=timestep,
+            environment_state=environment_state,
+            step=state.step + self.environment.num_envs * self.environment.num_agents,
         )
         return state, step
 
@@ -175,19 +165,16 @@ class Quadinaros:
             )
 
         def evaluate_fn(state: QuadinarosState, key: Key) -> QuadinarosState:
-            reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
+            reset_key, rollout_key, call_key = jax.random.split(key, 3)
             rollout_keys = jax.random.split(rollout_key, rollout_length)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
             state = self.pit(
                 call_key,
-                self.lap(
-                    lap_key,
-                    state.replace(
-                        timestep=timestep,
-                        environment_state=environment_state,
-                        carry=carry,
-                    ),
+                state.replace(
+                    timestep=timestep,
+                    environment_state=environment_state,
+                    carry=carry,
                 ),
             )
             state, _ = jax.lax.scan(

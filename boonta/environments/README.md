@@ -69,7 +69,7 @@ A typical stack, from [`hangar/recipes/ppo_minatar.py`](../../hangar/recipes/ppo
 ```python
 env = environments.make(**environment)
 env = instantiate(environment.auto_reset, env)
-agent, env, pit, lap = instantiate(curriculum)(agent, env)
+agent, env, pit = instantiate(curriculum)(agent, env)
 env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
 ```
 

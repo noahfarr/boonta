@@ -27,7 +27,7 @@ from boonta.utils import (
 )
 from boonta.utils.typing import Environment, EnvState
 
-from .podracer import Lap, Pit
+from .podracer import Pit
 
 
 @struct.dataclass(frozen=True)
@@ -38,7 +38,6 @@ class ActorState:
     algorithm_state: PyTree = None
     step: Array = None
     pit_state: PyTree = None
-    lap_state: PyTree = None
 
 
 @struct.dataclass(frozen=True)
@@ -56,7 +55,6 @@ class Sebulba:
     environment: Environment
     rollout_length: int
     pit: Pit = field(default_factory=Pit)
-    lap: Lap = field(default_factory=Lap)
     policy_lag: int = 1
 
     def __post_init__(self):
@@ -95,7 +93,7 @@ class Sebulba:
         )
 
     def rollout(self, state: ActorState, key, temperature):
-        algorithm_key, environment_key, lap_key = jax.random.split(key, 3)
+        algorithm_key, environment_key = jax.random.split(key)
 
         algorithm_state, carry, action, aux = self.algorithm.step(
             state.algorithm_state,
@@ -110,16 +108,12 @@ class Sebulba:
 
         step = (state.timestep, action, aux)
 
-        state = self.lap(
-            lap_key,
-            state.replace(
-                algorithm_state=algorithm_state,
-                carry=carry,
-                timestep=timestep,
-                environment_state=environment_state,
-                step=state.step
-                + self.environment.num_envs * self.environment.num_agents,
-            ),
+        state = state.replace(
+            algorithm_state=algorithm_state,
+            carry=carry,
+            timestep=timestep,
+            environment_state=environment_state,
+            step=state.step + self.environment.num_envs * self.environment.num_agents,
         )
         return state, step
 
@@ -189,11 +183,6 @@ class Sebulba:
             )
             return algorithm_state, carry, pit_state, step
 
-        def actor_init_fn(key, state):
-            lap_key, step_key, call_key = jax.random.split(key, 3)
-            state = state.replace(lap_state=self.lap.init(lap_key, state))
-            return self.pit(call_key, self.lap(step_key, state))
-
         learner = jax.sharding.get_mesh()
         assert self.environment.num_envs % learner.shape["data"] == 0, (
             f"Expected num_envs ({self.environment.num_envs}) to be divisible by the "
@@ -247,7 +236,7 @@ class Sebulba:
                     step=step,
                     pit_state=pit_state,
                 )
-                actor_state = jax.jit(actor_init_fn)(
+                actor_state = jax.jit(self.pit)(
                     *jax.device_put(
                         (jax.random.fold_in(hook_key, index), actor_state),
                         SingleDeviceSharding(device),
@@ -428,18 +417,15 @@ class Sebulba:
             )
 
         def evaluate_fn(state: ActorState, key: Key) -> ActorState:
-            reset_key, rollout_key, lap_key, call_key = jax.random.split(key, 4)
+            reset_key, rollout_key, call_key = jax.random.split(key, 3)
             environment_state, timestep = self.environment.init(reset_key)
             _, carry = self.algorithm.init(reset_key, timestep)
             state = self.pit(
                 call_key,
-                self.lap(
-                    lap_key,
-                    state.replace(
-                        timestep=timestep,
-                        environment_state=environment_state,
-                        carry=carry,
-                    ),
+                state.replace(
+                    timestep=timestep,
+                    environment_state=environment_state,
+                    carry=carry,
                 ),
             )
             rollout_keys = jax.random.split(rollout_key, rollout_length)

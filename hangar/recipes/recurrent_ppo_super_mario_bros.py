@@ -158,11 +158,11 @@ def make(
         ),
     )
 
-    agent, env, pit, lap = instantiate(curriculum)(agent, env)
+    agent, env, pit = instantiate(curriculum)(agent, env)
     env = LogInfo(env, keys=super_mario_bros.KEYS)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     env = TransformReward(env, fn=lambda reward: reward / reward_scale)
-    return {"algorithm": agent, "environment": env, "pit": pit, "lap": lap}
+    return {"algorithm": agent, "environment": env, "pit": pit}
 
 
 recipe(

@@ -196,9 +196,7 @@ def build_sebulba(directory, combo):
     update = racer.update
 
     def initialize(key):
-        environment_key, algorithm_key, lap_key, step_key, call_key = jax.random.split(
-            key, 5
-        )
+        environment_key, algorithm_key, call_key = jax.random.split(key, 3)
         environment_state, timestep = racer.environment.init(
             jax.random.fold_in(environment_key, 0)
         )
@@ -209,10 +207,7 @@ def build_sebulba(directory, combo):
             carry=take(carry, 0, 1),
         )
         rollout_state = actor_state.replace(algorithm_state=algorithm_state, step=jnp.array(0))
-        rollout_state = rollout_state.replace(
-            lap_state=racer.lap.init(lap_key, rollout_state)
-        )
-        rollout_state = racer.pit(call_key, racer.lap(step_key, rollout_state))
+        rollout_state = racer.pit(call_key, rollout_state)
         num_steps = rollout_state.algorithm_state.step - algorithm_state.step
         actor_state = rollout_state.replace(algorithm_state=None, pit_state=None, step=None)
         algorithm_state = algorithm_state.replace(step=algorithm_state.step + num_steps)
