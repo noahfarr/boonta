@@ -65,10 +65,7 @@ def main(cfg):
             {"Params": sum(np.size(leaf) for leaf in jax.tree.leaves(params))}
         )
 
-    start_update, remainder = divmod(
-        int(jax.device_get(state.step)), podracer.batch_size
-    )
-    assert remainder == 0, (
+    assert int(state.step) % podracer.batch_size == 0, (
         f"The checkpoint stopped at step {int(state.step)}, which is not a whole "
         f"number of updates of this run ({podracer.batch_size} steps each)."
     )
@@ -87,12 +84,12 @@ def main(cfg):
     summarize = jax.jit(lambda logs: jax.tree.map(jnp.nanmean, logs))
 
     try:
-        if start_update == 0:
+        if int(state.step) == 0:
             logger.log(monitor.metrics(num_steps=0), steps=jnp.array([0, 0]))
             log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
 
         window, returns = [], []
-        for update in range(start_update, num_updates):
+        for update in range(int(state.step) // podracer.batch_size, num_updates):
             monitor.start()
             state, logs = podracer.train(
                 state, jax.random.fold_in(train_key, update), podracer.batch_size
