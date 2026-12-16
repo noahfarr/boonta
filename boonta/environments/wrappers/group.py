@@ -21,7 +21,10 @@ class Group(Wrapper):
 
     def share(self, tree: PyTree) -> PyTree:
         def leader(leaf):
-            groups = jnp.reshape(leaf, (-1, self.group_size, *jnp.shape(leaf)[1:]))
+            _, *shape = jnp.shape(leaf)
+            groups = jnp.reshape(
+                leaf, (self.num_envs // self.group_size, self.group_size, *shape)
+            )
             return jnp.reshape(
                 jnp.broadcast_to(groups[:, :1], jnp.shape(groups)), jnp.shape(leaf)
             )
