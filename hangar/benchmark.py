@@ -57,11 +57,7 @@ def main(cfg):
 
     start = time.monotonic()
     state = jax.block_until_ready(podracer.init(init_key))
-    results = {
-        "batch_size": podracer.batch_size,
-        "evaluation_steps": num_steps,
-        "init_seconds": time.monotonic() - start,
-    }
+    results = {"init_seconds": time.monotonic() - start}
     state, results["training"] = measure(
         lambda state, key: podracer.train(state, key, podracer.batch_size),
         state,
@@ -85,7 +81,35 @@ def main(cfg):
         ).items():
             results[name] |= profiled
     (directory / "benchmark.json").write_text(json.dumps(results, indent=2))
-    report(cfg, results)
+
+    choices = HydraConfig.get().runtime.choices
+    print(f"\nboonta benchmark: {choices.algorithm} on {choices.environment}")
+    print(f"\n  init {results['init_seconds']:31.1f} s")
+    for name in ["training", "evaluation"]:
+        result = results[name]
+        print(
+            f"\n{name.capitalize()}, {result['num_steps']:,} steps per call, "
+            f"median of {cfg.repeats} calls"
+        )
+        print(f"  first call, compiling  {result['first_call_seconds']:12.1f} s")
+        print(
+            f"  steps per second       {result['steps_per_second']:12,.0f}"
+            f"   ({result['steps_per_second_min']:,.0f} to "
+            f"{result['steps_per_second_max']:,.0f})"
+        )
+        print(f"  per call               {result['milliseconds']:12.1f} ms")
+        if "components" in result:
+            print("  profile, one call with CUDA graphs off")
+            for component, share in result["components"].items():
+                print(f"    {component:28s}{share:7.1%}")
+            print(f"    device busy {result['device_busy']:23.0%} of the call")
+            print("  top kernels")
+            for kernel, share in result["kernels"].items():
+                print(f"    {share:6.1%}  {kernel[:80]}")
+    if "components" not in results["training"]:
+        print("\nNo profile: it needs a GPU.")
+    else:
+        print(f"\nTraces: {Path(results['training']['trace']).parent}")
 
 
 def evaluation_steps(podracer):
@@ -107,43 +131,13 @@ def measure(call, state, key, num_steps, repeats):
             durations.append(time.monotonic() - start)
     steps_per_second = num_steps / np.asarray(durations)
     return state, {
+        "num_steps": num_steps,
         "first_call_seconds": first_seconds,
         "milliseconds": float(np.median(durations) * 1e3),
         "steps_per_second": float(np.median(steps_per_second)),
         "steps_per_second_min": float(steps_per_second.min()),
         "steps_per_second_max": float(steps_per_second.max()),
     }
-
-
-def report(cfg, results):
-    choices = HydraConfig.get().runtime.choices
-    print(f"\nboonta benchmark: {choices.algorithm} on {choices.environment}")
-    print(f"\n  init {results['init_seconds']:31.1f} s")
-    for name, steps in [
-        ("training", f"{results['batch_size']:,} steps per update"),
-        ("evaluation", f"{results['evaluation_steps']:,} steps per call"),
-    ]:
-        result = results[name]
-        print(f"\n{name.capitalize()}, {steps}, median of {cfg.repeats} calls")
-        print(f"  first call, compiling  {result['first_call_seconds']:12.1f} s")
-        print(
-            f"  steps per second       {result['steps_per_second']:12,.0f}"
-            f"   ({result['steps_per_second_min']:,.0f} to "
-            f"{result['steps_per_second_max']:,.0f})"
-        )
-        print(f"  per call               {result['milliseconds']:12.1f} ms")
-        if "components" in result:
-            print("  profile, one call with CUDA graphs off")
-            for component, share in result["components"].items():
-                print(f"    {component:28s}{share:7.1%}")
-            print(f"    device busy {result['device_busy']:23.0%} of the call")
-            print("  top kernels")
-            for kernel, share in result["kernels"].items():
-                print(f"    {share:6.1%}  {kernel[:80]}")
-    if "components" not in results["training"]:
-        print("\nNo profile: it needs a GPU.")
-    else:
-        print(f"\nTraces: {Path(results['training']['trace']).parent}")
 
 
 SCOPE = re.compile(r"benchmark/([^/)]+)")

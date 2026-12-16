@@ -767,8 +767,8 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     )
 
     results = json.loads((tmp_path / "benchmark.json").read_text())
-    assert results["batch_size"] > 0 and results["evaluation_steps"] > 0
     for measured in [results["training"], results["evaluation"]]:
+        assert measured["num_steps"] > 0
         assert (
             0
             < measured["steps_per_second_min"]
