@@ -202,6 +202,26 @@ def test_evaluation_is_greedy_and_leaves_the_parameters(build):
     assert float(evaluated.algorithm_state.version) == 2.0
 
 
+@pytest.mark.parametrize("build", EVERY)
+def test_evaluating_again_compiles_nothing(build):
+    podracer = build()
+    state = podracer.init(jax.random.key(0))
+    num_steps = 3 * podracer.environment.num_envs * podracer.environment.num_agents
+    podracer.evaluate(state, jax.random.key(1), num_steps)
+    compiled = []
+
+    def record(event, duration, **kwargs):
+        if event.startswith("/jax/core/compile/"):
+            compiled.append(event)
+
+    jax.monitoring.register_event_duration_secs_listener(record)
+    try:
+        podracer.evaluate(state, jax.random.key(2), num_steps)
+    finally:
+        jax.monitoring.unregister_event_duration_listener(record)
+    assert not compiled
+
+
 @pytest.mark.parametrize("build", ONLINE)
 def test_training_samples_at_temperature_one(build):
     podracer = build()
