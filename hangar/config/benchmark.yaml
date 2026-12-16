@@ -1,0 +1,6 @@
+repeats: 10
+breakdown: true
+
+defaults:
+  - train
+  - _self_

@@ -750,6 +750,34 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
 
 
 @pytest.mark.slow
+def test_benchmark_times_the_updates_of_a_training_config(tmp_path):
+    environment = os.environ | {
+        "JAX_PLATFORMS": "cpu",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+    }
+    command = [sys.executable, str(ROOT / "hangar/benchmark.py"), *RUN]
+    subprocess.run(
+        [*command, "repeats=3", "hydra.run.dir=."],
+        cwd=tmp_path,
+        env=environment,
+        check=True,
+        capture_output=True,
+    )
+
+    results = json.loads((tmp_path / "benchmark.json").read_text())
+    assert results["batch_size"] > 0
+    assert (
+        0
+        < results["steps_per_second_min"]
+        <= results["steps_per_second"]
+        <= results["steps_per_second_max"]
+    )
+    assert "components" not in results
+
+
+@pytest.mark.slow
 def test_a_run_across_two_processes_equals_the_same_run_in_one(tmp_path):
     port = free_port()
     outputs = [tmp_path / f"process{index}.log" for index in range(2)] + [
