@@ -750,7 +750,7 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
 
 
 @pytest.mark.slow
-def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
+def test_profile_times_training_and_evaluation_of_a_training_config(tmp_path):
     environment = os.environ | {
         "JAX_PLATFORMS": "cpu",
         "PYTHONPATH": os.pathsep.join(
@@ -760,7 +760,8 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     subprocess.run(
         [
             sys.executable,
-            str(ROOT / "hangar/benchmark.py"),
+            "-m",
+            "hangar.profile",
             "algorithm=ppo",
             "environment=gymnax/minatar/breakout",
             "environment.num_envs=64",

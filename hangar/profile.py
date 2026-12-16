@@ -15,7 +15,7 @@ from omegaconf import OmegaConf
 from boonta.podracers.podracer import Lap, Pit
 from hangar import recipes  # noqa: F401
 
-HLO = tempfile.TemporaryDirectory(prefix="boonta-benchmark-")
+HLO = tempfile.TemporaryDirectory(prefix="boonta-profile-")
 os.environ["XLA_FLAGS"] = (
     f"{os.environ.get('XLA_FLAGS', '')} --xla_dump_to={HLO.name} --xla_dump_hlo_as_text"
 )
@@ -24,7 +24,7 @@ os.environ["XLA_FLAGS"] = (
 @hydra.main(
     version_base=None,
     config_path=str(Path(__file__).parent / "config"),
-    config_name="benchmark",
+    config_name="profile",
 )
 def main(cfg):
     directory = Path(HydraConfig.get().runtime.output_dir)
@@ -78,7 +78,8 @@ def main(cfg):
             return podracer.train(state, key, podracer.batch_size)
 
         def evaluate(state, key):
-            return state, podracer.evaluate(state, key, num_steps)[1]
+            _, logs = podracer.evaluate(state, key, num_steps)
+            return state, logs
 
         benchmarks = {
             "train": (train, train_key, podracer.batch_size),
@@ -146,35 +147,28 @@ def profile(directory, fn, state, key):
     traced = directory / "trace" / fn.__name__
     with jax.profiler.trace(str(traced)):
         state, _ = jax.block_until_ready(fn(state, key))
-    (path,) = traced.rglob("*.xplane.pb")
-    names = {}
+    scopes = {}
     for dump in Path(HLO.name).glob("module_*after_optimizations.txt"):
-        program = int(dump.name.split(".")[0].removeprefix("module_"))
-        for line in dump.read_text().splitlines():
-            instruction = re.match(r"\s+(?:ROOT )?%?([\w.\-]+) = ", line)
-            op_name = re.search(r'op_name="([^"]*)"', line)
-            if instruction and op_name:
-                kernel = re.sub(r"[.\-]", "_", instruction.group(1))
-                names[program, kernel] = op_name.group(1)
-    seconds = collections.Counter()
+        module, *_ = dump.name.split(".")
+        program = int(module.removeprefix("module_"))
+        for kernel, op_name in INSTRUCTION.findall(dump.read_text()):
+            if match := SCOPE.match(op_name):
+                scopes[program, re.sub(r"[.\-]", "_", kernel)] = match.group(1)
+    (path,) = traced.rglob("*.xplane.pb")
+    durations = collections.Counter()
     for plane in jax.profiler.ProfileData.from_file(str(path)).planes:
         if not plane.name.startswith("/device:"):
             continue
         for line in plane.lines:
             for event in line.events:
                 program = int(dict(event.stats).get("program_id", -1))
-                op_name = names.get((program, event.name), "")
-                scope = SCOPE.findall(op_name)
-                if scope:
-                    seconds[scope[-1]] += event.duration_ns / 1e9
-                elif event.name.startswith("memcpy") or "Memcpy" in event.name:
-                    seconds["copies"] += event.duration_ns / 1e9
-                else:
-                    seconds["other"] += event.duration_ns / 1e9
-    return state, dict(seconds)
+                other = "copies" if "memcpy" in event.name.lower() else "other"
+                durations[scopes.get((program, event.name), other)] += event.duration_ns
+    return state, {scope: duration / 1e9 for scope, duration in durations.items()}
 
 
-SCOPE = re.compile(r"((?:algorithm|environment|dataset)\.\w+|pit|lap)(?=/|$)")
+INSTRUCTION = re.compile(r'^ +(?:ROOT )?%?([\w.\-]+) = [^\n]*op_name="([^"]*)"', re.M)
+SCOPE = re.compile(r".*(?:^|/)((?:algorithm|environment|dataset)\.\w+|pit|lap)(?=/|$)")
 
 
 if __name__ == "__main__":
