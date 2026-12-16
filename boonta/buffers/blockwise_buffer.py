@@ -11,19 +11,15 @@ from flashbax.buffers.trajectory_buffer import (
 )
 from flashbax.buffers.trajectory_buffer import add as add_rows
 from flashbax.buffers.trajectory_buffer import sample as sample_rows
-from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta.utils.typing import Key
+
+from .layout import pin
 
 
 def add(state: TrajectoryBufferState, experience: Experience) -> TrajectoryBufferState:
     state = add_rows(state, experience)
-    return state.replace(
-        experience=jax.tree.map(
-            lambda leaf: with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim)))),
-            state.experience,
-        )
-    )
+    return state.replace(experience=pin(state.experience))
 
 
 def sample(

@@ -446,10 +446,15 @@ class Sebulba:
             return actor_state
 
         specs = jax.tree.map(lambda leaf: jax.typeof(leaf).sharding.spec, state)
+        actor, *_ = state.actors
+
+        def split(tree: PyTree) -> PyTree:
+            return jax.tree.map(lambda leaf: P("data") if jnp.ndim(leaf) else P(), tree)
+
         partition_spec = ActorState(
-            timestep=P("data"),
-            environment_state=P("data"),
-            carry=P("data"),
+            timestep=split(actor.timestep),
+            environment_state=split(actor.environment_state),
+            carry=split(actor.carry),
             algorithm_state=jax.tree.map(
                 lambda spec: None if "data" in spec else spec,
                 specs.algorithm_state,

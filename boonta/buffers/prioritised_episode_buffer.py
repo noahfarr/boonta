@@ -16,7 +16,6 @@ from flashbax.buffers.prioritised_trajectory_buffer import (
     validate_priority_exponent,
 )
 from flashbax.buffers.trajectory_buffer import Experience, can_sample
-from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta.utils import Array, Key
 
@@ -27,6 +26,7 @@ from .episode_buffer import (
     validate,
     window,
 )
+from .layout import pin
 
 
 def importance_weights(probabilities: Array, size: int, beta: float = 0.4) -> Array:
@@ -71,12 +71,12 @@ def add(
         f"write would overwrite itself."
     )
     positions = (jnp.arange(length) + state.current_index) % time
-    experience = jax.tree.map(
-        lambda stored, added: with_layout_constraint(
-            stored.at[:, positions].set(added), Layout(tuple(range(stored.ndim)))
-        ),
-        state.experience,
-        batch,
+    experience = pin(
+        jax.tree.map(
+            lambda stored, added: stored.at[:, positions].set(added),
+            state.experience,
+            batch,
+        )
     )
 
     fresh = (positions[None, :] + jnp.arange(size)[:, None] * time).reshape(-1)
