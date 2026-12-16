@@ -10,6 +10,7 @@ from boonta.utils import (
 )
 from boonta.utils.typing import Array, Dtype, Key
 
+from ..embed import Embed
 from .block import Block
 
 
@@ -96,7 +97,7 @@ class LearnedPositionalEmbedding(Block):
     @nn.compact
     def __call__(self, carry: Array, x: Array, done: Array) -> tuple[Array, Array]:
         carry, positions = _episode_positions(carry, done)
-        embedding = nn.Embed(
+        embedding = Embed(
             self.max_length,
             self.features,
             dtype=self.dtype,

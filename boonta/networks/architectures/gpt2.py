@@ -6,6 +6,7 @@ import jax.numpy as jnp
 from boonta.utils.typing import Array, Carry, Dtype, Key
 
 from ..blocks import Block, SelfAttention, causal_attention_mask
+from ..embed import Embed
 
 INITIALIZATION_STD = 0.02
 LAYER_NORM_EPSILON = 1e-5
@@ -104,7 +105,7 @@ class GPT2(Block):
             carry[0].position_offset + jnp.arange(sequence_length, dtype=jnp.int32),
             self.context_length,
         )
-        x = x + nn.Embed(
+        x = x + Embed(
             self.context_length,
             self.features,
             embedding_init=nn.initializers.normal(INITIALIZATION_STD),

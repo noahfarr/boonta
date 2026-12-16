@@ -13,6 +13,7 @@ from boonta.networks import (
     Categorical,
     Chunk,
     Chunked,
+    Embed,
     LoRA,
     Network,
     Qwen3,
@@ -161,7 +162,7 @@ def make(
     embeddings = np.asarray(
         jnp.asarray(weights["model.embed_tokens.weight"], dtype=param_dtype)
     )
-    embed = nn.Embed(
+    embed = Embed(
         vocab_size,
         config["hidden_size"],
         dtype=dtype,

@@ -5,7 +5,7 @@ import optax
 from hydra.utils import instantiate
 
 from boonta import Timestep, datasets
-from boonta.networks import Categorical, Network, Unembed
+from boonta.networks import Categorical, Embed, Network, Unembed
 from boonta.utils import log_schedule
 
 from . import recipe
@@ -44,7 +44,7 @@ class TokenInitialization:
 
 
 def make_network(vocab_size, features, torso, dtype, param_dtype):
-    embed = nn.Embed(
+    embed = Embed(
         vocab_size,
         features,
         embedding_init=nn.initializers.normal(EMBEDDING_STD),

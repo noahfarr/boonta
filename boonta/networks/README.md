@@ -77,6 +77,8 @@ Count the parameters when you build a stack. Every run prints them before traini
 
 Every block that owns an `nn.Dense` must take `dtype` and `param_dtype` and pass them to it, as [`Highway`](blocks/highway.py) and [`MinGRUCell`](blocks/min_gru.py) do. Flax defaults to `dtype=None`, which runs in the fp32 parameter dtype. A block that forgets runs fp32 among bf16 blocks, with no error and no wrong numbers, only lost speed. Stack configs pass on the run's top-level `dtype` as `dtype: ${dtype}`.
 
+Embeddings use boonta's [`Embed`](embed.py), never `nn.Embed`. With `dtype=bf16`, `nn.Embed` casts its table before the lookup, so the gradient adds up every occurrence of a row in bf16: on XLand-MiniGrid's 13 tile types that gradient was 99% wrong and took a second per step. `Embed` looks up in the parameter dtype and casts the result, so its gradient accumulates in fp32. `attend` still multiplies in `dtype`.
+
 Attention is the exception. `get_attention_implementation` in [`boonta/utils`](../utils/__init__.py) picks cuDNN attention in bf16 on an NVIDIA GPU of compute capability 8 or more when the head size fits, and XLA attention in fp32 everywhere else, whatever the module's dtype.
 
 ## Sown features
