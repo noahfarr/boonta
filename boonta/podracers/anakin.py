@@ -12,13 +12,7 @@ from jax.sharding import auto_axes
 
 from boonta import Timestep, Trajectory
 from boonta.algorithms import Algorithm
-from boonta.utils import (
-    Array,
-    Key,
-    PyTree,
-    canonicalize_dtype,
-    get_partition_spec,
-)
+from boonta.utils import Array, Key, PyTree, canonicalize_dtype, get_partition_spec
 from boonta.utils.typing import Environment, EnvState
 
 from .podracer import Pit
@@ -139,17 +133,20 @@ class Anakin:
         partition_spec = jax.tree.map(
             lambda leaf: jax.typeof(leaf).sharding.spec, state
         )
-
-        def pin(leaf: Array) -> Array:
-            if jax.dtypes.issubdtype(leaf.dtype, jax.dtypes.extended):
-                return leaf
-            return with_layout_constraint(leaf, Layout(tuple(range(leaf.ndim))))
-
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
                 jax.shard_map(
-                    partial(jax.tree.map, pin),
+                    partial(
+                        jax.tree.map,
+                        lambda leaf: (
+                            leaf
+                            if jax.dtypes.issubdtype(leaf.dtype, jax.dtypes.extended)
+                            else with_layout_constraint(
+                                leaf, Layout(tuple(range(leaf.ndim)))
+                            )
+                        ),
+                    ),
                     in_specs=(partition_spec,),
                     out_specs=partition_spec,
                 )(auto_axes(step, out_sharding=partition_spec)(state, key)),
