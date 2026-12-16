@@ -6,23 +6,23 @@ from boonta.utils.typing import Array, Carry, Key
 from .block import Block
 
 
-class Sliced(Block):
+class Microbatched(Block):
     block: Block
-    size: int
+    microbatch_size: int
 
     @nn.compact
     def __call__(
         self, carry: Carry, x: Array, done: Array, **kwargs: Array
     ) -> tuple[Carry, Array]:
         batch_size, *_ = done.shape
-        if batch_size <= self.size:
+        if batch_size <= self.microbatch_size:
             return self.block(carry, x, done, **kwargs)
-        if batch_size % self.size:
+        if batch_size % self.microbatch_size:
             raise ValueError(
-                f"Sliced needs a batch divisible by its size, but got {batch_size} "
-                f"rows in slices of {self.size}."
+                f"Microbatched needs a batch divisible by its microbatch size, but got "
+                f"{batch_size} rows in microbatches of {self.microbatch_size}."
             )
-        num_slices = batch_size // self.size
+        num_microbatches = batch_size // self.microbatch_size
 
         def body(block, _, inputs):
             carry, x, done, kwargs = inputs
@@ -32,12 +32,14 @@ class Sliced(Block):
             nn.remat(body),
             variable_broadcast=True,
             split_rngs={"params": False},
-            length=num_slices,
+            length=num_microbatches,
         )(
             self.block,
             None,
             jax.tree.map(
-                lambda leaf: leaf.reshape(num_slices, self.size, *leaf.shape[1:]),
+                lambda leaf: leaf.reshape(
+                    num_microbatches, self.microbatch_size, *leaf.shape[1:]
+                ),
                 (carry, x, done, kwargs),
             ),
         )

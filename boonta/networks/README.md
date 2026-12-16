@@ -100,7 +100,7 @@ After each step the update stores back the collections the network had at init, 
 
 ### Large batches
 
-[`Sliced(block, size)`](blocks/sliced.py) runs a torso over the batch `size` rows at a time, sharing its parameters, and recomputes each slice in the backward pass. Its memory is then one slice's activations whatever the batch, at the cost of running the slices in sequence. Batches of `size` rows or fewer go straight through, so acting and minibatch updates are unchanged. It is for a large model whose algorithm passes the whole rollout through the network at once, as PPO and PQN do to recompute values and Q-values. Like `Chunked` and `Tower`, it nests its block's parameters under `block`.
+[`Microbatched(block, microbatch_size)`](blocks/microbatched.py) runs a torso over the batch `microbatch_size` rows at a time, sharing its parameters, and recomputes each microbatch in the backward pass. Its memory is then one microbatch's activations whatever the batch, at the cost of running the microbatches in sequence. Batches of `microbatch_size` rows or fewer go straight through, so acting and minibatch updates are unchanged. It is for a large model whose algorithm passes the whole rollout through the network at once, as PPO and PQN do to recompute values and Q-values. Like `Chunked` and `Tower`, it nests its block's parameters under `block`.
 
 ## Add a network part
 

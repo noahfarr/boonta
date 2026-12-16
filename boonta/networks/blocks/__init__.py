@@ -6,6 +6,7 @@ from .glu import GLU
 from .highway import Highway
 from .identity import Identity
 from .lora import LoRA
+from .microbatched import Microbatched
 from .min_gru import MinGRUCell
 from .patch_embedding import PatchEmbedding
 from .positional_embeddings import (
@@ -26,7 +27,6 @@ from .self_attention import (
     causal_attention_mask,
     joint_attention_mask,
 )
-from .sliced import Sliced
 from .ssm import SSM, SSMCellBase
 from .stack import Stack
 from .stateless import Stateless
@@ -52,7 +52,7 @@ __all__ = [
     "RTUCarry",
     "RTUCell",
     "Highway",
-    "Sliced",
+    "Microbatched",
     "Tower",
     "Residual",
     "SSMCellBase",
