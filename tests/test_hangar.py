@@ -757,9 +757,17 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
             filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
         ),
     }
-    command = [sys.executable, str(ROOT / "hangar/benchmark.py"), *RUN]
     subprocess.run(
-        [*command, "num_trials=3", "hydra.run.dir=."],
+        [
+            sys.executable,
+            str(ROOT / "hangar/benchmark.py"),
+            "algorithm=ppo",
+            "environment=gymnax/minatar/breakout",
+            "environment.num_envs=64",
+            "dtype=float32",
+            "num_trials=3",
+            "hydra.run.dir=.",
+        ],
         cwd=tmp_path,
         env=environment,
         check=True,
@@ -769,11 +777,12 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     logged = {}
     for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
         logged |= json.loads(line)
-    for name in ["init", "train", "evaluate", "environment", "rollout", "update"]:
+    for name in ["init", "train", "evaluate"]:
         assert logged[f"{name}/compilation"] > 0
         assert logged[f"{name}/latency"] > 0
-    for name in ["train", "evaluate", "environment", "rollout", "update"]:
+    for name in ["train", "evaluate"]:
         assert logged[f"{name}/throughput"] > 0
+        assert (tmp_path / "trace" / name).is_dir()
 
 
 @pytest.mark.slow

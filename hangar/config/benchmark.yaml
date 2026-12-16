@@ -1,7 +1,29 @@
 num_trials: 10
-profile: true
+seed: ${trial:}
+num_processes: 1
+dtype: bfloat16
+param_dtype: float32
+
+loggers: {}
+
+mesh:
+  _target_: boonta.utils.mesh
+  num_devices: ${device_count:}
 
 defaults:
-  - train
-  - override logger: [dashboard, file]
   - _self_
+  - algorithm: ppo
+  - environment: gymnax/minatar/breakout
+  - logger: [dashboard, file]
+  - curriculum: default
+  - recipe: ${algorithm}/${environment}/${curriculum}
+
+hydra:
+  run:
+    dir: outputs/${oc.env:SLURM_JOB_ID,${now:%Y-%m-%d}/${now:%H-%M-%S}}-${oc.env:SLURM_ARRAY_TASK_ID,0}
+  sweep:
+    dir: sweeps/${hydra.runtime.choices.algorithm}/${hydra.runtime.choices.environment}/${now:%Y-%m-%d_%H-%M-%S}
+  job_logging:
+    loggers:
+      absl:
+        level: WARNING
