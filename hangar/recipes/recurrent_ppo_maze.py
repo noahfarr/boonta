@@ -135,9 +135,6 @@ recipe(
                 "_target_": "flax.linen.OptimizedLSTMCell",
                 "features": 256,
             },
-            "torso": {
-                "unroll": 64,
-            },
             "algorithm": {
                 "num_minibatches": 8,
                 "update_epochs": 4,
