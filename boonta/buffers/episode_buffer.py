@@ -10,6 +10,7 @@ from flashbax.buffers.trajectory_buffer import (
     TrajectoryBufferState,
     make_trajectory_buffer,
 )
+from jax.experimental.layout import Layout, with_layout_constraint
 
 from boonta.utils import Array, Key
 
@@ -96,7 +97,15 @@ def make_episode_buffer(
     def add(
         state: TrajectoryBufferState, experience: Experience
     ) -> TrajectoryBufferState:
-        return buffer.add(state, experience)
+        state = buffer.add(state, experience)
+        return state.replace(
+            experience=jax.tree.map(
+                lambda leaf: with_layout_constraint(
+                    leaf, Layout(tuple(range(leaf.ndim)))
+                ),
+                state.experience,
+            )
+        )
 
     def sample(state: TrajectoryBufferState, key: Key) -> TrajectoryBufferSample:
         size, time = utils.get_tree_shape_prefix(state.experience, n_axes=2)

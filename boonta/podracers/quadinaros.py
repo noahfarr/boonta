@@ -7,7 +7,6 @@ import jax
 import jax.numpy as jnp
 import lox
 from flax import struct
-from jax.experimental.layout import Layout, with_layout_constraint
 from jax.sharding import PartitionSpec as P
 from jax.sharding import auto_axes
 
@@ -136,20 +135,7 @@ class Quadinaros:
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
-                jax.shard_map(
-                    partial(
-                        jax.tree.map,
-                        lambda leaf: (
-                            leaf
-                            if jax.dtypes.issubdtype(leaf.dtype, jax.dtypes.extended)
-                            else with_layout_constraint(
-                                leaf, Layout(tuple(range(leaf.ndim)))
-                            )
-                        ),
-                    ),
-                    in_specs=(partition_spec,),
-                    out_specs=partition_spec,
-                )(auto_axes(step, out_sharding=partition_spec)(state, key)),
+                auto_axes(step, out_sharding=partition_spec)(state, key),
                 None,
             ),
             state,

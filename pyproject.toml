@@ -169,8 +169,8 @@ constraint-dependencies = [
     "mujoco-mjx<4",
 ]
 override-dependencies = [
-    "jax[cpu]>=0.10.2,<0.11; sys_platform == 'darwin'",
-    "jax[cuda12]>=0.10.2,<0.11; sys_platform == 'linux'",
+    "jax[cpu]>=0.11,<0.12; sys_platform == 'darwin'",
+    "jax[cuda12]>=0.11,<0.12; sys_platform == 'linux'",
     "flax>=0.12.7",
     "jaxtyping>=0.3.5",
     "scipy>=1.14",
