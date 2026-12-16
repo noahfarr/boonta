@@ -48,7 +48,14 @@ from .blocks import (
     sinusoidal_time_embedding,
 )
 from .feature_extractor import FeatureExtractor
-from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
+from .heads import (
+    Categorical,
+    EpsilonGreedy,
+    FixedGaussian,
+    Gaussian,
+    SquashedDeterministic,
+    SquashedGaussian,
+)
 from .kernels import get_attention_implementation, get_scan_implementation
 from .layers import RunningNorm
 from .network import Network
@@ -79,6 +86,7 @@ __all__ = [
     "EpsilonGreedy",
     "Expert",
     "FeatureExtractor",
+    "FixedGaussian",
     "Gaussian",
     "GPT2",
     "GPT2Layer",
@@ -107,6 +115,7 @@ __all__ = [
     "SelfAttentionCarry",
     "TensorParallelSelfAttentionCarry",
     "SinusoidalPositionalEmbedding",
+    "SquashedDeterministic",
     "SquashedGaussian",
     "Stack",
     "Stateless",

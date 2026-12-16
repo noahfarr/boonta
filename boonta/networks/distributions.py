@@ -57,6 +57,21 @@ def gaussian(
     return distrax.MultivariateNormalDiag(*split(outputs, temperature))
 
 
+def squashed_deterministic(outputs: Array) -> distrax.Transformed:
+    return distrax.Transformed(
+        distrax.Deterministic(outputs.astype(jnp.float32)), distrax.Tanh()
+    )
+
+
+def fixed_gaussian(
+    outputs: Array, scale: float, temperature: float | Array = 1.0
+) -> distrax.MultivariateNormalDiag:
+    mean = outputs.astype(jnp.float32)
+    return distrax.MultivariateNormalDiag(
+        mean, jnp.full_like(mean, scale) * temperature
+    )
+
+
 def squashed_gaussian(
     outputs: Array, temperature: float | Array = 1.0
 ) -> distrax.Transformed:

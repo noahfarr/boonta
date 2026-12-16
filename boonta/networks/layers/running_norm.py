@@ -4,7 +4,14 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
-from boonta.utils.typing import Array
+from boonta.utils.typing import Array, PyTree
+
+
+def deviation(statistics: PyTree, epsilon: float) -> Array:
+    """The running standard deviation that a RunningNorm's statistics divide by."""
+    count = statistics["count"]
+    variance = jnp.where(count > 0, statistics["m2"] / jnp.maximum(count, 1.0), 1.0)
+    return jnp.sqrt(variance + epsilon)
 
 
 class RunningNorm(nn.Module):
@@ -21,10 +28,9 @@ class RunningNorm(nn.Module):
         count = self.variable("batch_stats", "count", jnp.zeros, (), jnp.float32)
 
         x = x.astype(jnp.float32)
-        variance = jnp.where(
-            count.value > 0, m2.value / jnp.maximum(count.value, 1.0), 1.0
+        normalized = (x - mean.value) / deviation(
+            {"m2": m2.value, "count": count.value}, self.epsilon
         )
-        normalized = (x - mean.value) / jnp.sqrt(variance + self.epsilon)
 
         if self.is_mutable_collection("batch_stats") and not self.is_initializing():
             batch = jax.lax.stop_gradient(x)

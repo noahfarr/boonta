@@ -56,6 +56,14 @@ def supplied(variable):
     )
 
 
+def cuda():
+    try:
+        jax.devices("gpu")
+    except RuntimeError:
+        return "needs a CUDA device"
+    return None
+
+
 def cached(repo_id):
     from huggingface_hub import try_to_load_from_cache
 
@@ -157,6 +165,18 @@ CASES = [
     ("eggroll", HOPPER, installed("brax"), small_population),
     ("reppo", HOPPER, installed("brax"), False),
     ("recurrent_sac", HOPPER, installed("brax"), False),
+    (
+        "fast_td3",
+        "air_hockey/tournament",
+        installed("air_hockey_challenge", "warp") or cuda(),
+        False,
+    ),
+    (
+        "mpi",
+        "air_hockey/tournament",
+        installed("air_hockey_challenge", "warp") or cuda(),
+        False,
+    ),
     ("bc", HOPPER, installed("brax"), hopper_dataset),
     ("bc", HOPPER, installed("brax"), hopper_pool),
     ("iql", HOPPER, installed("brax"), hopper_dataset),

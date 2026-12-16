@@ -104,8 +104,13 @@ class TrueSkill:
             seats = jnp.arange(num_games) % 2
             init_key, key = jax.random.split(key)
             environment_state, timestep = environment.init(init_key)
+            # each player starts as it would on both seats, and keeps its seat's part of the carry,
+            # so an algorithm that models both seats together initializes as in training
             agent_carries = tuple(
-                player.algorithm.init(init_key, view(timestep, side))[1]
+                jax.tree.map(
+                    lambda leaf, side=side: leaf[jnp.arange(num_games), side],
+                    player.algorithm.init(init_key, timestep)[1],
+                )
                 for player, side in ((first, seats), (second, 1 - seats))
             )
 

@@ -108,29 +108,54 @@ def q_lambda(
     return target_q_value
 
 
-def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
-    dtype = jnp.result_type(
-        trajectory.aux["soft_reward"], trajectory.aux["value"], jnp.float32
-    )
-    soft_reward = trajectory.aux["soft_reward"].astype(dtype)
-    value = trajectory.aux["value"].astype(dtype)
-    terminated = trajectory.terminations
-    truncated = trajectory.truncations
+def _lambda_returns(
+    reward: Array,
+    value: Array,
+    terminated: Array,
+    truncated: Array,
+    gamma: float,
+    td_lambda: float,
+) -> Array:
+    dtype = jnp.result_type(reward, value, jnp.float32)
+    reward = reward.astype(dtype)
+    value = value.astype(dtype)
 
     def scan_fn(carry: tuple, x: tuple) -> tuple[tuple, Array]:
         lambda_return, cut = carry
-        soft_reward, value, terminated, truncated = x
+        reward, value, terminated, truncated = x
         bootstrap = jnp.where(
             cut, value, td_lambda * lambda_return + (1.0 - td_lambda) * value
         )
-        lambda_return = soft_reward + gamma * (1.0 - terminated) * bootstrap
+        lambda_return = reward + gamma * (1.0 - terminated) * bootstrap
         return (lambda_return, truncated), lambda_return
 
     last_value = jnp.take(value, -1, axis=0)
     _, target_values = jax.lax.scan(
         scan_fn,
         (last_value, jnp.zeros_like(last_value, bool)),
-        (soft_reward, value, terminated, truncated),
+        (reward, value, terminated, truncated),
         reverse=True,
     )
     return target_values
+
+
+def td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
+    return _lambda_returns(
+        trajectory.rewards,
+        trajectory.aux["value"],
+        trajectory.terminations,
+        trajectory.truncations,
+        gamma,
+        td_lambda,
+    )
+
+
+def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
+    return _lambda_returns(
+        trajectory.aux["soft_reward"],
+        trajectory.aux["value"],
+        trajectory.terminations,
+        trajectory.truncations,
+        gamma,
+        td_lambda,
+    )

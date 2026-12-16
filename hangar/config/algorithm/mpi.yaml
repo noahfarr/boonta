@@ -1,0 +1,22 @@
+# @package _global_
+
+defaults:
+  - /buffer: trajectory
+
+algorithm:
+  _target_: boonta.algorithms.mpi.MPI
+  _partial_: true
+  horizon: 15
+  gamma: 0.99
+  td_lambda: 0.95
+  world_model_updates: 1
+  policy_updates: 1
+  ensemble_size: 5
+  # in units of the observation's running deviation, averaged over its dimensions; untuned
+  target_disagreement: 0.01
+
+buffer:
+  max_size: 1_000_000
+  sample_batch_size: 256
+  # windows of one transition: the model is fit one step ahead
+  sample_sequence_length: 2

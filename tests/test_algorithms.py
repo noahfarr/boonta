@@ -55,6 +55,22 @@ LEARNERS = [
     pytest.param(zoo.pqn, corridor, 100, id="pqn-corridor"),
     pytest.param(zoo.dqn, corridor, 400, id="dqn-corridor"),
     pytest.param(zoo.sac, reach, 1000, id="sac-reach"),
+    pytest.param(zoo.fast_td3, reach, 400, id="fast_td3-reach"),
+    pytest.param(
+        lambda env: zoo.fast_td3(env, podracer=zoo.charged()),
+        reach,
+        400,
+        id="tco-fast_td3-reach",
+    ),
+    pytest.param(
+        lambda env: zoo.mpi(env, termination=True), reach, 300, id="mpi-reach"
+    ),
+    pytest.param(
+        lambda env: zoo.mpi(env, termination=True, length=4),
+        reach,
+        300,
+        id="mpi-reach-in-windows",
+    ),
     pytest.param(zoo.reppo, reach, 300, id="reppo-reach"),
     pytest.param(zoo.recurrent_ppo, recall, 100, id="recurrent_ppo-recall"),
     pytest.param(zoo.recurrent_grpo, recall, 100, id="recurrent_grpo-recall"),
@@ -75,6 +91,9 @@ TEAMS = [
     pytest.param(zoo.ppo, team(match), 100, id="ppo-match"),
     pytest.param(zoo.magnet, team(match), 100, id="magnet-match"),
     pytest.param(zoo.recurrent_ppo, team(recall), 100, id="recurrent_ppo-recall"),
+    pytest.param(
+        lambda env: zoo.mpi(env, termination=True), team(reach), 300, id="mpi-reach"
+    ),
 ]
 
 
@@ -121,6 +140,45 @@ def test_learns(build, environment, num_updates):
 
     returns = np.asarray(logs["episode_statistics/episode_return"])
     assert np.nanmean(returns) >= environment.solved
+
+
+@pytest.mark.parametrize(
+    "budget, rises", [(0.0, True), (2.0, False)], ids=["overspending", "within"]
+)
+def test_mpi_raises_its_price_only_while_the_behaviour_overspends(budget, rises):
+    podracer = zoo.mpi(
+        reach(),
+        cost=lambda trajectory: jnp.ones_like(trajectory.rewards)[..., None],
+        budget=budget,
+    )
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 20)
+    podracer.close(state)
+    assert (float(state.algorithm_state.log_price) > 0.0) == rises
+
+
+def test_mpi_needs_a_cost_head_exactly_when_given_a_cost():
+    algorithm = zoo.mpi(reach()).algorithm
+    with pytest.raises(ValueError, match="cost head"):
+        dataclasses.replace(
+            algorithm, cost=lambda trajectory: trajectory.rewards[..., None]
+        )
+
+
+@pytest.mark.parametrize(
+    "budget, rises", [(0.0, True), (2.0, False)], ids=["overspending", "within"]
+)
+def test_tco_raises_its_price_only_while_the_target_policy_overspends(budget, rises):
+    podracer = zoo.fast_td3(
+        reach(),
+        podracer=zoo.charged(
+            cost=lambda trajectory: jnp.ones_like(trajectory.rewards), budget=budget
+        ),
+    )
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 20)
+    podracer.close(state)
+    assert (float(state.algorithm_state.log_price) > 0.0) == rises
 
 
 RECURRENT = [
