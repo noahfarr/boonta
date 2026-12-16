@@ -10,14 +10,13 @@ from hydra.utils import instantiate
 from boonta import environments
 from boonta.environments.wrappers import MCP, Group, RecordEpisodeStatistics
 from boonta.networks import (
-    Categorical,
     Chunk,
     Chunked,
+    ChunkedCategorical,
     Embed,
     LoRA,
     Network,
     Qwen3,
-    Unembed,
     materialize_gradients,
     quantize,
 )
@@ -181,7 +180,7 @@ def make(
     network = Network(
         feature_extractor=TokenFeatureExtractor(embed=embed),
         torso=torso,
-        head=Categorical(Unembed(embed=embed)),
+        head=ChunkedCategorical(embed),
     )
 
     agent = instantiate(algorithm)(

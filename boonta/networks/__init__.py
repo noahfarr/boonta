@@ -49,7 +49,13 @@ from .blocks import (
 )
 from .embed import Embed
 from .feature_extractor import FeatureExtractor
-from .heads import Categorical, EpsilonGreedy, Gaussian, SquashedGaussian
+from .heads import (
+    Categorical,
+    ChunkedCategorical,
+    EpsilonGreedy,
+    Gaussian,
+    SquashedGaussian,
+)
 from .kernels import get_attention_implementation, get_scan_implementation
 from .layers import RunningNorm
 from .network import Network
@@ -75,6 +81,7 @@ __all__ = [
     "AdaptiveRMSNorm",
     "Block",
     "Categorical",
+    "ChunkedCategorical",
     "Chunk",
     "Chunked",
     "EpsilonGreedy",
