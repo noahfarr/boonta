@@ -39,6 +39,7 @@ from boonta.networks import (
     FeatureExtractor,
     Gaussian,
     Highway,
+    Microbatched,
     MinGRUCell,
     Network,
     RTUCell,
@@ -129,6 +130,10 @@ def highway(dtype=None):
     return Tower(block=Highway(blocks=min_gru(dtype), dtype=dtype), num_layers=2)
 
 
+def microbatched(dtype=None):
+    return Microbatched(gru(dtype), microbatch_size=2)
+
+
 def llama_stack(dtype=None):
     return llama(attention(dtype=dtype), num_layers=2, features=WIDTH, dtype=dtype)
 
@@ -144,6 +149,7 @@ TORSOS = {
     "attention-one-rollout": partial(attention, 4),
     "attention-longer-than-a-rollout": partial(attention, 6),
     "highway": highway,
+    "microbatched": microbatched,
     "llama": llama_stack,
     "repeat": repeated,
 }

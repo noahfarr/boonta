@@ -6,6 +6,7 @@ from .glu import GLU
 from .highway import Highway
 from .identity import Identity
 from .lora import LoRA
+from .microbatched import Microbatched
 from .min_gru import MinGRUCell
 from .patch_embedding import PatchEmbedding
 from .positional_embeddings import (
@@ -51,6 +52,7 @@ __all__ = [
     "RTUCarry",
     "RTUCell",
     "Highway",
+    "Microbatched",
     "Tower",
     "Residual",
     "SSMCellBase",

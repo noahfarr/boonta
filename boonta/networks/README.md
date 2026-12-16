@@ -98,6 +98,10 @@ An algorithm's update applies the network with `mutable=True` and hands everythi
 
 After each step the update stores back the collections the network had at init, such as BatchNorm's `batch_stats`, with the values the forward pass wrote. Collections that appear only during the pass, such as sown values, are dropped. Only `params` reaches the optimizer. Acting and evaluation apply the network without `mutable`, so a layer that checks `self.is_mutable_collection(...)` sees training only in the update.
 
+### Large batches
+
+[`Microbatched(block, microbatch_size)`](blocks/microbatched.py) runs a torso over the batch `microbatch_size` rows at a time, sharing its parameters, and recomputes each microbatch in the backward pass. Its memory is then one microbatch's activations whatever the batch, at the cost of running the microbatches in sequence. Batches of `microbatch_size` rows or fewer go straight through, so acting and minibatch updates are unchanged. It is for a large model whose algorithm passes the whole rollout through the network at once, as PPO and PQN do to recompute values and Q-values. Like `Chunked` and `Tower`, it nests its block's parameters under `block`.
+
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
