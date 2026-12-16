@@ -5,12 +5,12 @@ checkpoint: null
 dtype: bfloat16
 param_dtype: float32
 
-artifact_interval: 500_000
 
 metric: training/episode_return
 
 loggers: {}
-artifacts: {}
+artifacts:
+  interval: 500_000
 
 mesh:
   _target_: boonta.utils.mesh

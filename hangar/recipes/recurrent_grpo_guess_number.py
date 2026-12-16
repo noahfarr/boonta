@@ -212,7 +212,7 @@ recipe(
         },
         "dune_sea/guess_number": {
             "num_steps": 2_000_000,
-            "artifact_interval": 50_000,
+            "artifacts": {"interval": 50_000},
             "environment": {
                 "num_envs": 32,
             },
