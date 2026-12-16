@@ -47,6 +47,7 @@ class SebulbaState:
     algorithm_state: PyTree
     step: Array
     pit_state: PyTree = None
+    version: int = struct.field(pytree_node=False, default=0)
 
 
 @dataclass(eq=False)
@@ -60,7 +61,7 @@ class Sebulba:
 
     def __post_init__(self):
         self.threads, self.parameters, self.rollouts = [], [], []
-        self.version, self.trained = 0, None
+        self.version = 0
         if self.policy_lag < 0:
             raise ValueError(
                 f"Expected policy_lag ({self.policy_lag}) to be at least 0."
@@ -154,7 +155,6 @@ class Sebulba:
         for thread in self.threads:
             thread.join()
         self.threads, self.parameters, self.rollouts = [], [], []
-        self.trained = None
 
     @partial(jax.jit, static_argnums=0)
     @lox.spool
@@ -324,16 +324,18 @@ class Sebulba:
             except BaseException as error:
                 rollouts.put(error)
 
-        if state is not self.trained:
+        if not self.threads or state.version != self.version:
             self.join_actors()
             devices = list(self.actor_mesh.devices.flat)
-            self.version = 0
             self.parameters = [queue.Queue() for _ in devices]
             self.rollouts = [queue.Queue() for _ in devices]
             for parameters in self.parameters:
                 for _ in range(self.policy_lag + 1):
                     parameters.put(
-                        (0, (state.algorithm_state, state.pit_state, state.step))
+                        (
+                            self.version,
+                            (state.algorithm_state, state.pit_state, state.step),
+                        )
                     )
             self.threads = [
                 threading.Thread(
@@ -405,13 +407,14 @@ class Sebulba:
         except BaseException:
             self.join_actors()
             raise
-        self.trained = SebulbaState(
+        state = SebulbaState(
             actors=tuple(actors),
             algorithm_state=algorithm_state,
             step=step,
             pit_state=pit_state,
+            version=self.version,
         )
-        return self.trained, concatenate(logs)
+        return state, concatenate(logs)
 
     def evaluate(self, state: SebulbaState, key: Key, num_steps: int) -> PyTree:
         rollout_length = num_steps // (
