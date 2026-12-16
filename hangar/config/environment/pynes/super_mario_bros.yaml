@@ -10,6 +10,6 @@ kwargs:
   movement: complex
   episode: game
   frame_skip: 4
-  num_threads: 16
+  num_threads: ${cpu_count:}
   pixels: true
   stack: 4

@@ -8,7 +8,7 @@ kwargs:
   num_envs: ${environment.num_envs}
   frame_skip: 24
   hold: 8
-  num_threads: 16
+  num_threads: ${cpu_count:}
   stack: 4
   horizon: 16384
   flag_reward: 1.0
