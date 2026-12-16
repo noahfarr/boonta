@@ -6,11 +6,12 @@ dtype: bfloat16
 param_dtype: float32
 
 
+artifact_interval: ${eval:'min(${num_steps} // 10, 10_000_000)'}
+
 metric: training/episode_return
 
 loggers: {}
-artifacts:
-  interval: 500_000
+artifacts: {}
 
 mesh:
   _target_: boonta.utils.mesh

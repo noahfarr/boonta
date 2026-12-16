@@ -147,7 +147,6 @@ recipe(
         },
         "ale/montezuma": {
             "num_steps": 50_000_000,
-            "artifacts": {"interval": 1_000_000},
             "environment": {
                 "num_envs": 128,
             },

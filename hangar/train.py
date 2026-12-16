@@ -72,9 +72,7 @@ def main(cfg):
         f"number of updates of this run ({podracer.batch_size} steps each)."
     )
 
-    artifacts = [
-        instantiate(v) for name, v in cfg.artifacts.items() if name != "interval"
-    ]
+    artifacts = [instantiate(v) for v in (cfg.artifacts or {}).values()]
     scoring = instantiate(cfg.scoring)
 
     def log_artifacts(key, state, logs, step):
@@ -111,7 +109,7 @@ def main(cfg):
                 returns.append(np.asarray(data[cfg.metric]))
 
             if (
-                step % cfg.artifacts.interval < podracer.batch_size
+                step % cfg.artifact_interval < podracer.batch_size
                 or update == num_updates - 1
             ):
                 logs = jax.tree.map(lambda *values: jnp.stack(values), *window)

@@ -635,7 +635,7 @@ RUN = [
     "environment=gymnax/minatar/breakout",
     "environment.num_envs=64",
     "num_steps=2048",
-    "artifacts.interval=1024",
+    "artifact_interval=1024",
     "dtype=float32",
 ]
 LEARNING = ("actor/", "critic/", "training/")
