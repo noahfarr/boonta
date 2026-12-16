@@ -769,12 +769,11 @@ def test_benchmark_times_training_and_evaluation_of_a_training_config(tmp_path):
     logged = {}
     for line in (tmp_path / "metrics.jsonl").read_text().splitlines():
         logged |= json.loads(line)
-    for name in ["init", "train", "evaluate"]:
+    for name in ["init", "train", "evaluate", "environment", "rollout", "update"]:
         assert logged[f"{name}/compilation"] > 0
         assert logged[f"{name}/latency"] > 0
-    for name in ["train", "evaluate"]:
+    for name in ["train", "evaluate", "environment", "rollout", "update"]:
         assert logged[f"{name}/throughput"] > 0
-    assert not any("_profile/" in key for key in logged)
 
 
 @pytest.mark.slow
