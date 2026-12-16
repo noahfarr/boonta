@@ -11,6 +11,8 @@ from hydra.core.utils import JobStatus
 from hydra.experimental.callback import Callback
 from omegaconf import OmegaConf
 
+from boonta.utils import resolve_checkpoint
+
 DROPPED_OVERRIDES = (
     "logger",
     "loggers",
@@ -53,10 +55,18 @@ class PrintEvaluateCommandCallback(Callback):
                     not in DROPPED_OVERRIDES
                 ]
                 groups.setdefault(tuple(overrides), []).append(str(run_dir))
-        for overrides, checkpoints in groups.items():
-            arguments = [f"checkpoint={','.join(checkpoints)}", *overrides]
-            command = " \\\n    ".join([program, *map(shlex.quote, arguments)])
-            print(f"\nEvaluate {what} with:\n\n  {command}\n", flush=True)
+        for overrides, run_dirs in groups.items():
+            latest = [resolve_checkpoint(run_dir) for run_dir in run_dirs]
+            commands = {f"Evaluate {what} with:": run_dirs}
+            if latest != run_dirs:
+                plural = "s" if len(latest) > 1 else ""
+                commands[f"Evaluate the latest checkpoint{plural} of {what} with:"] = (
+                    latest
+                )
+            for heading, checkpoints in commands.items():
+                arguments = [f"checkpoint={','.join(checkpoints)}", *overrides]
+                command = " \\\n    ".join([program, *map(shlex.quote, arguments)])
+                print(f"\n{heading}\n\n  {command}\n", flush=True)
 
 
 class OpenVideoCallback(Callback):
