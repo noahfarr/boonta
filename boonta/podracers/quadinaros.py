@@ -127,7 +127,7 @@ class Quadinaros:
                 f"the {num_shards} devices of the data axis."
             )
 
-        def draw(buffer: Trajectory, key: Key) -> Trajectory:
+        def sample(buffer: Trajectory, key: Key) -> Trajectory:
             leaf, *_ = jax.tree.leaves(buffer.actions)
             _, rows, *_ = leaf.shape
             index = jax.random.randint(
@@ -141,7 +141,7 @@ class Quadinaros:
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             trajectory = jax.shard_map(
-                draw, in_specs=(P(None, "data"), P()), out_specs=P(None, "data")
+                sample, in_specs=(P(None, "data"), P()), out_specs=P(None, "data")
             )(state.buffer, sample_key)
             algorithm_state = self.algorithm.update(
                 state.algorithm_state, update_key, trajectory
