@@ -569,7 +569,7 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
     state = podracer.init(jax.random.key(0))
     text = (
         type(podracer)
-        .learn.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
+        .update.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
         .compile()
         .as_text()
     )

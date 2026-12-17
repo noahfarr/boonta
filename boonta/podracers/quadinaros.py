@@ -112,7 +112,7 @@ class Quadinaros:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def learn(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
+    def update(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         num_batches = num_steps // self.batch_size
         if num_batches < 1:
             raise ValueError(
@@ -181,7 +181,7 @@ class Quadinaros:
                 _, num_rows, *_ = leaf.shape
                 buffer = self.dataset.sample(jax.random.fold_in(key, 1), num_rows)
                 state = state.replace(buffer=jax.device_put(buffer, P(None, "data")))
-        return self.learn(state, key, num_steps)
+        return self.update(state, key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool
