@@ -500,6 +500,48 @@ def test_sweeps_the_search_space_end_to_end(tmp_path):
     } == {(resampled.params.x, resampled.params.y)}
 
 
+def sweep(tmp_path, *overrides):
+    path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))
+    return subprocess.run(
+        [
+            sys.executable,
+            str(APP / "app.py"),
+            "-m",
+            "hydra.sweeper.num_random_samples=2",
+            f"hydra.sweep.dir={tmp_path}",
+            *overrides,
+        ],
+        cwd=tmp_path,
+        env=os.environ | {"PYTHONPATH": path},
+        capture_output=True,
+        text=True,
+    )
+
+
+@CARBS
+@pytest.mark.slow
+def test_trials_in_flight_together_need_their_own_processes(tmp_path):
+    run = sweep(tmp_path, "hydra.sweeper.n_trials=2", "hydra.sweeper.n_jobs=2")
+    assert run.returncode != 0
+    assert "hydra/launcher=submitit_local" in run.stderr
+
+
+@CARBS
+@SUBMITIT
+@pytest.mark.slow
+def test_trials_in_flight_together_run_in_their_own_processes(tmp_path):
+    run = sweep(
+        tmp_path,
+        "hydra.sweeper.n_trials=4",
+        "hydra.sweeper.n_jobs=2",
+        "hydra/launcher=submitit_local",
+    )
+    assert run.returncode == 0, run.stderr
+    results = OmegaConf.load(tmp_path / "optimization_results.yaml")
+    assert [trial.trial for trial in results.trials] == list(range(4))
+    assert all(trial.score is not None for trial in results.trials)
+
+
 @SUBMITIT
 def test_the_watcher_describes_only_unfinished_experiments():
     from hydra_plugins.hydra_determined_launcher.launcher import DeterminedInfoWatcher

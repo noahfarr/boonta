@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from hydra._internal.core_plugins.basic_launcher import BasicLauncher
 from hydra.core.plugins import Plugins
 from hydra.core.utils import JobStatus
 from hydra.plugins.sweeper import Sweeper
@@ -126,6 +127,13 @@ class Search(Sweeper):
         self.launcher = Plugins.instance().instantiate_launcher(
             hydra_context=hydra_context, task_function=task_function, config=config
         )
+        if self.n_jobs > 1 and isinstance(self.launcher, BasicLauncher):
+            raise ValueError(
+                f"n_jobs={self.n_jobs} runs trials at the same time, but the basic "
+                "launcher runs them in this process, where they share Hydra's global "
+                "config and so each other's seeds and output dirs. Launch each trial "
+                "in its own process, e.g. with hydra/launcher=submitit_local."
+            )
 
     def build(self, sweep_dir: Path):
         from carbs import CARBS, CARBSParams, Param
