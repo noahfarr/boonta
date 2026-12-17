@@ -477,8 +477,9 @@ def test_sweeps_the_search_space_end_to_end(tmp_path):
             sys.executable,
             str(APP / "app.py"),
             "-m",
-            "hydra.sweeper.n_trials=2",
+            "hydra.sweeper.n_trials=6",
             "hydra.sweeper.num_random_samples=2",
+            "hydra.sweeper.resample_frequency=2",
             f"hydra.sweep.dir={tmp_path}",
         ],
         check=True,
@@ -487,7 +488,16 @@ def test_sweeps_the_search_space_end_to_end(tmp_path):
     )
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
     assert set(results.best_params) >= {"x", "y"}
-    assert len(list(tmp_path.glob("[0-9]*"))) == 2
+    assert len(list(tmp_path.glob("[0-9]*"))) == 6
+    assert [trial.trial for trial in results.trials] == list(range(6))
+    assert set(results.trials[0]) == {"trial", "score", "cost", "x", "y"}
+    resampled = results.best_resampled
+    assert len(resampled.trials) == len(resampled.scores) >= 2
+    assert resampled.value == sum(resampled.scores) / len(resampled.scores)
+    assert {
+        tuple(results.trials[trial][name] for name in ("x", "y"))
+        for trial in resampled.trials
+    } == {(resampled.params.x, resampled.params.y)}
 
 
 @SUBMITIT

@@ -2,10 +2,9 @@
 
 Each folder records one CARBS sweep, at `<algorithm>/<environment>/`, so the recipe's tuned values can be traced back to the trials that chose them:
 
-- `trials.csv`: every trial's number, score (`scoring=final`), wall time in seconds and the settings CARBS suggested.
-- `best.yaml`: the best configuration CARBS sampled more than once, with each of its scores. This is what the recipe uses, rather than the best single trial, which is often a lucky seed.
-- `multirun.yaml`: the sweep's full configuration, including the search space it searched.
-- `carbs.pt`: CARBS's state after the last trial, which `hydra.sweeper.warm_start_from` can continue from.
+- `multirun.yaml`: the sweep's configuration, including the search space it searched, without Hydra's machine-specific `runtime` section.
+- `optimization_results.yaml`: every trial's number, score, cost (wall time in seconds) and settings, the best single trial, and `best_resampled`, the best configuration CARBS ran more than once, with each of its scores. The recipe uses `best_resampled`, since the best single trial is often a lucky seed.
+- `carbs_<N>obs.pt`: CARBS's state after the last trial, which `hydra.sweeper.warm_start_from` can continue from.
 
 The raw runs (metrics and logs of every trial) stay out of the repository.
 

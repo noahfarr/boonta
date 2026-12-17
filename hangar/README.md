@@ -82,7 +82,7 @@ uv run boonta train -m hydra/sweeper=carbs algorithm=ippo environment=dune_sea/c
 
 Results go to `sweeps/<algorithm>/<environment>/<time>/`.
 
-Finished sweeps are recorded in `hangar/sweeps/` under the same path: copy `multirun.yaml`, `optimization_results.yaml` and the latest `carbs/carbs_experiment/carbs_<N>obs.pt` from the sweep dir.
+The CARBS sweeper writes `optimization_results.yaml` to the sweep dir: every trial's score, cost and settings, the best single trial, and `best_resampled`, the best configuration it ran more than once, with each of its scores. Finished sweeps are recorded in `hangar/sweeps/` under the same path: copy `multirun.yaml`, `optimization_results.yaml` and the latest `carbs/carbs_experiment/carbs_<N>obs.pt` from the sweep dir.
 
 ### Population-based training
 
