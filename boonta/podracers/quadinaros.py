@@ -22,7 +22,7 @@ from .podracer import Pit
 class QuadinarosState:
     timestep: Timestep = struct.field(metadata={"partition_spec": P("data")})
     environment_state: EnvState = struct.field(metadata={"partition_spec": P("data")})
-    pool: Trajectory = struct.field(metadata={"partition_spec": P(None, "data")})
+    buffer: Trajectory = struct.field(metadata={"partition_spec": P(None, "data")})
     carry: PyTree = struct.field(metadata={"partition_spec": P("data")})
     algorithm_state: PyTree
     step: Array = struct.field(metadata={"partition_spec": P()})
@@ -36,18 +36,18 @@ class Quadinaros:
     dataset: Dataset
     num_samples: int
     num_updates: int = 1
-    pool_size: int | None = None
+    buffer_size: int | None = None
     pit: Pit = field(default_factory=Pit)
 
     def __post_init__(self):
-        if self.pool_size is None and self.dataset.size is None:
+        if self.buffer_size is None and self.dataset.size is None:
             raise ValueError(
-                "The dataset has no end, so set pool_size to how many samples "
+                "The dataset has no end, so set buffer_size to how many samples "
                 "to hold at a time."
             )
 
     def init(self, key: Key) -> QuadinarosState:
-        def init_fn(key: Key, pool: Trajectory) -> QuadinarosState:
+        def init_fn(key: Key, buffer: Trajectory) -> QuadinarosState:
             environment_key, algorithm_key, pit_key = jax.random.split(key, 3)
             pit_key, call_key = jax.random.split(pit_key)
             environment_state, timestep = self.environment.init(environment_key)
@@ -55,7 +55,7 @@ class Quadinaros:
             state = QuadinarosState(
                 timestep=timestep,
                 environment_state=environment_state,
-                pool=pool,
+                buffer=buffer,
                 carry=carry,
                 algorithm_state=algorithm_state,
                 step=jnp.array(0, dtype=canonicalize_dtype(jnp.int64)),
@@ -65,19 +65,21 @@ class Quadinaros:
 
         pool_key, key = jax.random.split(key)
         num_shards = jax.sharding.get_abstract_mesh().shape["data"]
-        num_rows = min(n for n in (self.pool_size, self.dataset.size) if n is not None)
-        pool = jax.device_put(
+        num_rows = min(
+            n for n in (self.buffer_size, self.dataset.size) if n is not None
+        )
+        buffer = jax.device_put(
             self.dataset.sample(pool_key, num_rows // num_shards * num_shards),
             P(None, "data"),
         )
-        shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, pool)
+        shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, buffer)
         partition_spec = get_partition_spec(shapes)
         return jax.jit(
             auto_axes(
                 lambda *args: nn.unbox(init_fn(*args)), out_sharding=partition_spec
             ),
-            in_shardings=(P(), partition_spec.pool),
-        )(key, pool)
+            in_shardings=(P(), partition_spec.buffer),
+        )(key, buffer)
 
     def rollout(self, state: QuadinarosState, key, temperature):
         algorithm_key, environment_key = jax.random.split(key)
@@ -125,8 +127,8 @@ class Quadinaros:
                 f"the {num_shards} devices of the data axis."
             )
 
-        def draw(pool: Trajectory, key: Key) -> Trajectory:
-            leaf, *_ = jax.tree.leaves(pool.actions)
+        def draw(buffer: Trajectory, key: Key) -> Trajectory:
+            leaf, *_ = jax.tree.leaves(buffer.actions)
             _, rows, *_ = leaf.shape
             index = jax.random.randint(
                 jax.random.fold_in(key, jax.lax.axis_index("data")),
@@ -134,13 +136,13 @@ class Quadinaros:
                 0,
                 rows,
             )
-            return jax.tree.map(lambda leaf: leaf[:, index], pool)
+            return jax.tree.map(lambda leaf: leaf[:, index], buffer)
 
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             trajectory = jax.shard_map(
                 draw, in_specs=(P(None, "data"), P()), out_specs=P(None, "data")
-            )(state.pool, sample_key)
+            )(state.buffer, sample_key)
             algorithm_state = self.algorithm.update(
                 state.algorithm_state, update_key, trajectory
             )
@@ -170,15 +172,15 @@ class Quadinaros:
 
     def train(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         size = self.dataset.size
-        if self.pool_size is not None and (size is None or self.pool_size < size):
-            pool_steps = self.pool_size * self.dataset.length
+        if self.buffer_size is not None and (size is None or self.buffer_size < size):
+            buffer_steps = self.buffer_size * self.dataset.length
             step = int(state.step)
             next_step = step + num_steps // self.batch_size * self.batch_size
-            if next_step // pool_steps > step // pool_steps:
-                leaf, *_ = jax.tree.leaves(state.pool.actions)
+            if next_step // buffer_steps > step // buffer_steps:
+                leaf, *_ = jax.tree.leaves(state.buffer.actions)
                 _, num_rows, *_ = leaf.shape
-                pool = self.dataset.sample(jax.random.fold_in(key, 1), num_rows)
-                state = state.replace(pool=jax.device_put(pool, P(None, "data")))
+                buffer = self.dataset.sample(jax.random.fold_in(key, 1), num_rows)
+                state = state.replace(buffer=jax.device_put(buffer, P(None, "data")))
         return self.learn(state, key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))

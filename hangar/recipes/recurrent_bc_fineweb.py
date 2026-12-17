@@ -153,7 +153,7 @@ recipe(
             "num_steps": 122_880_000,
             "metric": "network/nll",
             "podracer": {
-                "pool_size": 1200,
+                "buffer_size": 1200,
             },
             "algorithm": {
                 "batch_size": 6,

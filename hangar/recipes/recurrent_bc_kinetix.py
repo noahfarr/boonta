@@ -288,7 +288,7 @@ recipe(
                 "num_envs": 64,
             },
             "podracer": {
-                "pool_size": 2048,
+                "buffer_size": 2048,
             },
         },
         "kinetix/holdout_levels": {

@@ -135,8 +135,8 @@ def test_asking_for_the_whole_dataset_or_more_returns_all_of_it_once(archive):
 
 
 def test_a_smaller_sample_holds_distinct_transitions(archive):
-    pool = Minari(archive()).sample(jax.random.key(0), 7)
-    rewards = np.asarray(pool.timesteps.reward[1])
+    samples = Minari(archive()).sample(jax.random.key(0), 7)
+    rewards = np.asarray(samples.timesteps.reward[1])
     assert len(rewards) == 7
     assert len(set(rewards.tolist())) == 7
 
@@ -152,9 +152,9 @@ def runs(rewards):
 
 @pytest.mark.parametrize("seed", range(4))
 def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
-    pool = rows(Minari(archive(MANY)).sample(jax.random.key(seed), 20))
+    samples = rows(Minari(archive(MANY)).sample(jax.random.key(seed), 20))
 
-    found = runs(np.asarray(pool.timesteps.reward[:, 1]))
+    found = runs(np.asarray(samples.timesteps.reward[:, 1]))
     *complete, (_, _) = found
     assert sum(len(steps) for _, steps in found) == 20
     for _, steps in found:

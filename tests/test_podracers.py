@@ -446,11 +446,11 @@ class Ledger:
         self.dataset = dataset
         self.length = dataset.length
         self.size = dataset.size
-        self.pools = []
+        self.requests = []
         self.closed = False
 
     def sample(self, key, num_samples):
-        self.pools.append(num_samples)
+        self.requests.append(num_samples)
         return self.dataset.sample(key, num_samples)
 
     def close(self):
@@ -467,49 +467,49 @@ def test_quadinaros_loads_a_dataset_that_fits_once_and_closes_it():
     state = podracer.init(jax.random.key(0))
     for _ in range(3):
         state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    assert dataset.pools == [dataset.size]
+    assert dataset.requests == [dataset.size]
     podracer.close(state)
     assert dataset.closed
 
 
 def test_quadinaros_refreshes_its_pool_before_training_past_each_pools_worth():
     dataset = ledger()
-    podracer = on_quadinaros(dataset=dataset, pool_size=48)
+    podracer = on_quadinaros(dataset=dataset, buffer_size=48)
     state = podracer.init(jax.random.key(0))
-    first = np.asarray(state.pool.timesteps.obs)
+    first = np.asarray(state.buffer.timesteps.obs)
     state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    assert dataset.pools == [48]
-    np.testing.assert_array_equal(np.asarray(state.pool.timesteps.obs), first)
+    assert dataset.requests == [48]
+    np.testing.assert_array_equal(np.asarray(state.buffer.timesteps.obs), first)
     state, _ = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
-    assert dataset.pools == [48, 48]
-    assert not np.array_equal(np.asarray(state.pool.timesteps.obs), first)
+    assert dataset.requests == [48, 48]
+    assert not np.array_equal(np.asarray(state.buffer.timesteps.obs), first)
     state, _ = podracer.train(state, jax.random.key(3), 1 * podracer.batch_size)
-    assert dataset.pools == [48, 48]
+    assert dataset.requests == [48, 48]
 
 
 @pytest.mark.parametrize("batches_per_call", [1, 2, 3])
 def test_quadinaros_refreshes_as_often_however_training_is_split(batches_per_call):
     dataset = ledger()
-    podracer = on_quadinaros(dataset=dataset, pool_size=48)
+    podracer = on_quadinaros(dataset=dataset, buffer_size=48)
     state = podracer.init(jax.random.key(0))
     for call in range(6 // batches_per_call):
         state, _ = podracer.train(
             state, jax.random.key(call), batches_per_call * podracer.batch_size
         )
-    assert len(dataset.pools) == 3
+    assert len(dataset.requests) == 3
 
 
 def test_quadinaros_trims_its_pool_to_split_evenly_over_the_devices():
-    podracer = on_quadinaros(pool_size=47)
+    podracer = on_quadinaros(buffer_size=47)
     state = podracer.init(jax.random.key(0))
-    _, rows, *_ = state.pool.actions.shape
+    _, rows, *_ = state.buffer.actions.shape
     assert rows == 46
 
 
 def test_quadinaros_refuses_an_endless_dataset_without_a_pool_size():
     dataset = ledger()
     dataset.size = None
-    with pytest.raises(ValueError, match="pool_size"):
+    with pytest.raises(ValueError, match="buffer_size"):
         on_quadinaros(dataset=dataset)
 
 
@@ -525,9 +525,11 @@ def test_quadinaros_runs_num_updates_updates_per_batch():
 def test_quadinaros_pit_steers_the_data():
     class Steer(Pit):
         def __call__(self, key, state):
-            obs = state.pool.timesteps.obs.at[..., 1].set(state.algorithm_state.version)
-            timesteps = state.pool.timesteps.replace(obs=obs)
-            return state.replace(pool=state.pool.replace(timesteps=timesteps))
+            obs = state.buffer.timesteps.obs.at[..., 1].set(
+                state.algorithm_state.version
+            )
+            timesteps = state.buffer.timesteps.replace(obs=obs)
+            return state.replace(buffer=state.buffer.replace(timesteps=timesteps))
 
     class Reader(Probe):
         def update(self, state, key, trajectory):
@@ -544,14 +546,14 @@ def test_quadinaros_streams_a_pool_of_episodes(tmp_path, monkeypatch):
     monkeypatch.setenv("MINARI_DATASETS_PATH", str(tmp_path))
     dataset_id = publish(recordings(demonstrations(Dial(), jax.random.key(0), 8)))
     dataset = Minari(dataset_id)
-    podracer = on_quadinaros(dataset=dataset, pool_size=16)
+    podracer = on_quadinaros(dataset=dataset, buffer_size=16)
     state = podracer.init(jax.random.key(0))
     for epoch in range(3):
         state, logs = podracer.train(
             state, jax.random.key(epoch), 2 * podracer.batch_size
         )
         assert len(np.asarray(logs["probe/version"])) == 2
-    obs = state.pool.timesteps.obs
+    obs = state.buffer.timesteps.obs
     _, axis, *_ = obs.sharding.spec
     assert axis == "data"
     steps, rows, *rest = obs.shape

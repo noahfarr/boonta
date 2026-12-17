@@ -1,6 +1,6 @@
 # datasets
 
-A dataset is a fixed set of recorded samples that the [`quadinaros`](../podracers/README.md#quadinaros) podracer trains from. It stands where the environment stands in online training, and like an environment for Sebulba it only says how to produce data: Quadinaros owns the pool on the devices, samples batches from it and decides when to refresh it. The interface is in [`dataset.py`](dataset.py).
+A dataset is a fixed set of recorded samples that the [`quadinaros`](../podracers/README.md#quadinaros) podracer trains from. It stands where the environment stands in online training, and like an environment for Sebulba it only says how to produce data: Quadinaros owns the buffer on the devices, samples batches from it and decides when to refresh it. The interface is in [`dataset.py`](dataset.py).
 
 | Member | Does |
 | --- | --- |
@@ -32,7 +32,7 @@ A sample is a single transition, so `length` is 1 and `size` is the dataset's nu
 
 ## Kinetix
 
-[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. A sample is a whole trajectory, so `length` is its number of actions, and `size` is the manager's number of trajectories. `sample` joins the manager's batches until it has `num_samples` trajectories, and renders observations from their stored environment states on the device. The manager shuffles on its own, so the key is unused. The `recurrent_bc` recipe for Kinetix uses it with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder, and streams it in pools of 2048 trajectories:
+[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. A sample is a whole trajectory, so `length` is its number of actions, and `size` is the manager's number of trajectories. `sample` joins the manager's batches until it has `num_samples` trajectories, and renders observations from their stored environment states on the device. The manager shuffles on its own, so the key is unused. The `recurrent_bc` recipe for Kinetix uses it with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder, and streams it in buffers of 2048 trajectories:
 
 ```bash
 uv run boonta train algorithm=recurrent_bc environment=kinetix/kinetix dataset.dataset_id=<shard folder>
@@ -42,7 +42,7 @@ Its smoke test runs when `BOONTA_KINETIX_DATASET` points at a shard folder.
 
 ## FineWeb
 
-[`fineweb.py`](fineweb.py) reads a file of GPT-2 tokens. A sample is a window of `length + 1` consecutive tokens starting at a random position, so `length` steps, and `size` is `None`, since windows can start anywhere. The `recurrent_bc` FineWeb recipe sets Quadinaros's `pool_size` to 1200 windows.
+[`fineweb.py`](fineweb.py) reads a file of GPT-2 tokens. A sample is a window of `length + 1` consecutive tokens starting at a random position, so `length` steps, and `size` is `None`, since windows can start anywhere. The `recurrent_bc` FineWeb recipe sets Quadinaros's `buffer_size` to 1200 windows.
 
 ## Add a dataset
 
@@ -72,4 +72,4 @@ Its smoke test runs when `BOONTA_KINETIX_DATASET` points at a shard folder.
 
 3. Add a config file under [`hangar/config/dataset/`](../../hangar/config/dataset) with `namespace`, `dataset_id` and `kwargs`. A recipe takes `dataset` as an input and builds it with `datasets.make(**dataset)` and returns it under the `dataset` key, as [`bc_mujoco.py`](../../hangar/recipes/bc_mujoco.py) does.
 
-4. Test it in [`tests/test_datasets.py`](../../tests/test_datasets.py). Its tests write a small Minari dataset with `publish` from `tests/dummies.py` and run each check on the whole dataset and on a smaller sample. The pool, its refresh and the sampling are tested in [`tests/test_podracers.py`](../../tests/test_podracers.py).
+4. Test it in [`tests/test_datasets.py`](../../tests/test_datasets.py). Its tests write a small Minari dataset with `publish` from `tests/dummies.py` and run each check on the whole dataset and on a smaller sample. The buffer, its refresh and the sampling are tested in [`tests/test_podracers.py`](../../tests/test_podracers.py).
