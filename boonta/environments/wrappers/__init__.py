@@ -5,6 +5,7 @@ from .clip_reward import ClipReward
 from .domain_randomization import DomainRandomization
 from .flatten_observation import FlattenObservation
 from .group import Group, GroupState
+from .history import History, HistoryState
 from .log_info import LogInfo
 from .mask_observation import MaskObservation
 from .mcp import MCP, MCPState
@@ -60,6 +61,8 @@ __all__ = [
     "Stagger",
     "StaggerState",
     "StickyAction",
+    "History",
+    "HistoryState",
     "TimeAwareObservation",
     "TimeAwareObservationState",
     "TimeLimit",
