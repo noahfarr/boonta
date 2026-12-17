@@ -1,0 +1,19 @@
+scores:
+- 30.2196
+- 28.119
+- 29.2087
+params:
+  num_steps: 5225871.444108419
+  environment.num_envs: 4096
+  podracer.rollout_length: 8
+  algorithm.num_minibatches: 16
+  algorithm.update_epochs: 6
+  recipe.features: 64
+  recipe.layers: 4
+  recipe.learning_rate: 0.003934275656645271
+  recipe.max_grad_norm: 1.627106541874187
+  algorithm.gamma: 0.9787420993209522
+  algorithm.gae_lambda: 0.6302621740050871
+  algorithm.clip_coefficient: 0.11106864586472512
+  algorithm.entropy_coefficient: 0.0011535151953838798
+  algorithm.value_coefficient: 0.999637857775111

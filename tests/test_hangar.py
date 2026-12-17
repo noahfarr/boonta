@@ -294,7 +294,6 @@ def test_no_library_module_imports_the_application():
 
 
 def test_hyperparameters_cover_everything_below_their_path():
-    assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
     assert configure("ppo", "isaaclab/classic/ant").recipe.learning_rate == 5e-4
 

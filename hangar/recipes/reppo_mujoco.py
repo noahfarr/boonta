@@ -203,5 +203,29 @@ recipe(
                 "num_envs": 4096,
             },
         },
+        "brax/mujoco/ant": {
+            "num_steps": 50_800_000,
+            "environment": {
+                "num_envs": 8192,
+            },
+            "podracer": {
+                "rollout_length": 32,
+            },
+            "algorithm": {
+                "num_minibatches": 64,
+                "update_epochs": 6,
+                "gamma": 0.976,
+                "td_lambda": 0.983,
+                "target_kl": 0.0608,
+                "target_entropy_scale": 0.788,
+            },
+            "recipe": {
+                "features": 1024,
+                "actor_layers": 1,
+                "critic_layers": 4,
+                "actor_learning_rate": 0.000327,
+                "critic_learning_rate": 0.000223,
+            },
+        },
     },
 )

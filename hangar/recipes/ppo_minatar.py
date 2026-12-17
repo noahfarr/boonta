@@ -272,22 +272,113 @@ recipe(
                 "num_envs": 16,
             },
         },
-        "gymnax/minatar/breakout": {
+        "gymnax/minatar/asterix": {
+            "num_steps": 5_400_000,
+            "environment": {
+                "num_envs": 4096,
+            },
+            "podracer": {
+                "rollout_length": 8,
+            },
+            "algorithm": {
+                "num_minibatches": 32,
+                "update_epochs": 4,
+                "gamma": 0.996,
+                "gae_lambda": 0.925,
+                "clip_coefficient": 0.175,
+                "entropy_coefficient": 0.015,
+                "value_coefficient": 0.745,
+            },
             "recipe": {
-                "learning_rate": 2.4e-3,
-                "max_grad_norm": 1.5,
+                "features": 256,
+                "layers": 1,
+                "learning_rate": 0.00119,
+                "max_grad_norm": 1.78,
+            },
+        },
+        "gymnax/minatar/breakout": {
+            "num_steps": 5_200_000,
+            "environment": {
+                "num_envs": 4096,
+            },
+            "podracer": {
+                "rollout_length": 8,
             },
             "algorithm": {
                 "num_minibatches": 16,
-                "update_epochs": 4,
-                "clip_coefficient": 0.14,
-                "entropy_coefficient": 0.003,
-                "gamma": 0.989,
-                "gae_lambda": 0.77,
+                "update_epochs": 6,
+                "gamma": 0.979,
+                "gae_lambda": 0.63,
+                "clip_coefficient": 0.111,
+                "entropy_coefficient": 0.00115,
+                "value_coefficient": 1.0,
                 "normalize_advantage": True,
             },
+            "recipe": {
+                "features": 64,
+                "layers": 4,
+                "learning_rate": 0.00393,
+                "max_grad_norm": 1.63,
+            },
+        },
+        "gymnax/minatar/freeway": {
+            "search_space": {
+                "num_steps": {
+                    "distribution": "log_normal",
+                    "min": 6_500_000,
+                    "max": 20_000_000,
+                },
+                "environment.num_envs": {
+                    "distribution": "uniform_pow2",
+                    "min": 64,
+                    "max": 256,
+                },
+            },
+            "num_steps": 12_200_000,
             "environment": {
-                "num_envs": 8192,
+                "num_envs": 256,
+            },
+            "podracer": {
+                "rollout_length": 32,
+            },
+            "algorithm": {
+                "num_minibatches": 16,
+                "update_epochs": 2,
+                "gamma": 0.991,
+                "gae_lambda": 0.747,
+                "clip_coefficient": 0.33,
+                "entropy_coefficient": 0.00203,
+                "value_coefficient": 0.782,
+            },
+            "recipe": {
+                "features": 64,
+                "layers": 4,
+                "learning_rate": 0.000746,
+                "max_grad_norm": 2.07,
+            },
+        },
+        "gymnax/minatar/space_invaders": {
+            "num_steps": 5_900_000,
+            "environment": {
+                "num_envs": 4096,
+            },
+            "podracer": {
+                "rollout_length": 4,
+            },
+            "algorithm": {
+                "num_minibatches": 8,
+                "update_epochs": 3,
+                "gamma": 0.994,
+                "gae_lambda": 0.958,
+                "clip_coefficient": 0.0694,
+                "entropy_coefficient": 0.0269,
+                "value_coefficient": 0.344,
+            },
+            "recipe": {
+                "features": 64,
+                "layers": 4,
+                "learning_rate": 0.000982,
+                "max_grad_norm": 0.224,
             },
         },
     },
