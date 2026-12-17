@@ -44,6 +44,8 @@ def make(
     param_dtype,
     learning_rate: float = 0.00025,
     max_grad_norm: float = 0.5,
+    features: int = 64,
+    layers: int = 2,
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
@@ -60,10 +62,16 @@ def make(
             actor=Categorical(
                 nn.Sequential(
                     [
-                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
-                        nn.relu,
-                        nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
-                        nn.relu,
+                        *[
+                            module
+                            for _ in range(layers)
+                            for module in (
+                                nn.Dense(
+                                    features, dtype=dtype, param_dtype=param_dtype
+                                ),
+                                nn.relu,
+                            )
+                        ],
                         nn.Dense(
                             num_actions, dtype=jnp.float32, param_dtype=param_dtype
                         ),
@@ -72,10 +80,14 @@ def make(
             ),
             critic=nn.Sequential(
                 [
-                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
-                    nn.Dense(64, dtype=dtype, param_dtype=param_dtype),
-                    nn.relu,
+                    *[
+                        module
+                        for _ in range(layers)
+                        for module in (
+                            nn.Dense(features, dtype=dtype, param_dtype=param_dtype),
+                            nn.relu,
+                        )
+                    ],
                     nn.Dense(1, dtype=jnp.float32, param_dtype=param_dtype),
                 ]
             ),
@@ -138,17 +150,88 @@ recipe(
         "intrinsic_reward": "none",
     },
     search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 1_000_000,
+            "max": 10_000_000,
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 256,
+            "max": 4096,
+            "center": "${environment.num_envs}",
+        },
+        "podracer.rollout_length": {
+            "distribution": "uniform_pow2",
+            "min": 4,
+            "max": 64,
+            "center": "${podracer.rollout_length}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 64,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 8,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.features": {
+            "distribution": "uniform_pow2",
+            "min": 32,
+            "max": 512,
+            "center": "${recipe.features}",
+        },
+        "recipe.layers": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 4,
+            "center": "${recipe.layers}",
+        },
         "recipe.learning_rate": {
             "distribution": "log_normal",
-            "min": 2.5e-5,
-            "max": 2.5e-3,
-            "center": 2.5e-4,
+            "min": 1e-5,
+            "max": 1e-2,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.9,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.gae_lambda": {
+            "distribution": "logit_normal",
+            "min": 0.5,
+            "max": 0.99,
+            "center": "${algorithm.gae_lambda}",
+        },
+        "algorithm.clip_coefficient": {
+            "distribution": "uniform",
+            "min": 0.05,
+            "max": 0.5,
+            "center": "${algorithm.clip_coefficient}",
         },
         "algorithm.entropy_coefficient": {
             "distribution": "log_normal",
-            "min": 1e-3,
-            "max": 3e-1,
-            "center": 1e-2,
+            "min": 1e-4,
+            "max": 0.3,
+            "center": "${algorithm.entropy_coefficient}",
+        },
+        "algorithm.value_coefficient": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 5.0,
+            "center": "${algorithm.value_coefficient}",
         },
     },
     hyperparameters={
