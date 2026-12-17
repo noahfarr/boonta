@@ -10,6 +10,7 @@ import zoo
 from boonta.networks import (
     RNN,
     ActorCritic,
+    AssociativeKalmanFilterCell,
     Categorical,
     Chunk,
     Chunked,
@@ -19,6 +20,7 @@ from boonta.networks import (
     FeatureExtractor,
     Gaussian,
     Highway,
+    LinearAttention,
     Network,
     Qwen3,
     RTUCell,
@@ -28,6 +30,8 @@ from boonta.networks import (
     Unembed,
     distributions,
     get_attention_implementation,
+    get_delta_rule_implementation,
+    get_precision_implementation,
     llama,
     repeat,
 )
@@ -743,3 +747,257 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
         8,
     )
     np.testing.assert_allclose(sharded, replicated, rtol=1e-5, atol=1e-5)
+
+
+def delta_rule_implementations():
+    names = ["chunkwise"]
+    if jax.default_backend() == "gpu":
+        names.append("pallas")
+    return names
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+@pytest.mark.parametrize("steps", [1, 7, 16, 20])
+def test_every_delta_rule_matches_the_recurrent_reference(name, steps):
+    batch, heads, key_dim, value_dim = 2, 2, 16, 16
+    keys = jax.random.split(jax.random.key(11 + steps), 7)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    v = jax.random.normal(keys[2], (batch, steps, heads, value_dim))
+    beta = jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads))) * 1.5
+    log_alpha = -jax.nn.softplus(jax.random.normal(keys[4], (batch, steps, heads))) * 0.2
+    done = jnp.zeros((batch, steps), bool)
+    if steps > 3:
+        done = done.at[0, 3].set(True)
+    if steps > 9:
+        done = done.at[1, 9].set(True)
+    init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
+
+    impl = get_delta_rule_implementation(name)
+    ref = get_delta_rule_implementation("recurrent")
+
+    got_state, got_out = impl(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    want_state, want_out = ref(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    np.testing.assert_allclose(got_out, want_out, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(got_state, want_state, rtol=1e-4, atol=1e-4)
+
+    w_out = jax.random.normal(keys[6], want_out.shape)
+    w_state = jax.random.normal(jax.random.key(99), want_state.shape)
+
+    def objective(fn, q, k, v, beta, log_alpha, init):
+        state, out = fn(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+        return (out * w_out).sum() + (state * w_state).sum()
+
+    mine = jax.grad(
+        lambda *args: objective(impl, *args), argnums=(0, 1, 2, 3, 4, 5)
+    )(q, k, v, beta, log_alpha, init)
+    want = jax.grad(
+        lambda *args: objective(ref, *args), argnums=(0, 1, 2, 3, 4, 5)
+    )(q, k, v, beta, log_alpha, init)
+    for g_got, g_want in zip(mine, want):
+        np.testing.assert_allclose(g_got, g_want, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("steps", [1, 7, 16, 20])
+def test_chunkwise_precision_matches_the_recurrent_reference(steps):
+    batch, heads, key_dim = 2, 2, 16
+    keys = jax.random.split(jax.random.key(21 + steps), 7)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    inv_r = jax.nn.softplus(jax.random.normal(keys[2], (batch, steps, heads))) + 0.1
+    log_lambda = (
+        -jax.nn.softplus(jax.random.normal(keys[3], (batch, steps, heads))) * 0.2
+    )
+    done = jnp.zeros((batch, steps), bool)
+    if steps > 3:
+        done = done.at[0, 3].set(True)
+    if steps > 11:
+        done = done.at[1, 11].set(True)
+    raw = jax.random.normal(keys[4], (batch, heads, key_dim, key_dim)) * 0.1
+    init = jnp.einsum("bhik,bhjk->bhij", raw, raw)
+
+    impl = get_precision_implementation("chunkwise")
+    ref = get_precision_implementation("recurrent")
+
+    got_prec, got_rk, got_rq = impl(q, k, inv_r, log_lambda, done, init, chunk_size=8)
+    want_prec, want_rk, want_rq = ref(q, k, inv_r, log_lambda, done, init, chunk_size=8)
+    np.testing.assert_allclose(got_prec, want_prec, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(got_rk, want_rk, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(got_rq, want_rq, rtol=1e-4, atol=1e-4)
+
+    w_rk = jax.random.normal(keys[5], want_rk.shape)
+    w_rq = jax.random.normal(keys[6], want_rq.shape)
+
+    def objective(fn, q, k, inv_r, log_lambda, init):
+        prec, rk, rq = fn(q, k, inv_r, log_lambda, done, init, chunk_size=8)
+        return (rk * w_rk).sum() + (rq * w_rq).sum() + prec.sum()
+
+    mine = jax.grad(lambda *args: objective(impl, *args), argnums=(0, 1, 2, 3, 4))(
+        q, k, inv_r, log_lambda, init
+    )
+    want = jax.grad(lambda *args: objective(ref, *args), argnums=(0, 1, 2, 3, 4))(
+        q, k, inv_r, log_lambda, init
+    )
+    for g_got, g_want in zip(mine, want):
+        np.testing.assert_allclose(g_got, g_want, rtol=1e-3, atol=1e-3)
+
+
+def test_akf_with_active_rotations_matches_across_chunks_and_resets():
+    torso = LinearAttention(
+        cell=AssociativeKalmanFilterCell(features=zoo.WIDTH, num_heads=4), chunk_size=4
+    )
+    x, done = sequence(), starts(5)
+    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    params = torso.init(jax.random.key(7), carry, x[:, :CHUNK], done[:, :CHUNK])
+
+    cell_params = dict(params["params"]["cell"])
+    for name, seed in (("key_rotation", 13), ("value_rotation", 14)):
+        kernel = cell_params[name]["kernel"]
+        cell_params[name] = {
+            **cell_params[name],
+            "kernel": jax.random.normal(jax.random.key(seed), kernel.shape) * 0.25,
+        }
+    params = {"params": {"cell": cell_params}}
+
+    carry_chunked, out_chunked = run(torso, params, x, done, CHUNK)
+    carry_stepped, out_stepped = run(torso, params, x, done, 1)
+    np.testing.assert_allclose(out_chunked, out_stepped, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(
+        carry_chunked.state, carry_stepped.state, rtol=1e-4, atol=1e-4
+    )
+    np.testing.assert_allclose(
+        carry_chunked.precision, carry_stepped.precision, rtol=1e-4, atol=1e-4
+    )
+
+    _, fresh = run(torso, params, x[:, 5:], starts()[:, : LENGTH - 5], 1)
+    np.testing.assert_allclose(out_chunked[:, 5:], fresh, rtol=1e-4, atol=1e-4)
+
+
+def test_akf_stacks_own_separate_weights():
+    for stack in (
+        lambda n: repeat(zoo.akf(), n),
+        lambda n: llama(zoo.akf(), n, zoo.WIDTH),
+        lambda n: Tower(Highway(zoo.akf()), n),
+        lambda n: repeat(zoo.gated_delta_net(), n),
+    ):
+        one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
+        assert two - one == three - two > 0
+
+
+def test_akf_uncertainty_tracks_observation_frequency_and_staleness():
+    precision_fn = get_precision_implementation("chunkwise")
+    key_dim = 8
+    e0 = jnp.zeros((key_dim,)).at[0].set(1.0)
+    e1 = jnp.zeros((key_dim,)).at[1].set(1.0)
+    k = jnp.stack([e0, e0, e0, e1, e1, e1, e0])[None, :, None, :]
+    q = k
+    inv_r = jnp.full((1, 7, 1), 10.0)
+    log_lambda = jnp.full((1, 7, 1), -0.5)
+    done = jnp.zeros((1, 7), bool).at[:, 0].set(True)
+    init = jnp.zeros((1, 1, key_dim, key_dim))
+
+    _, rho_k, _ = precision_fn(q, k, inv_r, log_lambda, done, init, chunk_size=4)
+    beta = 1.0 / (1.0 + (1.0 / inv_r) * (1.0 + rho_k))
+    betas = np.asarray(beta[0, :, 0])
+    assert betas[0] > betas[1] > betas[2]
+    assert np.isclose(betas[3], betas[0], atol=1e-5)
+    assert betas[6] > betas[2]
+
+
+def test_akf_control_split_is_blind_to_obs_and_innovation_does_not_collapse_obs_encoder():
+    control_dim = 8
+    torso = LinearAttention(
+        cell=AssociativeKalmanFilterCell(features=zoo.WIDTH, num_heads=4, control_dim=control_dim),
+        chunk_size=4,
+    )
+    x = sequence()
+    done = starts()
+    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    params = torso.init(jax.random.key(7), carry, x, done)
+
+    cell = torso.cell
+    cell_params = {"params": params["params"]["cell"]}
+    x_alt = x.at[..., :-control_dim].set(x[..., :-control_dim] * 3.0 + 1.0)
+    proj1 = cell.apply(cell_params, x)
+    proj2 = cell.apply(cell_params, x_alt)
+    for idx in (3, 4, 5, 6, 7, 8, 9):
+        np.testing.assert_array_equal(proj1[idx], proj2[idx])
+
+    def innov_loss(p):
+        _, variables = torso.apply(p, carry, x, done, mutable=["intermediates"])
+        nll = variables["intermediates"]["cell"]["innovation"]
+        valid = 1.0 - done.astype(jnp.float32)
+        return jnp.sum(nll * valid) / jnp.maximum(jnp.sum(valid), 1.0)
+
+    grads = jax.grad(innov_loss)(params)["params"]["cell"]
+    assert float(jnp.linalg.norm(grads["obs_noise"]["kernel"])) > 0.0
+    assert float(jnp.linalg.norm(grads["key_rotation"]["kernel"])) > 0.0
+    assert float(jnp.linalg.norm(grads["value_rotation"]["kernel"])) > 0.0
+
+    def last_step_innov_from_last_x(last_obs):
+        x_mod = x.at[:, -1, :-control_dim].set(last_obs)
+        _, variables = torso.apply(params, carry, x_mod, done, mutable=["intermediates"])
+        return variables["intermediates"]["cell"]["innovation"][:, -1].sum()
+
+    g_last_obs = jax.grad(last_step_innov_from_last_x)(x[:, -1, :-control_dim])
+    assert jnp.isfinite(g_last_obs).all()
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+def test_delta_rule_additive_predict_and_prior_pred_match_recurrent(name):
+    batch, steps, heads, dim = 2, 36, 2, 16
+    keys = jax.random.split(jax.random.key(29), 8)
+    q = jax.random.normal(keys[0], (batch, steps, heads, dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    v = jax.random.normal(keys[2], (batch, steps, heads, dim))
+    beta = 0.7 * jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads)))
+    log_alpha = -0.15 * jax.nn.softplus(
+        jax.random.normal(keys[4], (batch, steps, heads))
+    )
+    add_k = jax.random.normal(keys[5], (batch, steps, heads, dim))
+    add_k = add_k / jnp.linalg.norm(add_k, axis=-1, keepdims=True)
+    add_v = 0.25 * jax.random.normal(keys[6], (batch, steps, heads, dim))
+    done = jnp.zeros((batch, steps), bool).at[:, 0].set(True).at[0, 13].set(True)
+    done = done.at[1, 21].set(True)
+    add_v = jnp.where(done[:, :, None, None], 0.0, add_v)
+    init = jax.random.normal(keys[7], (batch, heads, dim, dim)) * 0.2
+
+    ref_fn = get_delta_rule_implementation("recurrent")
+    impl_fn = get_delta_rule_implementation(name)
+
+    def run(fn, q, k, v, beta, log_alpha, init, add_k, add_v):
+        return fn(
+            q,
+            k,
+            v,
+            beta,
+            log_alpha,
+            done,
+            init,
+            chunk_size=16,
+            add_k=add_k,
+            add_v=add_v,
+            return_pred=True,
+        )
+
+    args = (q, k, v, beta, log_alpha, init, add_k, add_v)
+    ref_state, (ref_out, ref_pred) = run(ref_fn, *args)
+    got_state, (got_out, got_pred) = run(impl_fn, *args)
+    np.testing.assert_allclose(got_state, ref_state, atol=1e-4, rtol=1e-4)
+    np.testing.assert_allclose(got_out, ref_out, atol=1e-4, rtol=1e-4)
+    np.testing.assert_allclose(got_pred, ref_pred, atol=1e-4, rtol=1e-4)
+
+    def scalar_loss(fn, *xs):
+        state, (out, pred) = run(fn, *xs)
+        return jnp.sum(state**2) + jnp.sum(out**2) + jnp.sum(pred**2)
+
+    diff_args = (0, 1, 2, 3, 4, 5, 6, 7)
+    ref_grads = jax.grad(lambda *xs: scalar_loss(ref_fn, *xs), argnums=diff_args)(*args)
+    got_grads = jax.grad(lambda *xs: scalar_loss(impl_fn, *xs), argnums=diff_args)(
+        *args
+    )
+    for ref_g, got_g in zip(ref_grads, got_grads):
+        np.testing.assert_allclose(got_g, ref_g, atol=2e-3, rtol=2e-3)

@@ -75,3 +75,44 @@ class Anchor:
         divergence = (divergence * weights).sum() / jnp.maximum(weights.sum(), 1.0)
         lox.log({"auxiliary_loss/anchor_divergence": divergence})
         return self.coefficient * divergence
+
+
+def _find_innovations(tree: PyTree) -> list[Array]:
+    found = []
+    if isinstance(tree, dict):
+        for key, value in tree.items():
+            if key == "innovation":
+                found.append(value)
+            else:
+                found.extend(_find_innovations(value))
+    elif isinstance(tree, (list, tuple)):
+        for value in tree:
+            found.extend(_find_innovations(value))
+    return found
+
+
+@dataclass
+class Innovation:
+    coefficient: float
+
+    def __call__(
+        self, variables: PyTree, dones: Array | None = None, **kwargs
+    ) -> Array:
+        leaves = _find_innovations(variables.get("intermediates", {}))
+        if not leaves:
+            return jnp.float32(0.0)
+        losses = []
+        for leaf in leaves:
+            nll = leaf.astype(jnp.float32)
+            if dones is not None:
+                valid = 1.0 - dones.astype(jnp.float32)
+                extra = nll.ndim - valid.ndim
+                valid = jnp.broadcast_to(
+                    jnp.reshape(valid, (1,) * extra + valid.shape), nll.shape
+                )
+                losses.append(jnp.sum(nll * valid) / jnp.maximum(jnp.sum(valid), 1.0))
+            else:
+                losses.append(jnp.mean(nll))
+        innovation = sum(losses) / len(losses)
+        lox.log({"auxiliary_loss/innovation": innovation})
+        return self.coefficient * innovation

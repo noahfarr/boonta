@@ -7,7 +7,7 @@ import pytest
 import zoo
 from dummies import corridor, reach, recall, recall_continuous
 
-from boonta.auxiliary_losses import DR3, Anchor, k3
+from boonta.auxiliary_losses import DR3, Anchor, Innovation, k3
 from boonta.networks import distributions
 
 NUM_ENVS, NUM_STEPS, MINIBATCHES = 8, 4, 4
@@ -317,3 +317,25 @@ def test_anchor_logs_its_divergence_inside_ppo():
 
     divergence = np.asarray(logs["auxiliary_loss/anchor_divergence"])
     assert np.isfinite(divergence).all() and (divergence >= -1e-6).all()
+
+
+def test_innovation_masks_episode_starts_and_handles_missing_layers():
+    empty = {"intermediates": {"features": jnp.zeros((2, 3, 4))}}
+    assert float(Innovation(1.0)(variables=empty)) == 0.0
+
+    nll = jnp.asarray([[10.0, 2.0, 4.0], [20.0, 6.0, 8.0]])
+    dones = jnp.asarray([[True, False, False], [True, False, True]])
+    variables = {"intermediates": {"torso": {"cell": {"innovation": nll}}}}
+    loss = Innovation(0.5)(variables=variables, dones=dones)
+    expected = 0.5 * ((2.0 + 4.0 + 6.0) / 3.0)
+    np.testing.assert_allclose(float(loss), expected, rtol=1e-6)
+
+
+def test_innovation_logs_inside_recurrent_ppo_with_akf():
+    podracer = zoo.recurrent_ppo(
+        recall(), torso=zoo.akf(), auxiliary_losses=(Innovation(0.1),)
+    )
+    state = podracer.init(jax.random.key(0))
+    _, logs = podracer.train(state, jax.random.key(1), 1 * podracer.batch_size)
+    innovation = np.asarray(logs["auxiliary_loss/innovation"])
+    assert np.isfinite(innovation).all()

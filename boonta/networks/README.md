@@ -54,10 +54,10 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 
 | Group | Is | Choices |
 | --- | --- | --- |
-| `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
+| `cell` | one recurrent step | `gru`, `lstm`, `min_gru`, `rtu`, `delta_net`, `gated_delta_net`, `akf`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat` |
 
-Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
+Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, `delta_net`, `gated_delta_net` and `akf` run in a [`LinearAttention`](blocks/linear_attention.py), a chunkwise parallel recurrence (with Triton/Mosaic GPU Pallas kernels on GPU), and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
 uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min_gru stack=highway stack.num_layers=2
@@ -105,7 +105,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
+- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. A cell for `LinearAttention` subclasses `LinearAttentionCellBase`: `__call__(x)` projects inputs, `attend(carry, inputs, done, chunk_size, implementation)` runs the recurrence, and `output(attended, inputs, x)` projects the readout. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
 - **A torso or stack** subclasses `Block`. Export it in [`__init__.py`](__init__.py).
 
 Then test it.
