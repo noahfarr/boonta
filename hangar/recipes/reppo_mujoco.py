@@ -25,6 +25,9 @@ def make(
     critic_learning_rate: float = 0.0003,
     alpha_learning_rate: float = 0.0003,
     lagrangian_learning_rate: float = 0.0003,
+    features: int = 512,
+    actor_layers: int = 3,
+    critic_layers: int = 4,
 ):
     env = environments.make(**environment)
     action_dim, *_ = env.action_space().shape
@@ -35,15 +38,15 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     RunningNorm(),
-                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                    nn.swish,
-                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                    nn.swish,
-                    nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                    nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                    nn.swish,
+                    *[
+                        module
+                        for _ in range(actor_layers)
+                        for module in (
+                            nn.Dense(features, dtype=dtype, param_dtype=param_dtype),
+                            nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
+                            nn.swish,
+                        )
+                    ],
                 ]
             ),
         ),
@@ -59,18 +62,15 @@ def make(
         ),
         head=nn.Sequential(
             [
-                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                nn.swish,
-                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                nn.swish,
-                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                nn.swish,
-                nn.Dense(512, dtype=dtype, param_dtype=param_dtype),
-                nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
-                nn.swish,
+                *[
+                    module
+                    for _ in range(critic_layers)
+                    for module in (
+                        nn.Dense(features, dtype=dtype, param_dtype=param_dtype),
+                        nn.RMSNorm(dtype=dtype, param_dtype=param_dtype),
+                        nn.swish,
+                    )
+                ],
                 nn.Dense(
                     algorithm.num_bins, dtype=jnp.float32, param_dtype=param_dtype
                 ),
@@ -99,6 +99,92 @@ recipe(
     make,
     "reppo",
     "brax/mujoco",
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 5_000_000,
+            "max": 100_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 256,
+            "max": 8192,
+            "center": "${environment.num_envs}",
+        },
+        "podracer.rollout_length": {
+            "distribution": "uniform_pow2",
+            "min": 8,
+            "max": 128,
+            "center": "${podracer.rollout_length}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 16,
+            "max": 256,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 8,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.features": {
+            "distribution": "uniform_pow2",
+            "min": 128,
+            "max": 1024,
+            "center": "${recipe.features}",
+        },
+        "recipe.actor_layers": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 4,
+            "center": "${recipe.actor_layers}",
+        },
+        "recipe.critic_layers": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 5,
+            "center": "${recipe.critic_layers}",
+        },
+        "recipe.actor_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 3e-3,
+            "center": "${recipe.actor_learning_rate}",
+        },
+        "recipe.critic_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 3e-3,
+            "center": "${recipe.critic_learning_rate}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.95,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.td_lambda": {
+            "distribution": "logit_normal",
+            "min": 0.5,
+            "max": 0.99,
+            "center": "${algorithm.td_lambda}",
+        },
+        "algorithm.target_kl": {
+            "distribution": "log_normal",
+            "min": 0.01,
+            "max": 1.0,
+            "center": "${algorithm.target_kl}",
+        },
+        "algorithm.target_entropy_scale": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 2.0,
+            "center": "${algorithm.target_entropy_scale}",
+        },
+    },
     hyperparameters={
         "": {
             "podracer": {
