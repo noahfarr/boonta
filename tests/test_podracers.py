@@ -445,33 +445,72 @@ class Ledger:
     def __init__(self, dataset):
         self.dataset = dataset
         self.length = dataset.length
-        self.updates = 0
+        self.size = dataset.size
+        self.requests = []
         self.closed = False
 
-    def init(self):
-        return self.dataset.init()
-
-    def update(self, state, key, sharding):
-        self.updates += 1
-        return state
-
-    def sample(self, state, key, num_samples):
-        return self.dataset.sample(state, key, num_samples)
+    def sample(self, key, num_samples):
+        self.requests.append(num_samples)
+        return self.dataset.sample(key, num_samples)
 
     def close(self):
         self.closed = True
 
 
-def test_quadinaros_updates_the_dataset_once_per_train_call_and_closes_it():
-    dataset = Ledger(Episodes(flatten(demonstrations(Dial(), jax.random.key(0), 16))))
+def ledger():
+    return Ledger(Episodes(flatten(demonstrations(Dial(), jax.random.key(0), 16))))
+
+
+def test_quadinaros_loads_a_dataset_that_fits_once_and_closes_it():
+    dataset = ledger()
     podracer = on_quadinaros(dataset=dataset)
     state = podracer.init(jax.random.key(0))
-    assert dataset.updates == 0
     for _ in range(3):
         state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    assert dataset.updates == 3
+    assert dataset.requests == [dataset.size]
     podracer.close(state)
     assert dataset.closed
+
+
+def test_quadinaros_refreshes_its_buffer_before_training_past_each_buffers_worth():
+    dataset = ledger()
+    podracer = on_quadinaros(dataset=dataset, buffer_size=48)
+    state = podracer.init(jax.random.key(0))
+    first = np.asarray(state.buffer.timesteps.obs)
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
+    assert dataset.requests == [48]
+    np.testing.assert_array_equal(np.asarray(state.buffer.timesteps.obs), first)
+    state, _ = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
+    assert dataset.requests == [48, 48]
+    assert not np.array_equal(np.asarray(state.buffer.timesteps.obs), first)
+    state, _ = podracer.train(state, jax.random.key(3), 1 * podracer.batch_size)
+    assert dataset.requests == [48, 48]
+
+
+@pytest.mark.parametrize("batches_per_call", [1, 2, 3])
+def test_quadinaros_refreshes_as_often_however_training_is_split(batches_per_call):
+    dataset = ledger()
+    podracer = on_quadinaros(dataset=dataset, buffer_size=48)
+    state = podracer.init(jax.random.key(0))
+    for call in range(6 // batches_per_call):
+        state, _ = podracer.train(
+            state, jax.random.key(call), batches_per_call * podracer.batch_size
+        )
+    assert len(dataset.requests) == 3
+
+
+def test_quadinaros_sizes_its_buffer_to_split_evenly_over_the_devices():
+    podracer = on_quadinaros(buffer_size=47)
+    state = podracer.init(jax.random.key(0))
+    _, rows, *_ = state.buffer.actions.shape
+    assert rows == 46
+
+
+def test_quadinaros_refuses_an_endless_dataset_without_a_buffer_size():
+    dataset = ledger()
+    dataset.size = None
+    with pytest.raises(ValueError, match="buffer_size"):
+        on_quadinaros(dataset=dataset)
 
 
 def test_quadinaros_runs_num_updates_updates_per_batch():
@@ -486,16 +525,11 @@ def test_quadinaros_runs_num_updates_updates_per_batch():
 def test_quadinaros_pit_steers_the_data():
     class Steer(Pit):
         def __call__(self, key, state):
-            trajectories = state.dataset_state.trajectories
-            obs = trajectories.timesteps.obs.at[..., 1].set(
+            obs = state.buffer.timesteps.obs.at[..., 1].set(
                 state.algorithm_state.version
             )
-            timesteps = trajectories.timesteps.replace(obs=obs)
-            return state.replace(
-                dataset_state=state.dataset_state.replace(
-                    trajectories=trajectories.replace(timesteps=timesteps)
-                )
-            )
+            timesteps = state.buffer.timesteps.replace(obs=obs)
+            return state.replace(buffer=state.buffer.replace(timesteps=timesteps))
 
     class Reader(Probe):
         def update(self, state, key, trajectory):
@@ -508,20 +542,25 @@ def test_quadinaros_pit_steers_the_data():
     np.testing.assert_array_equal(np.asarray(logs["reader/seen"]), [0.0, 1.0, 2.0])
 
 
-def test_quadinaros_streams_a_pool_of_episodes(tmp_path, monkeypatch, assert_sharded):
+def test_quadinaros_streams_a_buffer_of_episodes(tmp_path, monkeypatch):
     monkeypatch.setenv("MINARI_DATASETS_PATH", str(tmp_path))
     dataset_id = publish(recordings(demonstrations(Dial(), jax.random.key(0), 8)))
-    dataset = Minari(dataset_id, pool_size=16, num_devices=2)
-    podracer = on_quadinaros(dataset=dataset)
+    dataset = Minari(dataset_id)
+    podracer = on_quadinaros(dataset=dataset, buffer_size=16)
     state = podracer.init(jax.random.key(0))
     for epoch in range(3):
         state, logs = podracer.train(
             state, jax.random.key(epoch), 2 * podracer.batch_size
         )
         assert len(np.asarray(logs["probe/version"])) == 2
-    assert_sharded(state.dataset_state.trajectories.timesteps.obs, mesh(2))
+    obs = state.buffer.timesteps.obs
+    _, axis, *_ = obs.sharding.spec
+    assert axis == "data"
+    steps, rows, *rest = obs.shape
+    assert {shard.data.shape for shard in obs.addressable_shards} == {
+        (steps, rows // 2, *rest)
+    }
     podracer.close(state)
-    assert dataset.executor._shutdown
 
 
 def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
@@ -530,15 +569,14 @@ def test_quadinaros_never_gathers_the_whole_dataset_onto_one_device():
     state = podracer.init(jax.random.key(0))
     text = (
         type(podracer)
-        .learn.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
+        .update.lower(podracer, state, jax.random.key(1), 4 * podracer.batch_size)
         .compile()
         .as_text()
     )
 
-    assert f"f32[{rows},2,3]" not in text
-    assert f"f32[{rows // 2},2,3]" in text
-    gathers = [line for line in text.splitlines() if "all-gather(" in line]
-    assert all(f"[{rows}," not in line for line in gathers)
+    assert f"f32[2,{rows},3]" not in text
+    assert f"f32[2,{rows // 2},3]" in text
+    assert not [line for line in text.splitlines() if "all-gather" in line]
 
 
 def sharded_anakin(algorithm, environment, num_envs, num_steps, model=1):
@@ -624,7 +662,7 @@ def test_quadinaros_trains_the_same_with_its_parameters_sharded(model, monkeypat
         )
         return state
 
-    replicated, sharded = fit(), fit(zoo.megatron(), model=model)
+    replicated, sharded = fit(model=model), fit(zoo.megatron(), model=model)
 
     data = 4 // model
     assert extractor(sharded, "layers_0")["kernel"].addressable_shards[

@@ -2,3 +2,4 @@ _target_: boonta.podracers.quadinaros.Quadinaros
 _partial_: true
 num_updates: 1
 num_samples: ${algorithm.batch_size}
+buffer_size: null

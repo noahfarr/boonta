@@ -51,7 +51,7 @@ def supplied(variable):
     return (
         None
         if path and Path(path).exists()
-        else f"needs a ROM at ${variable}, which is not committed"
+        else f"needs ${variable} set to a file that is not committed"
     )
 
 
@@ -80,8 +80,8 @@ def hopper_dataset(directory):
     return [f"dataset.dataset_id={dataset_id}", "algorithm.batch_size=64"]
 
 
-def hopper_pool(directory):
-    return hopper_dataset(directory) + ["dataset.kwargs.pool_size=64"]
+def hopper_buffer(directory):
+    return hopper_dataset(directory) + ["podracer.buffer_size=64"]
 
 
 def kinetix_environment(env_id=None):
@@ -117,7 +117,7 @@ def fineweb_dataset(directory):
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
         f"dataset.dataset_id={path}",
-        "dataset.kwargs.pool_size=4",
+        "podracer.buffer_size=4",
         "dataset.kwargs.length=16",
         "algorithm.batch_size=4",
         "recipe.vocab_size=32",
@@ -126,6 +126,19 @@ def fineweb_dataset(directory):
         "cell.num_heads=2",
         "cell.context_length=16",
         "dtype=float32",
+    ]
+
+
+def kinetix_dataset(directory):
+    return [
+        f"dataset.dataset_id={os.environ['BOONTA_KINETIX_DATASET']}",
+        "dataset.kwargs.shards=1",
+        "podracer.buffer_size=64",
+        "recipe.features=16",
+        "recipe.num_layers=1",
+        "recipe.num_heads=2",
+        "recipe.actor_depth=1",
+        "recipe.actor_width=16",
     ]
 
 
@@ -157,7 +170,7 @@ CASES = [
     ("reppo", HOPPER, installed("brax"), False),
     ("recurrent_sac", HOPPER, installed("brax"), False),
     ("bc", HOPPER, installed("brax"), hopper_dataset),
-    ("bc", HOPPER, installed("brax"), hopper_pool),
+    ("bc", HOPPER, installed("brax"), hopper_buffer),
     ("iql", HOPPER, installed("brax"), hopper_dataset),
     ("bc", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
     ("iql", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
@@ -198,6 +211,12 @@ CASES = [
     ("recurrent_grpo", "dune_sea/wordle", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_grpo", "dune_sea/guess_number", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_bc", "fineweb", None, fineweb_dataset),
+    (
+        "recurrent_bc",
+        "kinetix/kinetix",
+        installed("kinetix") or supplied("BOONTA_KINETIX_DATASET"),
+        kinetix_dataset,
+    ),
     (
         "flow_grpo",
         "libero/libero_spatial/task_0",

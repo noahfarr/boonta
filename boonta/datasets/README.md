@@ -1,17 +1,17 @@
 # datasets
 
-A dataset is a fixed set of recorded transitions that the [`quadinaros`](../podracers/README.md#quadinaros) podracer trains from. It stands where the environment stands in online training. The interface is in [`dataset.py`](dataset.py).
+A dataset is a fixed set of recorded samples that the [`quadinaros`](../podracers/README.md#quadinaros) podracer trains from. It stands where the environment stands in online training, and like an environment for Sebulba it only says how to produce data: Quadinaros owns the buffer on the devices, samples batches from it and decides when to refresh it. The interface is in [`dataset.py`](dataset.py).
 
-| Method | Runs | Does |
-| --- | --- | --- |
-| `init()` | once, on the host | returns the dataset state |
-| `update(state, key, sharding)` | on the host, once per `train` call | returns the state to sample from next, refreshed when the dataset decides it is due |
-| `sample(state, key, num_samples)` | inside the jitted training scan | returns the next state and a batch as a `Trajectory` |
-| `close()` | at the end of the run | stops any background work |
+| Member | Does |
+| --- | --- |
+| `length` | the steps in one sample, its `T`: 1 for a single transition |
+| `size` | how many samples the dataset holds, or `None` if it has no end |
+| `sample(key, num_samples)` | returns `num_samples` samples as a `Trajectory`, on the host |
+| `close()` | stops any background work |
 
-The state rides inside the podracer state and is split across devices along the batch. So tag the fields of a state dataclass with `metadata={"partition_spec": P("data")}`. `sample` must be pure JAX, because it runs inside `jax.jit`. `update` runs outside it, just before each `train` call's jitted scan. A dataset that refreshes its data decides when itself, from what its state says it has served, so how training is split into `train` calls does not matter: `FineWeb` and a streamed `Minari` refresh once `sample` has drawn as many items as the pool holds, and return the state unchanged before that.
+A sample is a `Trajectory(timesteps, actions, aux)`, the same shape online algorithms see, with time on axis 0 and samples on axis 1. `timesteps` has `T + 1` steps with `terminated[0]` set at episode starts, and `actions` holds the `T` actions taken. Quadinaros counts `num_samples × length` steps per update.
 
-A batch is a `Trajectory(timesteps, actions, aux)`, the same shape online algorithms see, with time on axis 0 and batch on axis 1. `timesteps` has `T + 1` steps with `terminated[0]` set at episode starts, and `actions` holds the `T` actions taken. `sample` draws `num_samples` of them along the batch axis, and the dataset decides what one is: a dataset exposes `length`, its `T`, the steps in one sample. `Minari`'s is 1, a single transition, and `FineWeb`'s is the window's `length`. Quadinaros counts `num_samples × length` steps per update.
+`sample` runs on the host, outside `jax.jit`, so it may read files and use NumPy. It returns NumPy or JAX arrays, and Quadinaros places them on the devices. Asked for `size` samples or more, it returns every sample of the dataset once. Asked for fewer, it returns a random selection that depends only on the key.
 
 ## Minari
 
@@ -25,60 +25,51 @@ uv run boonta algorithm=bc environment=brax/mujoco/hopper
 
 ```yaml
 namespace: minari
-dataset_id: mujoco/${environment.env_id}/expert-v0
-kwargs:
-  pool_size: 0
-  num_devices: ${mesh.num_devices}
+dataset_id: mujoco/${oc.select:environment.task,${environment.env_id}}/expert-v0
 ```
 
-`pool_size` decides how much is in memory.
-
-- `0`, or at least the dataset's size, loads every transition once. `update` returns the state unchanged.
-- A smaller number streams. The first `update`, and every one after `sample` has drawn as many transitions as the pool holds, returns a new pool of that many transitions, made of whole random episodes with only the last one cut short. A background thread stages the next pool while the current one trains. Pools depend only on the keys `update` receives.
-
-Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `sample` draws single transitions uniformly, so its `length` is 1. `update` replaces the whole state, so a `pit` that writes into a streamed pool loses the write at the next refresh.
+A sample is a single transition, so `length` is 1 and `size` is the dataset's number of transitions. Asked for fewer, `sample` returns whole random episodes with only the last one cut short.
 
 ## Kinetix
 
-[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. Its state is empty. Each `sample` pulls the manager's next batch onto the device through `io_callback` and renders observations from the stored environment states. Batches are whole trajectories of the manager's fixed size, so `num_samples` must equal its `batch_size`, and `length` is the trajectories' number of actions. It is used by the `recurrent_bc` recipe for Kinetix with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder.
+[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. A sample is a whole trajectory, so `length` is its number of actions, and `size` is the manager's number of trajectories. `sample` joins the manager's batches until it has `num_samples` trajectories, and renders observations from their stored environment states on the device. The manager shuffles on its own, so the key is unused. The `recurrent_bc` recipe for Kinetix uses it with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder, and streams it in buffers of 2048 trajectories:
+
+```bash
+uv run boonta train algorithm=recurrent_bc environment=kinetix/kinetix dataset.dataset_id=<shard folder>
+```
+
+Its smoke test runs when `BOONTA_KINETIX_DATASET` points at a shard folder.
+
+## FineWeb
+
+[`fineweb.py`](fineweb.py) reads a file of GPT-2 tokens. A sample is a window of `length + 1` consecutive tokens starting at a random position, so `length` steps, and `size` is `None`, since windows can start anywhere. The `recurrent_bc` FineWeb recipe sets Quadinaros's `buffer_size` to 1200 windows.
 
 ## Add a dataset
 
-1. Write a class with the four methods. The `Episodes` dummy in [`tests/dummies.py`](../../tests/dummies.py) is a complete in-memory example:
+1. Write a class with `length`, `size`, `sample` and `close`. The `Episodes` dummy in [`tests/dummies.py`](../../tests/dummies.py) is a complete in-memory example:
 
    ```python
-   @struct.dataclass(frozen=True)
-   class EpisodesState:
-       trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
-
-
    class Episodes:
        def __init__(self, trajectories: Trajectory):
            self.trajectories = trajectories
            leaf, *_ = jax.tree.leaves(trajectories.actions)
-           _, self.length, *_ = leaf.shape
+           self.size, self.length, *_ = leaf.shape
 
-       def init(self) -> EpisodesState:
-           return EpisodesState(self.trajectories)
-
-       def update(self, state, key, sharding) -> EpisodesState:
-           return state
-
-       def sample(self, state, key, num_samples):
-           count, *_ = state.trajectories.actions.shape
-           index = jax.random.randint(key, (num_samples,), 0, count)
-           return state, jax.tree.map(
-               lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
+       def sample(self, key, num_samples):
+           index = np.arange(self.size)
+           if num_samples < self.size:
+               generator = np.random.default_rng(np.asarray(jax.random.key_data(key)))
+               index = generator.choice(self.size, num_samples, replace=False)
+           return jax.tree.map(
+               lambda leaf: np.swapaxes(np.asarray(leaf)[index], 0, 1), self.trajectories
            )
 
        def close(self) -> None:
            pass
    ```
 
-   A dataset that refreshes its data should place the new state with the `sharding` it is given, as `Minari.stage` does with `jax.device_put`.
-
 2. Register a constructor in `registry` in [`__init__.py`](__init__.py). `datasets.make(namespace, dataset_id, kwargs=...)` calls it as `registry[namespace](dataset_id, **kwargs)`.
 
 3. Add a config file under [`hangar/config/dataset/`](../../hangar/config/dataset) with `namespace`, `dataset_id` and `kwargs`. A recipe takes `dataset` as an input and builds it with `datasets.make(**dataset)` and returns it under the `dataset` key, as [`bc_mujoco.py`](../../hangar/recipes/bc_mujoco.py) does.
 
-4. Test it in [`tests/test_datasets.py`](../../tests/test_datasets.py). Its tests write a small Minari dataset with `publish` from `tests/dummies.py` and run each check on a whole and a streamed source. The podracer side is in [`tests/test_podracers.py`](../../tests/test_podracers.py).
+4. Test it in [`tests/test_datasets.py`](../../tests/test_datasets.py). Its tests write a small Minari dataset with `publish` from `tests/dummies.py` and run each check on the whole dataset and on a smaller sample. The buffer, its refresh and the sampling are tested in [`tests/test_podracers.py`](../../tests/test_podracers.py).

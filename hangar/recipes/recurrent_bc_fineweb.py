@@ -152,6 +152,9 @@ recipe(
         "fineweb": {
             "num_steps": 122_880_000,
             "metric": "network/nll",
+            "podracer": {
+                "buffer_size": 1200,
+            },
             "algorithm": {
                 "batch_size": 6,
             },

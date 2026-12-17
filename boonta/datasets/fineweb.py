@@ -1,56 +1,36 @@
 import jax
-import jax.numpy as jnp
 import numpy as np
-from flax import struct
-from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
-
-
-@struct.dataclass(frozen=True)
-class FineWebState:
-    windows: jax.Array = struct.field(metadata={"partition_spec": P("data")})
-    cursor: jax.Array
+from boonta.utils import Key
 
 
 class FineWeb:
-    def __init__(self, dataset_id, length=1024, pool_size=1200, seed=42):
+    size = None
+
+    def __init__(self, dataset_id: str, length: int = 1024):
         self.tokens = np.memmap(dataset_id, dtype="<u2", mode="r")
         token_count, *_ = self.tokens.shape
         if token_count <= length:
             raise ValueError("The token file is shorter than one training window.")
-        self.length, self.pool_size, self.seed = length, pool_size, seed
+        self.length = length
 
-    def pool(self, seed):
+    def sample(self, key: Key, num_samples: int) -> Trajectory:
         token_count, *_ = self.tokens.shape
-        starts = np.random.default_rng(seed).integers(
-            0, token_count - self.length, self.pool_size
-        )
-        windows = np.stack(
-            [self.tokens[start : start + self.length + 1] for start in starts]
+        generator = np.random.default_rng(np.asarray(jax.random.key_data(key)))
+        starts = generator.integers(0, token_count - self.length, num_samples)
+        tokens = np.stack(
+            [self.tokens[start : start + self.length + 1] for start in starts], axis=1
         ).astype(np.int32)
-        return FineWebState(windows, np.int32(0))
-
-    def init(self):
-        return self.pool(self.seed)
-
-    def update(self, state, key, sharding):
-        if int(jax.device_get(state.cursor)) < self.pool_size:
-            return state
-        seed = int(np.asarray(jax.random.bits(key, (), dtype=np.uint32)))
-        return jax.device_put(self.pool(seed), sharding)
-
-    def sample(self, state, key, num_samples):
-        indices = (state.cursor + jnp.arange(num_samples)) % self.pool_size
-        tokens = jnp.swapaxes(jnp.asarray(state.windows)[indices], 0, 1)
-        terminated = jnp.zeros_like(tokens, bool).at[0].set(True)
-        truncated = jnp.zeros_like(tokens, bool)
-        trajectory = Trajectory(
-            timesteps=Timestep(obs=tokens, terminated=terminated, truncated=truncated),
+        terminated = np.zeros_like(tokens, bool)
+        terminated[0] = True
+        return Trajectory(
+            timesteps=Timestep(
+                obs=tokens, terminated=terminated, truncated=np.zeros_like(tokens, bool)
+            ),
             actions=tokens[1:],
             aux={},
         )
-        return state.replace(cursor=state.cursor + num_samples), trajectory
 
-    def close(self):
+    def close(self) -> None:
         pass

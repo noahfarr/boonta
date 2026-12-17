@@ -45,7 +45,7 @@ It builds the run's podracer and measures its three programs: `init`, `train` fo
 | `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
 | `curriculum` | `default`, and `plr` where a recipe tunes it for the environment | `default` |
 | `intrinsic_reward` | `none`, `rnd`, on recipes that take it (PPO on MinAtar) | `none` |
-| `dataset` | offline datasets (`minari/mujoco/expert`, `kinetix/offline_m`, `kinetix/offline_s`); a Minari dataset with `dataset.kwargs.pool_size` above 0 streams random whole episodes in pools of that many transitions | none |
+| `dataset` | offline datasets (`minari/mujoco/expert`, `kinetix/offline_m`, `kinetix/offline_s`, `fineweb`); `podracer.buffer_size` below the dataset's size streams it in buffers of that many samples | none |
 | `scoring` | `best`, `final`, `mean`: how a run's returns become its score for a sweeper | `best` |
 | `recipe` | `<algorithm>/<environment>/<curriculum>`, stored by the recipes in Python | picked from `algorithm`, `environment` and `curriculum` |
 

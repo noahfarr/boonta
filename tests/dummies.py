@@ -7,7 +7,6 @@ import jax.numpy as jnp
 import lox
 import numpy as np
 from flax import struct
-from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
 from boonta.environments.environment import Environment
@@ -387,28 +386,19 @@ def publish(episodes: list, dataset_id: str = "dummy/dial/expert-v0") -> str:
     return dataset_id
 
 
-@struct.dataclass(frozen=True)
-class EpisodesState:
-    trajectories: Trajectory = struct.field(metadata={"partition_spec": P("data")})
-
-
 class Episodes:
     def __init__(self, trajectories: Trajectory):
         self.trajectories = trajectories
         leaf, *_ = jax.tree.leaves(trajectories.actions)
-        _, self.length, *_ = leaf.shape
+        self.size, self.length, *_ = leaf.shape
 
-    def init(self) -> EpisodesState:
-        return EpisodesState(self.trajectories)
-
-    def update(self, state, key, sharding) -> EpisodesState:
-        return state
-
-    def sample(self, state, key, num_samples):
-        count, *_ = state.trajectories.actions.shape
-        index = jax.random.randint(key, (num_samples,), 0, count)
-        return state, jax.tree.map(
-            lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
+    def sample(self, key, num_samples):
+        index = np.arange(self.size)
+        if num_samples < self.size:
+            generator = np.random.default_rng(np.asarray(jax.random.key_data(key)))
+            index = generator.choice(self.size, num_samples, replace=False)
+        return jax.tree.map(
+            lambda leaf: np.swapaxes(np.asarray(leaf)[index], 0, 1), self.trajectories
         )
 
     def close(self) -> None:
