@@ -364,6 +364,36 @@ def test_explicit_center_wins():
     from hydra_plugins.hydra_carbs_sweeper.config import Distribution
 
     assert center(carbs_entry(Distribution.uniform, 0.0, 1.0, center=0.25)) == 0.25
+    assert center(carbs_entry(Distribution.uniform, 0.0, 1.0, center=2.0)) == 1.0
+    assert math.isclose(center(carbs_entry(Distribution.logit_normal, 0.1, 0.9)), 0.5)
+
+
+@CARBS
+@pytest.mark.parametrize(
+    "distribution_name, low, high",
+    [
+        ("uniform", 0.05, 0.5),
+        ("uniform_pow2", 64, 4096),
+        ("log_normal", 1e-5, 1e-2),
+        ("logit_normal", 0.9, 0.999),
+    ],
+)
+def test_a_default_scale_spans_the_range_in_four_units(distribution_name, low, high):
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    built = space(carbs_entry(Distribution[distribution_name], low, high))
+    assert math.isclose(
+        built.basic_from_param(high) - built.basic_from_param(low), 4.0, rel_tol=1e-6
+    )
+
+
+@CARBS
+def test_an_integer_space_can_reach_its_neighbours():
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    assert space(carbs_entry(Distribution.int_uniform, 1, 4)).scale >= 3.0
 
 
 @CARBS
