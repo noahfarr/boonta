@@ -55,10 +55,7 @@ def emit(directory, name, function, specs):
     exported = export.export(jax.jit(function))(*specs)
     text = exported.mlir_module()
     (directory / f"{name}.mlir").write_text(text)
-    print(
-        f"  {name}: {len(text) / 1e3:.0f} kB in {time.time() - started:.1f}s",
-        flush=True,
-    )
+    print(f"  {name}: {len(text) / 1e3:.0f} kB in {time.time() - started:.1f}s", flush=True)
     return {
         "file": f"{name}.mlir",
         "kept": list(exported.module_kept_var_idx),
@@ -138,9 +135,7 @@ def watch(directory, combo, algorithm):
     frame_shape = timestep_shape.obs
     if track in pilots.PICTURES:
         unwrap = lambda carry: getattr(carry[0], "unwrapped", carry[0])
-        game_leaves, game_def = jax.tree.flatten(
-            unwrap((environment_shape, timestep_shape))
-        )
+        game_leaves, game_def = jax.tree.flatten(unwrap((environment_shape, timestep_shape)))
 
         def watch_render(*leaves):
             picture = pilots.picture(track, jax.tree.unflatten(game_def, leaves))
@@ -148,9 +143,7 @@ def watch(directory, combo, algorithm):
 
         frame_shape = jax.eval_shape(watch_render, *game_leaves)
         programs["render"] = {
-            **emit(
-                directory, "watch_render", watch_render, list(map(spec, game_leaves))
-            ),
+            **emit(directory, "watch_render", watch_render, list(map(spec, game_leaves))),
             "inputs": positions(carry_def, unwrap),
         }
 
@@ -213,14 +206,10 @@ def build_sebulba(directory, combo):
             environment_state=environment_state,
             carry=take(carry, 0, 1),
         )
-        rollout_state = actor_state.replace(
-            algorithm_state=algorithm_state, step=jnp.array(0)
-        )
+        rollout_state = actor_state.replace(algorithm_state=algorithm_state, step=jnp.array(0))
         rollout_state = racer.pit(call_key, rollout_state)
         num_steps = rollout_state.algorithm_state.step - algorithm_state.step
-        actor_state = rollout_state.replace(
-            algorithm_state=None, pit_state=None, step=None
-        )
+        actor_state = rollout_state.replace(algorithm_state=None, pit_state=None, step=None)
         algorithm_state = algorithm_state.replace(step=algorithm_state.step + num_steps)
         return algorithm_state, actor_state
 
@@ -235,20 +224,11 @@ def build_sebulba(directory, combo):
         return (*jax.tree.leaves(algorithm_state), *jax.tree.leaves(actor_state))
 
     def rollout_body(algorithm_state, actor_state, key):
-        rollout_state = actor_state.replace(
-            algorithm_state=algorithm_state, step=jnp.array(0)
-        )
+        rollout_state = actor_state.replace(algorithm_state=algorithm_state, step=jnp.array(0))
         initial_step = rollout_state.algorithm_state.step
         (rollout_state, transitions), logs = unroll(rollout_state, key)
-        actor_state = rollout_state.replace(
-            algorithm_state=None, pit_state=None, step=None
-        )
-        return (
-            actor_state,
-            transitions,
-            rollout_state.algorithm_state.step - initial_step,
-            logs,
-        )
+        actor_state = rollout_state.replace(algorithm_state=None, pit_state=None, step=None)
+        return actor_state, transitions, rollout_state.algorithm_state.step - initial_step, logs
 
     transitions_shape = jax.eval_shape(
         lambda algorithm_state, actor_state: rollout_body(
@@ -318,9 +298,7 @@ DATASET_FIELDS = ("obs", "next_obs", "action", "reward", "terminated", "truncate
 def dataset_specs(track):
     header = json.loads((DATA / f"{track}.json").read_text())
     return header, [
-        jax.ShapeDtypeStruct(
-            tuple(header["fields"][name]["shape"]), header["fields"][name]["dtype"]
-        )
+        jax.ShapeDtypeStruct(tuple(header["fields"][name]["shape"]), header["fields"][name]["dtype"])
         for name in DATASET_FIELDS
     ]
 
@@ -378,16 +356,12 @@ def build_quadinaros(directory, combo):
     def evaluate_call(*args):
         state = jax.tree.unflatten(treedef, args[:-1])
         environment = template.environment
-        num_steps = (
-            combo["evaluation_steps"] * environment.num_envs * environment.num_agents
-        )
+        num_steps = combo["evaluation_steps"] * environment.num_envs * environment.num_agents
         _, logs = evaluate(state, wrap(args[-1]), num_steps)
         return summary(logs)
 
     with unconstrained():
-        fit_program = emit(
-            directory, "fit", fit, [*map(spec, leaves), *data_specs, KEY]
-        )
+        fit_program = emit(directory, "fit", fit, [*map(spec, leaves), *data_specs, KEY])
     manifest = {
         "num_state": len(leaves),
         "state": describe(leaves),
@@ -396,9 +370,7 @@ def build_quadinaros(directory, combo):
         "dataset_header": header,
         "init": emit(directory, "init", init, [KEY, *data_specs]),
         "fit": fit_program,
-        "evaluate": emit(
-            directory, "evaluate", evaluate_call, [*map(spec, leaves), KEY]
-        ),
+        "evaluate": emit(directory, "evaluate", evaluate_call, [*map(spec, leaves), KEY]),
         "batch_size": template.batch_size,
         "evaluation_every": combo["evaluation_every"],
         "loss": "loss" in combo,
@@ -406,11 +378,7 @@ def build_quadinaros(directory, combo):
     return manifest, template.algorithm
 
 
-BUILDERS = {
-    "anakin": build_anakin,
-    "sebulba": build_sebulba,
-    "quadinaros": build_quadinaros,
-}
+BUILDERS = {"anakin": build_anakin, "sebulba": build_sebulba, "quadinaros": build_quadinaros}
 
 
 def identity(combo):
