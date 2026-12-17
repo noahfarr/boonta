@@ -48,10 +48,9 @@ class Quadinaros:
             )
         if self.pool_size is None or (size is not None and self.pool_size > size):
             self.pool_size = size
-        self.streamed = size is None or self.pool_size < size
-        self.drawn = 0
+        self.num_sampled = 0
 
-    def place(self, key: Key) -> Trajectory:
+    def load_pool(self, key: Key) -> Trajectory:
         pool = self.dataset.sample(key, self.pool_size)
         num_shards = jax.sharding.get_abstract_mesh().shape["data"]
         if self.num_samples % num_shards:
@@ -89,8 +88,8 @@ class Quadinaros:
             return self.pit(call_key, state)
 
         pool_key, key = jax.random.split(key)
-        pool = self.place(pool_key)
-        self.drawn = 0
+        pool = self.load_pool(pool_key)
+        self.num_sampled = 0
         shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, pool)
         partition_spec = get_partition_spec(shapes)
         return jax.jit(
@@ -185,11 +184,13 @@ class Quadinaros:
         return state
 
     def train(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
-        if self.streamed and self.drawn >= self.pool_size:
-            state = state.replace(pool=self.place(jax.random.fold_in(key, 1)))
-            self.drawn = 0
+        if self.pool_size != self.dataset.size and self.num_sampled >= self.pool_size:
+            state = state.replace(pool=self.load_pool(jax.random.fold_in(key, 1)))
+            self.num_sampled = 0
         result = self.learn(state, key, num_steps)
-        self.drawn += num_steps // self.batch_size * self.num_updates * self.num_samples
+        self.num_sampled += (
+            num_steps // self.batch_size * self.num_updates * self.num_samples
+        )
         return result
 
     @partial(jax.jit, static_argnums=(0, 3))
