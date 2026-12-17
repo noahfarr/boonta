@@ -51,7 +51,7 @@ def supplied(variable):
     return (
         None
         if path and Path(path).exists()
-        else f"needs a ROM at ${variable}, which is not committed"
+        else f"needs ${variable} set to a file that is not committed"
     )
 
 
@@ -129,6 +129,19 @@ def fineweb_dataset(directory):
     ]
 
 
+def kinetix_dataset(directory):
+    return [
+        f"dataset.dataset_id={os.environ['BOONTA_KINETIX_DATASET']}",
+        "dataset.kwargs.shards=1",
+        "podracer.pool_size=64",
+        "recipe.features=16",
+        "recipe.num_layers=1",
+        "recipe.num_heads=2",
+        "recipe.actor_depth=1",
+        "recipe.actor_width=16",
+    ]
+
+
 MINATAR = "gymnax/minatar/breakout"
 HOPPER = "brax/mujoco/hopper"
 
@@ -198,6 +211,12 @@ CASES = [
     ("recurrent_grpo", "dune_sea/wordle", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_grpo", "dune_sea/guess_number", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_bc", "fineweb", None, fineweb_dataset),
+    (
+        "recurrent_bc",
+        "kinetix/kinetix",
+        installed("kinetix") or supplied("BOONTA_KINETIX_DATASET"),
+        kinetix_dataset,
+    ),
     (
         "flow_grpo",
         "libero/libero_spatial/task_0",

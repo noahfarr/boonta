@@ -32,7 +32,13 @@ A sample is a single transition, so `length` is 1 and `size` is the dataset's nu
 
 ## Kinetix
 
-[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. A sample is a whole trajectory, so `length` is its number of actions, and `size` is the manager's number of trajectories. `sample` joins the manager's batches until it has `num_samples` trajectories, and renders observations from their stored environment states on the device. The manager shuffles on its own, so the key is unused. The `recurrent_bc` recipe for Kinetix uses it with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder.
+[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. A sample is a whole trajectory, so `length` is its number of actions, and `size` is the manager's number of trajectories. `sample` joins the manager's batches until it has `num_samples` trajectories, and renders observations from their stored environment states on the device. The manager shuffles on its own, so the key is unused. The `recurrent_bc` recipe for Kinetix uses it with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder, and streams it in pools of 2048 trajectories:
+
+```bash
+uv run boonta train algorithm=recurrent_bc environment=kinetix/kinetix dataset.dataset_id=<shard folder>
+```
+
+Its smoke test runs when `BOONTA_KINETIX_DATASET` points at a shard folder.
 
 ## FineWeb
 
