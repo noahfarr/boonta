@@ -80,6 +80,9 @@ recipe(
             "environment": {
                 "num_envs": 32,
             },
+            "podracer": {
+                "num_updates": 64,
+            },
             "num_steps": 256_000_000,
         },
         "gymnasium/mujoco": {

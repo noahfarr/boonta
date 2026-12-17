@@ -473,6 +473,15 @@ def test_quadinaros_updates_the_dataset_once_per_train_call_and_closes_it():
     assert dataset.closed
 
 
+def test_quadinaros_runs_num_updates_updates_per_batch():
+    podracer = on_quadinaros(num_updates=3)
+    assert podracer.batch_size == 3 * 16
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
+    assert float(state.algorithm_state.version) == 6.0
+    assert int(state.step) == 2 * 3 * 16
+
+
 def test_quadinaros_pit_steers_the_data():
     class Steer(Pit):
         def __call__(self, key, state):
