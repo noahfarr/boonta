@@ -589,6 +589,19 @@ def test_history_shows_the_last_action_and_reward_and_forgets_them_at_a_boundary
     )
 
 
+def test_a_gymnax_game_truncates_at_its_time_limit():
+    from boonta.environments import gymnax
+
+    freeway = gymnax.make("Freeway-MinAtar", params={"max_steps_in_episode": 5})
+    state, timestep = freeway.init(jax.random.key(0))
+    timesteps = []
+    for key in jax.random.split(jax.random.key(1), 5):
+        state, timestep = freeway.step(key, state, jnp.asarray(0))
+        timesteps.append(timestep)
+    assert [bool(t.truncated) for t in timesteps] == [False] * 4 + [True]
+    assert not any(bool(t.terminated) for t in timesteps)
+
+
 def test_every_wrapper_reports_the_time_limit_of_the_game_it_wraps():
     from boonta.environments import gymnax
 
