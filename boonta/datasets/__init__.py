@@ -1,5 +1,5 @@
 from . import fineweb, kinetix, minari
-from .dataset import Dataset, DatasetState
+from .dataset import Dataset
 
 registry = {
     "fineweb": fineweb.FineWeb,
@@ -15,7 +15,6 @@ def make(namespace, dataset_id, **kwargs):
 
 __all__ = [
     "Dataset",
-    "DatasetState",
     "fineweb",
     "kinetix",
     "make",

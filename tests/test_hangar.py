@@ -81,7 +81,7 @@ def hopper_dataset(directory):
 
 
 def hopper_pool(directory):
-    return hopper_dataset(directory) + ["dataset.kwargs.pool_size=64"]
+    return hopper_dataset(directory) + ["podracer.pool_size=64"]
 
 
 def kinetix_environment(env_id=None):
@@ -117,7 +117,7 @@ def fineweb_dataset(directory):
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
         f"dataset.dataset_id={path}",
-        "dataset.kwargs.pool_size=4",
+        "podracer.pool_size=4",
         "dataset.kwargs.length=16",
         "algorithm.batch_size=4",
         "recipe.vocab_size=32",

@@ -2,18 +2,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 import pytest
 from dummies import publish
-from jax.sharding import NamedSharding
-from jax.sharding import PartitionSpec as P
 from omegaconf import OmegaConf
 
 from boonta import datasets
 from boonta.datasets.kinetix import Kinetix
 from boonta.datasets.minari import Minari, convert, stack
-from boonta.utils import mesh
 
 LENGTHS = [5, 1, 7, 3]
 CONFIGS = Path(__file__).parents[1] / "hangar/config/dataset"
@@ -51,19 +47,18 @@ def archive(tmp_path, monkeypatch):
     return write
 
 
-def unsharded(dataset):
-    return jax.tree.map(lambda _: None, dataset.init())
+def rows(trajectory):
+    return jax.tree.map(lambda leaf: np.swapaxes(leaf, 0, 1), trajectory)
 
 
 def whole(archive, dict_obs=False):
-    return Minari(archive(dict_obs=dict_obs)).init().trajectories
+    dataset = Minari(archive(dict_obs=dict_obs))
+    return rows(dataset.sample(jax.random.key(0), dataset.size))
 
 
 def streamed(archive, dict_obs=False):
-    dataset = Minari(archive(dict_obs=dict_obs), pool_size=sum(LENGTHS) - 1)
-    pool = dataset.update(dataset.init(), jax.random.key(0), unsharded(dataset))
-    dataset.close()
-    return jax.device_get(pool.trajectories)
+    dataset = Minari(archive(dict_obs=dict_obs))
+    return rows(dataset.sample(jax.random.key(0), sum(LENGTHS) - 1))
 
 
 SOURCES = [whole, streamed]
@@ -126,35 +121,24 @@ def test_a_whole_dataset_matches_the_episodes_it_was_written_from(archive):
         assert got_leaf.dtype == expected_leaf.dtype
 
 
-@pytest.mark.parametrize("devices", [2, 4])
-def test_whole_datasets_trim_rows_to_the_device_count(devices, archive):
-    rows = sum(LENGTHS) // devices * devices
-    trajectories = Minari(archive(), num_devices=devices).init().trajectories
-    assert {len(leaf) for leaf in jax.tree.leaves(trajectories)} == {rows}
-
-
-def test_a_pool_as_large_as_the_dataset_loads_it_whole(archive):
-    dataset_id = archive()
+def test_asking_for_the_whole_dataset_or_more_returns_all_of_it_once(archive):
+    dataset = Minari(archive())
+    assert dataset.size == sum(LENGTHS)
+    everything = dataset.sample(jax.random.key(0), dataset.size)
     jax.tree.map(
         np.testing.assert_array_equal,
-        Minari(dataset_id, pool_size=sum(LENGTHS)).init().trajectories,
-        Minari(dataset_id).init().trajectories,
+        everything,
+        dataset.sample(jax.random.key(1), dataset.size + 3),
     )
+    rewards = np.asarray(everything.timesteps.reward[1])
+    assert len(set(rewards.tolist())) == sum(LENGTHS)
 
 
-def test_a_streamed_pool_holds_distinct_transitions_placed_as_asked(archive):
-    dataset = Minari(archive(), pool_size=7, num_devices=2)
-    sharding = jax.tree.map(
-        lambda leaf: NamedSharding(mesh(2), P("data") if np.ndim(leaf) else P()),
-        dataset.init(),
-    )
-    pool = dataset.update(dataset.init(), jax.random.key(0), sharding).trajectories
-    dataset.close()
-
-    rewards = np.asarray(pool.timesteps.reward[:, 1])
-    assert len(rewards) == 6
-    assert len(set(rewards.tolist())) == 6
-    assert pool.timesteps.obs.sharding.spec == P("data")
+def test_a_smaller_sample_holds_distinct_transitions(archive):
+    pool = Minari(archive()).sample(jax.random.key(0), 7)
+    rewards = np.asarray(pool.timesteps.reward[1])
+    assert len(rewards) == 7
+    assert len(set(rewards.tolist())) == 7
 
 
 def runs(rewards):
@@ -168,9 +152,7 @@ def runs(rewards):
 
 @pytest.mark.parametrize("seed", range(4))
 def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
-    dataset = Minari(archive(MANY), pool_size=20)
-    pool = dataset.stage(jax.random.key(seed), unsharded(dataset)).trajectories
-    dataset.close()
+    pool = rows(Minari(archive(MANY)).sample(jax.random.key(seed), 20))
 
     found = runs(np.asarray(pool.timesteps.reward[:, 1]))
     *complete, (_, _) = found
@@ -183,66 +165,17 @@ def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
 
 
 def test_pools_depend_only_on_the_key(archive):
-    dataset = Minari(archive(MANY), pool_size=20)
-    sharding = unsharded(dataset)
-    stage = dataset.stage
+    dataset = Minari(archive(MANY))
     first, again, other = (
-        np.asarray(
-            stage(jax.random.key(seed), sharding).trajectories.timesteps.reward[:, 1]
-        )
+        np.asarray(dataset.sample(jax.random.key(seed), 20).timesteps.reward[1])
         for seed in (0, 0, 1)
     )
-    dataset.close()
 
     np.testing.assert_array_equal(first, again)
     assert not np.array_equal(first, other)
 
 
-def test_each_refresh_hands_over_the_pool_staged_the_one_before(archive):
-    dataset = Minari(archive(), pool_size=4)
-    sharding = unsharded(dataset)
-    first, second = jax.random.key(1), jax.random.key(2)
-
-    handed = [dataset.update(dataset.init(), first, sharding)]
-    handed.append(
-        dataset.update(handed[0].replace(cursor=np.int32(4)), second, sharding)
-    )
-    dataset.close()
-
-    jax.tree.map(
-        np.testing.assert_array_equal, handed[0], dataset.stage(first, sharding)
-    )
-    jax.tree.map(
-        np.testing.assert_array_equal,
-        handed[1],
-        dataset.stage(jax.random.fold_in(first, 1), sharding),
-    )
-
-
-def test_a_streamed_pool_is_kept_until_sample_has_drawn_all_of_it(archive):
-    dataset = Minari(archive(), pool_size=4)
-    sharding = unsharded(dataset)
-    state = dataset.update(dataset.init(), jax.random.key(0), sharding)
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 3))
-
-    state, _ = sample(state)
-    kept = dataset.update(state, jax.random.key(1), sharding)
-    state, _ = sample(kept)
-    refreshed = dataset.update(state, jax.random.key(2), sharding)
-    dataset.close()
-
-    assert int(kept.cursor) == 3
-    assert int(refreshed.cursor) == 0
-
-
-def test_close_stops_the_staging_thread(archive):
-    dataset = Minari(archive(), pool_size=4)
-    dataset.update(dataset.init(), jax.random.key(0), unsharded(dataset))
-    dataset.close()
-    assert dataset.executor._shutdown
-
-
-def test_the_config_hands_the_device_count_and_pool_size_to_the_dataset(monkeypatch):
+def test_the_config_hands_minari_only_its_dataset_id(monkeypatch):
     received = {}
     monkeypatch.setitem(
         datasets.registry,
@@ -254,7 +187,7 @@ def test_the_config_hands_the_device_count_and_pool_size_to_the_dataset(monkeypa
         {"dataset": OmegaConf.load(CONFIGS / "minari/mujoco/expert.yaml")},
     )
     datasets.make(**run.dataset)
-    assert received == {"num_devices": 2, "pool_size": 0}
+    assert received == {}
 
 
 TRAJECTORIES, STEPS, DIMS = 2, 6, 3
@@ -274,14 +207,14 @@ def manager():
         done=ENDS,
         env_state=np.zeros((TRAJECTORIES, STEPS, 1), np.float32),
     )
-    return SimpleNamespace(load_next_batch=lambda: batch, batch_size=TRAJECTORIES)
+    return SimpleNamespace(
+        load_next_batch=lambda: batch, batch_size=TRAJECTORIES, length=1
+    )
 
 
 def kinetix_sample():
     dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
-    return jax.jit(
-        lambda: dataset.sample(dataset.init(), jax.random.key(0), TRAJECTORIES)[1]
-    )()
+    return dataset.sample(jax.random.key(0), TRAJECTORIES)
 
 
 def test_kinetix_marks_starts_and_shifts_the_label_out_of_view():
@@ -295,61 +228,40 @@ def test_kinetix_marks_starts_and_shifts_the_label_out_of_view():
     assert length == Kinetix(manager(), render=None, batch_size=TRAJECTORIES).length
 
 
-def test_kinetix_packs_every_leaf_into_fewer_transfers_and_back():
+def test_kinetix_joins_the_managers_batches_into_as_many_samples_as_asked():
     dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
-    original = dataset.gather()
-    packed = dataset.serve()
-    assert len(packed) < len(jax.tree.leaves(original))
-    restored = dataset.unpack(
-        {name: jnp.asarray(value) for name, value in packed.items()}
+    assert dataset.size == TRAJECTORIES
+    actions = np.asarray(dataset.sample(jax.random.key(0), 3).actions)
+    assert actions.shape == (STEPS, 3, DIMS)
+    np.testing.assert_array_equal(actions[:, 2], actions[:, 0])
+
+
+def fineweb(tmp_path):
+    from boonta.datasets.fineweb import FineWeb
+
+    path = tmp_path / "train.bin"
+    np.arange(4096, dtype="<u2").tofile(path)
+    return FineWeb(str(path), length=8)
+
+
+def test_fineweb_samples_windows_of_consecutive_tokens(tmp_path):
+    dataset = fineweb(tmp_path)
+    batch = dataset.sample(jax.random.key(0), 5)
+    tokens = np.asarray(batch.timesteps.obs)
+    assert tokens.shape == (9, 5)
+    np.testing.assert_array_equal(np.diff(tokens, axis=0), 1)
+    np.testing.assert_array_equal(np.asarray(batch.actions), tokens[1:])
+    np.testing.assert_array_equal(np.asarray(batch.timesteps.terminated)[0], True)
+    length, *_ = batch.actions.shape
+    assert length == dataset.length
+    assert dataset.size is None
+
+
+def test_fineweb_samples_depend_only_on_the_key(tmp_path):
+    dataset = fineweb(tmp_path)
+    first, again, other = (
+        np.asarray(dataset.sample(jax.random.key(seed), 5).timesteps.obs)
+        for seed in (0, 0, 1)
     )
-    for want, got in zip(jax.tree.leaves(original), jax.tree.leaves(restored)):
-        assert want.dtype == got.dtype
-        np.testing.assert_array_equal(want, np.asarray(got))
-
-
-@pytest.mark.parametrize("num_samples", [TRAJECTORIES - 1, TRAJECTORIES + 1])
-def test_kinetix_refuses_a_count_it_cannot_serve(num_samples):
-    dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
-    with pytest.raises(AssertionError):
-        dataset.sample(dataset.init(), jax.random.key(0), num_samples)
-
-
-def test_fineweb_walks_through_its_pool_without_repeating_a_window(tmp_path):
-    from boonta.datasets.fineweb import FineWeb
-
-    path = tmp_path / "train.bin"
-    np.arange(4096, dtype="<u2").tofile(path)
-    dataset = FineWeb(str(path), length=8, pool_size=6, seed=0)
-    state = dataset.init()
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 2))
-    windows = []
-    for _ in range(4):
-        state, batch = sample(state)
-        windows.extend(map(tuple, np.asarray(batch.observations).T))
-        length, *_ = batch.actions.shape
-        assert length == dataset.length
-    first_pass, second_pass = windows[:6], windows[6:]
-    assert len(set(first_pass)) == 6
-    assert second_pass == first_pass[:2]
-    assert int(state.cursor) == 8
-
-
-def test_fineweb_keeps_its_pool_until_one_pass_is_drawn(tmp_path):
-    from boonta.datasets.fineweb import FineWeb
-
-    path = tmp_path / "train.bin"
-    np.arange(4096, dtype="<u2").tofile(path)
-    dataset = FineWeb(str(path), length=8, pool_size=6, seed=0)
-    sharding = jax.tree.map(lambda _: None, dataset.init())
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 4))
-
-    state, _ = sample(dataset.init())
-    kept = dataset.update(state, jax.random.key(1), sharding)
-    state, _ = sample(kept)
-    refreshed = dataset.update(state, jax.random.key(1), sharding)
-
-    assert int(kept.cursor) == 4
-    np.testing.assert_array_equal(kept.windows, dataset.init().windows)
-    assert int(refreshed.cursor) == 0
-    assert not np.array_equal(refreshed.windows, dataset.init().windows)
+    np.testing.assert_array_equal(first, again)
+    assert not np.array_equal(first, other)
