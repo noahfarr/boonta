@@ -54,14 +54,14 @@ class Gymnax(Environment):
     def step(
         self, key: Key, state: GymnaxState, action: Array
     ) -> tuple[GymnaxState, Timestep]:
-        obs, env_state, reward, done, info = self._env.step_env(
+        obs, env_state, reward, terminated, info = self._env.step_env(
             key, state.env_state, action, state.params
         )
         timestep = Timestep(
             obs=obs,
             reward=jnp.asarray(reward, jnp.result_type(reward)),
-            terminated=done,
-            truncated=jnp.zeros_like(done),
+            terminated=terminated,
+            truncated=self._env.is_truncated(env_state, state.params),
             info=jax.tree.map(lambda leaf: jnp.asarray(leaf, leaf.dtype), info),
         )
         return GymnaxState(env_state=env_state, params=state.params), timestep
