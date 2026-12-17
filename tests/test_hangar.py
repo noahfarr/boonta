@@ -80,7 +80,7 @@ def hopper_dataset(directory):
     return [f"dataset.dataset_id={dataset_id}", "algorithm.batch_size=64"]
 
 
-def hopper_pool(directory):
+def hopper_buffer(directory):
     return hopper_dataset(directory) + ["podracer.buffer_size=64"]
 
 
@@ -170,7 +170,7 @@ CASES = [
     ("reppo", HOPPER, installed("brax"), False),
     ("recurrent_sac", HOPPER, installed("brax"), False),
     ("bc", HOPPER, installed("brax"), hopper_dataset),
-    ("bc", HOPPER, installed("brax"), hopper_pool),
+    ("bc", HOPPER, installed("brax"), hopper_buffer),
     ("iql", HOPPER, installed("brax"), hopper_dataset),
     ("bc", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
     ("iql", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),

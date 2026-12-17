@@ -63,13 +63,13 @@ class Quadinaros:
             state = state.replace(pit_state=self.pit.init(pit_key, state))
             return self.pit(call_key, state)
 
-        pool_key, key = jax.random.split(key)
+        buffer_key, key = jax.random.split(key)
         num_shards = jax.sharding.get_abstract_mesh().shape["data"]
         num_rows = min(
             n for n in (self.buffer_size, self.dataset.size) if n is not None
         )
         buffer = jax.device_put(
-            self.dataset.sample(pool_key, num_rows // num_shards * num_shards),
+            self.dataset.sample(buffer_key, num_rows // num_shards * num_shards),
             P(None, "data"),
         )
         shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, buffer)

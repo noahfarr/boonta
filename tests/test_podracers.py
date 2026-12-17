@@ -472,7 +472,7 @@ def test_quadinaros_loads_a_dataset_that_fits_once_and_closes_it():
     assert dataset.closed
 
 
-def test_quadinaros_refreshes_its_pool_before_training_past_each_pools_worth():
+def test_quadinaros_refreshes_its_buffer_before_training_past_each_buffers_worth():
     dataset = ledger()
     podracer = on_quadinaros(dataset=dataset, buffer_size=48)
     state = podracer.init(jax.random.key(0))
@@ -499,7 +499,7 @@ def test_quadinaros_refreshes_as_often_however_training_is_split(batches_per_cal
     assert len(dataset.requests) == 3
 
 
-def test_quadinaros_trims_its_pool_to_split_evenly_over_the_devices():
+def test_quadinaros_sizes_its_buffer_to_split_evenly_over_the_devices():
     podracer = on_quadinaros(buffer_size=47)
     state = podracer.init(jax.random.key(0))
     _, rows, *_ = state.buffer.actions.shape
@@ -542,7 +542,7 @@ def test_quadinaros_pit_steers_the_data():
     np.testing.assert_array_equal(np.asarray(logs["reader/seen"]), [0.0, 1.0, 2.0])
 
 
-def test_quadinaros_streams_a_pool_of_episodes(tmp_path, monkeypatch):
+def test_quadinaros_streams_a_buffer_of_episodes(tmp_path, monkeypatch):
     monkeypatch.setenv("MINARI_DATASETS_PATH", str(tmp_path))
     dataset_id = publish(recordings(demonstrations(Dial(), jax.random.key(0), 8)))
     dataset = Minari(dataset_id)

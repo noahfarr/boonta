@@ -151,7 +151,7 @@ def runs(rewards):
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
+def test_a_sample_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
     samples = rows(Minari(archive(MANY)).sample(jax.random.key(seed), 20))
 
     found = runs(np.asarray(samples.timesteps.reward[:, 1]))
@@ -164,7 +164,7 @@ def test_a_pool_is_whole_episodes_with_only_the_last_cut_short(seed, archive):
     assert len({owner for owner, _ in found}) == len(found)
 
 
-def test_pools_depend_only_on_the_key(archive):
+def test_samples_depend_only_on_the_key(archive):
     dataset = Minari(archive(MANY))
     first, again, other = (
         np.asarray(dataset.sample(jax.random.key(seed), 20).timesteps.reward[1])
