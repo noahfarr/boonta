@@ -8,6 +8,8 @@ DatasetState = PyTree
 
 
 class Dataset(Protocol):
+    length: int
+
     def init(self) -> DatasetState: ...
 
     def update(
@@ -15,7 +17,7 @@ class Dataset(Protocol):
     ) -> DatasetState: ...
 
     def sample(
-        self, state: DatasetState, key: Key, batch_shape: tuple[int, ...]
+        self, state: DatasetState, key: Key, num_samples: int
     ) -> tuple[DatasetState, Trajectory]: ...
 
     def close(self) -> None: ...

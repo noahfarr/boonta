@@ -6,12 +6,12 @@ A dataset is a fixed set of recorded transitions that the [`quadinaros`](../podr
 | --- | --- | --- |
 | `init()` | once, on the host | returns the dataset state |
 | `update(state, key, sharding)` | on the host, once per `train` call | returns the state to sample from next, refreshed when the dataset decides it is due |
-| `sample(state, key, batch_shape)` | inside the jitted training scan | returns the next state and a batch as a `Trajectory` |
+| `sample(state, key, num_samples)` | inside the jitted training scan | returns the next state and a batch as a `Trajectory` |
 | `close()` | at the end of the run | stops any background work |
 
 The state rides inside the podracer state and is split across devices along the batch. So tag the fields of a state dataclass with `metadata={"partition_spec": P("data")}`. `sample` must be pure JAX, because it runs inside `jax.jit`. `update` runs outside it, just before each `train` call's jitted scan. A dataset that refreshes its data decides when itself, from what its state says it has served, so how training is split into `train` calls does not matter: `FineWeb` and a streamed `Minari` refresh once `sample` has drawn as many items as the pool holds, and return the state unchanged before that.
 
-A batch is a `Trajectory(timesteps, actions, aux)`, the same shape online algorithms see, with time on axis 0 and batch on axis 1. `timesteps` has `T + 1` steps with `terminated[0]` set at episode starts, and `actions` holds the `T` actions taken.
+A batch is a `Trajectory(timesteps, actions, aux)`, the same shape online algorithms see, with time on axis 0 and batch on axis 1. `timesteps` has `T + 1` steps with `terminated[0]` set at episode starts, and `actions` holds the `T` actions taken. `sample` draws `num_samples` of them along the batch axis, and the dataset decides what one is: a dataset exposes `length`, its `T`, the steps in one sample. `Minari`'s is 1, a single transition, and `FineWeb`'s is the window's `length`. Quadinaros counts `num_samples × length` steps per update.
 
 ## Minari
 
@@ -36,11 +36,11 @@ kwargs:
 - `0`, or at least the dataset's size, loads every transition once. `update` returns the state unchanged.
 - A smaller number streams. The first `update`, and every one after `sample` has drawn as many transitions as the pool holds, returns a new pool of that many transitions, made of whole random episodes with only the last one cut short. A background thread stages the next pool while the current one trains. Pools depend only on the keys `update` receives.
 
-Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `sample` draws single transitions uniformly, so `batch_shape` must be `(batch,)`. `update` replaces the whole state, so a `pit` that writes into a streamed pool loses the write at the next refresh.
+Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `sample` draws single transitions uniformly, so its `length` is 1. `update` replaces the whole state, so a `pit` that writes into a streamed pool loses the write at the next refresh.
 
 ## Kinetix
 
-[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. Its state is empty. Each `sample` pulls the manager's next batch onto the device through `io_callback` and renders observations from the stored environment states. Batches are whole trajectories, so `batch_shape` must be `(batch_size, length)` as the manager yields them. It is used by the `recurrent_bc` recipe for Kinetix with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder.
+[`kinetix.py`](kinetix.py) reads Kinetix trajectory shards through Kinetix's own `TrajectoryDatasetManager`. Its state is empty. Each `sample` pulls the manager's next batch onto the device through `io_callback` and renders observations from the stored environment states. Batches are whole trajectories of the manager's fixed size, so `num_samples` must equal its `batch_size`, and `length` is the trajectories' number of actions. It is used by the `recurrent_bc` recipe for Kinetix with `dataset=kinetix/offline_m` or `dataset=kinetix/offline_s`, which need `dataset.dataset_id` set to the shard folder.
 
 ## Add a dataset
 
@@ -55,6 +55,8 @@ Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `
    class Episodes:
        def __init__(self, trajectories: Trajectory):
            self.trajectories = trajectories
+           leaf, *_ = jax.tree.leaves(trajectories.actions)
+           _, self.length, *_ = leaf.shape
 
        def init(self) -> EpisodesState:
            return EpisodesState(self.trajectories)
@@ -62,10 +64,9 @@ Both trim the rows to a multiple of `num_devices`, so the state splits evenly. `
        def update(self, state, key, sharding) -> EpisodesState:
            return state
 
-       def sample(self, state, key, batch_shape):
-           batch_size, *_ = batch_shape
+       def sample(self, state, key, num_samples):
            count, *_ = state.trajectories.actions.shape
-           index = jax.random.randint(key, (batch_size,), 0, count)
+           index = jax.random.randint(key, (num_samples,), 0, count)
            return state, jax.tree.map(
                lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
            )

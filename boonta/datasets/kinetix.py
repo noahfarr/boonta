@@ -105,12 +105,11 @@ class Kinetix:
         pass
 
     def sample(
-        self, state: KinetixState, key: Key, batch_shape: tuple[int, ...]
+        self, state: KinetixState, key: Key, num_samples: int
     ) -> tuple[KinetixState, Trajectory]:
-        assert tuple(batch_shape) == (self.batch_size, self.length), (
-            f"Quadinaros asks for batch_shape {tuple(batch_shape)}, but the "
-            f"manager yields ({self.batch_size}, {self.length}) trajectories "
-            f"of fixed length. Set batch_shape to match."
+        assert num_samples == self.batch_size, (
+            f"Quadinaros asks for {num_samples} samples, but the manager yields "
+            f"{self.batch_size} trajectories at a time. Set num_samples to match."
         )
         del key
         return state, self.weave(

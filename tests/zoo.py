@@ -241,10 +241,10 @@ def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
-def offline(algorithm, environment, dataset, batch_shape, num_envs=16):
+def offline(algorithm, environment, dataset, num_samples, num_envs=16):
     jax.set_mesh(mesh(1))
     return quadinaros.Quadinaros(
-        algorithm, wrap(environment, num_envs), dataset, batch_shape=batch_shape
+        algorithm, wrap(environment, num_envs), dataset, num_samples=num_samples
     )
 
 
@@ -634,7 +634,7 @@ def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(flatten(demonstrations(environment, jax.random.key(7), 256)))
-    return offline(algorithm, environment, dataset, (batch_size,))
+    return offline(algorithm, environment, dataset, batch_size)
 
 
 def iql(environment, batch_size=64, auxiliary_losses=()):
@@ -651,7 +651,7 @@ def iql(environment, batch_size=64, auxiliary_losses=()):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(flatten(demonstrations(environment, jax.random.key(7), 256)))
-    return offline(algorithm, environment, dataset, (batch_size,))
+    return offline(algorithm, environment, dataset, batch_size)
 
 
 def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
@@ -664,4 +664,4 @@ def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(demonstrations(environment, jax.random.key(7), 256))
-    return offline(algorithm, environment, dataset, (batch_size, environment.shortest))
+    return offline(algorithm, environment, dataset, batch_size)
