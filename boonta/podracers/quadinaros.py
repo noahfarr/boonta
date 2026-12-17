@@ -46,21 +46,6 @@ class Quadinaros:
                 "to hold at a time."
             )
 
-    def load_pool(self, key: Key) -> Trajectory:
-        pool = self.dataset.sample(key, self.pool_size or self.dataset.size)
-        num_shards = jax.sharding.get_abstract_mesh().shape["data"]
-        leaf, *_ = jax.tree.leaves(pool.actions)
-        _, rows, *_ = leaf.shape
-        rows = rows // num_shards * num_shards
-        if rows < num_shards:
-            raise ValueError(
-                f"Expected a pool of at least {num_shards} samples, one for each "
-                f"device of the data axis, got {rows}."
-            )
-        return jax.device_put(
-            jax.tree.map(lambda leaf: leaf[:, :rows], pool), P(None, "data")
-        )
-
     def init(self, key: Key) -> QuadinarosState:
         def init_fn(key: Key, pool: Trajectory) -> QuadinarosState:
             environment_key, algorithm_key, pit_key = jax.random.split(key, 3)
@@ -79,7 +64,12 @@ class Quadinaros:
             return self.pit(call_key, state)
 
         pool_key, key = jax.random.split(key)
-        pool = self.load_pool(pool_key)
+        num_shards = jax.sharding.get_abstract_mesh().shape["data"]
+        num_rows = min(n for n in (self.pool_size, self.dataset.size) if n is not None)
+        pool = jax.device_put(
+            self.dataset.sample(pool_key, num_rows // num_shards * num_shards),
+            P(None, "data"),
+        )
         shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, pool)
         partition_spec = get_partition_spec(shapes)
         return jax.jit(
@@ -185,7 +175,10 @@ class Quadinaros:
             step = int(state.step)
             next_step = step + num_steps // self.batch_size * self.batch_size
             if next_step // pool_steps > step // pool_steps:
-                state = state.replace(pool=self.load_pool(jax.random.fold_in(key, 1)))
+                leaf, *_ = jax.tree.leaves(state.pool.actions)
+                _, num_rows, *_ = leaf.shape
+                pool = self.dataset.sample(jax.random.fold_in(key, 1), num_rows)
+                state = state.replace(pool=jax.device_put(pool, P(None, "data")))
         return self.learn(state, key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))
