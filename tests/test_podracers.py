@@ -58,7 +58,7 @@ def on_quadinaros(algorithm=None, environment=None, dataset=None, **hooks):
     )
     jax.set_mesh(mesh(2))
     return quadinaros.Quadinaros(
-        algorithm or Probe(), environment, dataset, batch_shape=(16,), **hooks
+        algorithm or Probe(), environment, dataset, num_samples=16, **hooks
     )
 
 
@@ -444,6 +444,7 @@ def test_sebulba_rejects_populations():
 class Ledger:
     def __init__(self, dataset):
         self.dataset = dataset
+        self.length = dataset.length
         self.updates = 0
         self.closed = False
 
@@ -454,8 +455,8 @@ class Ledger:
         self.updates += 1
         return state
 
-    def sample(self, state, key, batch_shape):
-        return self.dataset.sample(state, key, batch_shape)
+    def sample(self, state, key, num_samples):
+        return self.dataset.sample(state, key, num_samples)
 
     def close(self):
         self.closed = True
@@ -551,11 +552,11 @@ def sharded_sebulba(algorithm, environment, num_envs, num_steps):
 
 
 def sharded_quadinaros(
-    algorithm, environment, dataset, batch_shape, num_envs=16, model=1
+    algorithm, environment, dataset, num_samples, num_envs=16, model=1
 ):
     jax.set_mesh(mesh(4, model=model))
     return quadinaros.Quadinaros(
-        algorithm, zoo.wrap(environment, num_envs), dataset, batch_shape=batch_shape
+        algorithm, zoo.wrap(environment, num_envs), dataset, num_samples=num_samples
     )
 
 

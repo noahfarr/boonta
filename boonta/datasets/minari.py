@@ -17,6 +17,8 @@ class MinariState:
 
 
 class Minari:
+    length = 1
+
     def __init__(self, dataset_id: str, pool_size: int = 0, num_devices: int = 1):
         import minari
 
@@ -65,16 +67,11 @@ class Minari:
         self.executor.shutdown(wait=True, cancel_futures=True)
 
     def sample(
-        self, state: MinariState, key: Key, batch_shape: tuple[int, ...]
+        self, state: MinariState, key: Key, num_samples: int
     ) -> tuple[MinariState, Trajectory]:
-        assert len(batch_shape) == 1, (
-            f"Minari samples single transitions, so batch_shape must be "
-            f"(batch,), got {batch_shape}."
-        )
         leaf, *_ = jax.tree.leaves(state.trajectories)
         size, *_ = leaf.shape
-        index = jax.random.randint(key, batch_shape, 0, size)
-        num_samples, *_ = batch_shape
+        index = jax.random.randint(key, (num_samples,), 0, size)
         return state.replace(cursor=state.cursor + num_samples), jax.tree.map(
             lambda x: jnp.swapaxes(x[index], 0, 1), state.trajectories
         )

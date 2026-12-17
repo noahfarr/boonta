@@ -1,4 +1,3 @@
-import math
 from dataclasses import dataclass, field
 from functools import partial
 
@@ -35,12 +34,9 @@ class Quadinaros:
     algorithm: Algorithm
     environment: Environment
     dataset: Dataset
-    batch_shape: tuple[int, ...]
+    num_samples: int
     num_updates: int = 1
     pit: Pit = field(default_factory=Pit)
-
-    def __post_init__(self):
-        self.batch_shape = tuple(self.batch_shape)
 
     def init(self, key: Key) -> QuadinarosState:
         def init_fn(key: Key, dataset_state: DatasetState) -> QuadinarosState:
@@ -97,7 +93,7 @@ class Quadinaros:
 
     @property
     def batch_size(self) -> int:
-        return self.num_updates * math.prod(self.batch_shape)
+        return self.num_updates * self.num_samples * self.dataset.length
 
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
@@ -113,7 +109,7 @@ class Quadinaros:
         def step(state: QuadinarosState, key: Key) -> QuadinarosState:
             update_key, sample_key, pit_key, call_key = jax.random.split(key, 4)
             dataset_state, trajectory = self.dataset.sample(
-                state.dataset_state, sample_key, self.batch_shape
+                state.dataset_state, sample_key, self.num_samples
             )
             trajectory = jax.lax.with_sharding_constraint(trajectory, P(None, "data"))
             algorithm_state = self.algorithm.update(
@@ -125,7 +121,7 @@ class Quadinaros:
             state = state.replace(
                 algorithm_state=algorithm_state,
                 dataset_state=dataset_state,
-                step=state.step + math.prod(self.batch_shape),
+                step=state.step + self.num_samples * self.dataset.length,
                 pit_state=pit_state,
             )
             return self.pit(call_key, state)

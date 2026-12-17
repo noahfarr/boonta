@@ -395,6 +395,8 @@ class EpisodesState:
 class Episodes:
     def __init__(self, trajectories: Trajectory):
         self.trajectories = trajectories
+        leaf, *_ = jax.tree.leaves(trajectories.actions)
+        _, self.length, *_ = leaf.shape
 
     def init(self) -> EpisodesState:
         return EpisodesState(self.trajectories)
@@ -402,10 +404,9 @@ class Episodes:
     def update(self, state, key, sharding) -> EpisodesState:
         return state
 
-    def sample(self, state, key, batch_shape):
-        batch_size, *_ = batch_shape
+    def sample(self, state, key, num_samples):
         count, *_ = state.trajectories.actions.shape
-        index = jax.random.randint(key, (batch_size,), 0, count)
+        index = jax.random.randint(key, (num_samples,), 0, count)
         return state, jax.tree.map(
             lambda leaf: jnp.swapaxes(leaf[index], 0, 1), state.trajectories
         )

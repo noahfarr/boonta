@@ -155,9 +155,6 @@ recipe(
             "algorithm": {
                 "batch_size": 6,
             },
-            "podracer": {
-                "batch_shape": ["${algorithm.batch_size}", "${dataset.kwargs.length}"],
-            },
             "mesh": {
                 "num_devices": 1,
             },

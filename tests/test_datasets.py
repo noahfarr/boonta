@@ -223,7 +223,7 @@ def test_a_streamed_pool_is_kept_until_sample_has_drawn_all_of_it(archive):
     dataset = Minari(archive(), pool_size=4)
     sharding = unsharded(dataset)
     state = dataset.update(dataset.init(), jax.random.key(0), sharding)
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), (3,)))
+    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 3))
 
     state, _ = sample(state)
     kept = dataset.update(state, jax.random.key(1), sharding)
@@ -280,9 +280,7 @@ def manager():
 def kinetix_sample():
     dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
     return jax.jit(
-        lambda: dataset.sample(
-            dataset.init(), jax.random.key(0), (TRAJECTORIES, STEPS)
-        )[1]
+        lambda: dataset.sample(dataset.init(), jax.random.key(0), TRAJECTORIES)[1]
     )()
 
 
@@ -293,6 +291,8 @@ def test_kinetix_marks_starts_and_shifts_the_label_out_of_view():
     np.testing.assert_array_equal(
         np.swapaxes(np.asarray(trajectory.actions), 0, 1), action
     )
+    length, *_ = trajectory.actions.shape
+    assert length == Kinetix(manager(), render=None, batch_size=TRAJECTORIES).length
 
 
 def test_kinetix_packs_every_leaf_into_fewer_transfers_and_back():
@@ -308,11 +308,11 @@ def test_kinetix_packs_every_leaf_into_fewer_transfers_and_back():
         np.testing.assert_array_equal(want, np.asarray(got))
 
 
-@pytest.mark.parametrize("shape", [(TRAJECTORIES,), (TRAJECTORIES, STEPS - 1)])
-def test_kinetix_refuses_a_shape_it_cannot_serve(shape):
+@pytest.mark.parametrize("num_samples", [TRAJECTORIES - 1, TRAJECTORIES + 1])
+def test_kinetix_refuses_a_count_it_cannot_serve(num_samples):
     dataset = Kinetix(manager(), render=None, batch_size=TRAJECTORIES)
     with pytest.raises(AssertionError):
-        dataset.sample(dataset.init(), jax.random.key(0), shape)
+        dataset.sample(dataset.init(), jax.random.key(0), num_samples)
 
 
 def test_fineweb_walks_through_its_pool_without_repeating_a_window(tmp_path):
@@ -322,11 +322,13 @@ def test_fineweb_walks_through_its_pool_without_repeating_a_window(tmp_path):
     np.arange(4096, dtype="<u2").tofile(path)
     dataset = FineWeb(str(path), length=8, pool_size=6, seed=0)
     state = dataset.init()
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), (2, 8)))
+    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 2))
     windows = []
     for _ in range(4):
         state, batch = sample(state)
         windows.extend(map(tuple, np.asarray(batch.observations).T))
+        length, *_ = batch.actions.shape
+        assert length == dataset.length
     first_pass, second_pass = windows[:6], windows[6:]
     assert len(set(first_pass)) == 6
     assert second_pass == first_pass[:2]
@@ -340,7 +342,7 @@ def test_fineweb_keeps_its_pool_until_one_pass_is_drawn(tmp_path):
     np.arange(4096, dtype="<u2").tofile(path)
     dataset = FineWeb(str(path), length=8, pool_size=6, seed=0)
     sharding = jax.tree.map(lambda _: None, dataset.init())
-    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), (4, 8)))
+    sample = jax.jit(lambda state: dataset.sample(state, jax.random.key(0), 4))
 
     state, _ = sample(dataset.init())
     kept = dataset.update(state, jax.random.key(1), sharding)
