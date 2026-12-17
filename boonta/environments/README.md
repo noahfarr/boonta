@@ -37,6 +37,8 @@ A game with free parameters, such as Kinetix's levels, takes `update(state, key,
 
 A wrapper is an environment around another one. [`wrappers/`](wrappers) holds them all, for example `TimeLimit`, `RecordEpisodeStatistics` (logs `episode_statistics/episode_return`), `NormalizeReward` and `StickyAction`. A wrapper that keeps state of its own stores it in a subclass of `WrapperState`, as [`TimeLimit`](wrappers/time_limit.py) does.
 
+[`History`](wrappers/history.py) gives a policy what just happened. It turns each observation into `{"obs": obs, "action": action, "reward": reward}`, holding the action taken and the reward received on the step before, and zeros at the start of an episode. A recurrent network then sees the agent's own actions and rewards, as in-context RL and partially observed tasks need, and no algorithm has to pass them. The recipe pairs it with a feature extractor that embeds the three parts.
+
 `update` must reach the game through every wrapper. The default `Wrapper.update` and `Wrapper.action_mask` assume the wrapper owns a `WrapperState`. So a wrapper with no state of its own must pass the state straight through, as [`TransformReward`](wrappers/transform_reward.py) does:
 
 ```python
