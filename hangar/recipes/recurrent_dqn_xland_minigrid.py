@@ -128,6 +128,80 @@ recipe(
         "cell": "gru",
         "stack": "default",
     },
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 50_000_000,
+            "max": 1_000_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 1024,
+            "center": "${environment.num_envs}",
+        },
+        "algorithm.updates_per_step": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 16,
+            "center": "${algorithm.updates_per_step}",
+        },
+        "buffer.sample_batch_size": {
+            "distribution": "uniform_pow2",
+            "min": 32,
+            "max": 512,
+            "center": "${buffer.sample_batch_size}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.003,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.5,
+            "max": 50.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.9,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.tau": {
+            "distribution": "log_normal",
+            "min": 5e-4,
+            "max": 0.1,
+            "center": "${algorithm.tau}",
+        },
+        "recipe.exploration_end": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.1,
+            "center": "${recipe.exploration_end}",
+        },
+        "recipe.exploration_fraction": {
+            "distribution": "log_normal",
+            "min": 0.01,
+            "max": 0.5,
+            "center": "${recipe.exploration_fraction}",
+        },
+        "buffer.sample_sequence_length": {
+            "distribution": "uniform_pow2",
+            "min": 8,
+            "max": 64,
+            "center": "${buffer.sample_sequence_length}",
+        },
+        "cell.features": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 512,
+            "center": "${cell.features}",
+        },
+    },
     hyperparameters={
         "": {
             "cell": {
@@ -151,6 +225,13 @@ recipe(
             },
         },
         "xland_minigrid/minigrid": {
+            "search_space": {
+                "num_steps": {
+                    "distribution": "log_normal",
+                    "min": 500_000,
+                    "max": 10_000_000,
+                },
+            },
             "num_steps": 20_000_000,
         },
         "xland_minigrid/xland_minigrid": {

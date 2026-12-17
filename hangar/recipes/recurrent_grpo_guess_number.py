@@ -216,6 +216,44 @@ recipe(
     make,
     "recurrent_grpo",
     "dune_sea/guess_number",
+    search_space={
+        "algorithm.group_size": {
+            "distribution": "uniform_pow2",
+            "min": 2,
+            "max": 16,
+            "center": "${algorithm.group_size}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 16,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 4,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-6,
+            "max": 1e-4,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.clip_coefficient": {
+            "distribution": "uniform",
+            "min": 0.05,
+            "max": 0.5,
+            "center": "${algorithm.clip_coefficient}",
+        },
+    },
     hyperparameters={
         "": {
             "podracer": {

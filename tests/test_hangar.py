@@ -333,10 +333,23 @@ def test_a_sweep_seeds_each_trial_with_its_number(overrides, seed):
 
 
 def test_only_carbs_sweeps_the_search_space():
-    assert "search_space" not in configure("ppo", "gymnax/classic_control/cartpole")
     plain = configure("ippo", "dune_sea/connectx", "hydra.mode=MULTIRUN")
     assert len(plain.search_space) == 13
     assert plain.hydra.sweeper.params is None
+
+
+def test_an_environment_narrows_its_recipes_search_space():
+    compiled = configure("ppo", "gymnax/minatar/breakout").search_space
+    hosted = configure("ppo", "gymnasium/minatar/breakout").search_space
+    assert compiled["num_steps"]["max"] == 10_000_000
+    assert hosted["num_steps"]["max"] == 1_000_000
+    assert {
+        key: hosted["recipe.learning_rate"][key]
+        for key in ("distribution", "min", "max")
+    } == {
+        key: compiled["recipe.learning_rate"][key]
+        for key in ("distribution", "min", "max")
+    }
 
 
 @pytest.mark.skipif(bool(installed("carbs")), reason="needs carbs")

@@ -119,6 +119,74 @@ recipe(
     make,
     "pqn",
     "jaxtari",
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 5_000_000,
+            "max": 100_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 256,
+            "max": 4096,
+            "center": "${environment.num_envs}",
+        },
+        "podracer.rollout_length": {
+            "distribution": "uniform_pow2",
+            "min": 8,
+            "max": 128,
+            "center": "${podracer.rollout_length}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 32,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 8,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.003,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.5,
+            "max": 50.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.9,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.q_lambda": {
+            "distribution": "logit_normal",
+            "min": 0.3,
+            "max": 0.95,
+            "center": "${algorithm.q_lambda}",
+        },
+        "recipe.exploration_end": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.1,
+            "center": "${recipe.exploration_end}",
+        },
+        "recipe.exploration_fraction": {
+            "distribution": "log_normal",
+            "min": 0.01,
+            "max": 0.5,
+            "center": "${recipe.exploration_fraction}",
+        },
+    },
     hyperparameters={
         "": {
             "num_steps": 50_000_000,

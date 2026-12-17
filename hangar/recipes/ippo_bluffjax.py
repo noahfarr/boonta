@@ -93,6 +93,86 @@ recipe(
     make,
     "ippo",
     "bluffjax",
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 5_000_000,
+            "max": 100_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 256,
+            "max": 4096,
+            "center": "${environment.num_envs}",
+        },
+        "podracer.rollout_length": {
+            "distribution": "uniform_pow2",
+            "min": 8,
+            "max": 128,
+            "center": "${podracer.rollout_length}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 64,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 8,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.01,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.gae_lambda": {
+            "distribution": "logit_normal",
+            "min": 0.5,
+            "max": 0.99,
+            "center": "${algorithm.gae_lambda}",
+        },
+        "algorithm.clip_coefficient": {
+            "distribution": "uniform",
+            "min": 0.05,
+            "max": 0.5,
+            "center": "${algorithm.clip_coefficient}",
+        },
+        "algorithm.entropy_coefficient": {
+            "distribution": "log_normal",
+            "min": 1e-4,
+            "max": 0.3,
+            "center": "${algorithm.entropy_coefficient}",
+        },
+        "algorithm.value_coefficient": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 5.0,
+            "center": "${algorithm.value_coefficient}",
+        },
+        "recipe.features": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 1024,
+            "center": "${recipe.features}",
+        },
+        "recipe.layers": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 4,
+            "center": "${recipe.layers}",
+        },
+    },
     hyperparameters={
         "": {
             "podracer": {

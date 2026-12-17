@@ -128,6 +128,26 @@ recipe(
         "stack": "default",
         "dataset": "fineweb",
     },
+    search_space={
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-4,
+            "max": 0.003,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.weight_decay": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.3,
+            "center": "${recipe.weight_decay}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+    },
     hyperparameters={
         "fineweb": {
             "num_steps": 122_880_000,

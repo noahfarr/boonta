@@ -89,7 +89,9 @@ def recipe(
                     **settings,
                 }
                 if search_space is not None:
-                    config["search_space"] = search_space
+                    config["search_space"] = OmegaConf.to_container(
+                        OmegaConf.merge(search_space, settings.get("search_space", {}))
+                    )
 
                 store(
                     config,

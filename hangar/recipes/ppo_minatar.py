@@ -247,6 +247,23 @@ recipe(
             "num_steps": 20_000_000,
         },
         "gymnasium/minatar": {
+            "search_space": {
+                "num_steps": {
+                    "distribution": "log_normal",
+                    "min": 50_000,
+                    "max": 1_000_000,
+                },
+                "environment.num_envs": {
+                    "distribution": "uniform_pow2",
+                    "min": 4,
+                    "max": 64,
+                },
+                "podracer.rollout_length": {
+                    "distribution": "uniform_pow2",
+                    "min": 32,
+                    "max": 512,
+                },
+            },
             "num_steps": 500_000,
             "podracer": {
                 "rollout_length": 128,

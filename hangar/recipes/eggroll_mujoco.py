@@ -69,6 +69,38 @@ recipe(
     make,
     "eggroll",
     "brax/mujoco",
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 5_000_000,
+            "max": 100_000_000,
+            "center": "${num_steps}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.3,
+            "center": "${recipe.learning_rate}",
+        },
+        "algorithm.sigma": {
+            "distribution": "log_normal",
+            "min": 0.005,
+            "max": 0.5,
+            "center": "${algorithm.sigma}",
+        },
+        "algorithm.population_size": {
+            "distribution": "uniform_pow2",
+            "min": 16,
+            "max": 512,
+            "center": "${algorithm.population_size}",
+        },
+        "algorithm.rank": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 16,
+            "center": "${algorithm.rank}",
+        },
+    },
     hyperparameters={
         "": {
             "num_steps": 100_000_000,
