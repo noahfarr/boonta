@@ -506,7 +506,7 @@ def test_quadinaros_trims_its_pool_to_split_evenly_over_the_devices():
     assert rows == 46
 
 
-def test_quadinaros_refuses_an_endless_dataset_without_a_pool_size():
+def test_quadinaros_refuses_an_endless_dataset_without_a_buffer_size():
     dataset = ledger()
     dataset.size = None
     with pytest.raises(ValueError, match="buffer_size"):
