@@ -182,9 +182,9 @@ class Quadinaros:
         size = self.dataset.size
         if self.pool_size is not None and (size is None or self.pool_size < size):
             pool_steps = self.pool_size * self.dataset.length
-            start = int(state.step)
-            end = start + num_steps // self.batch_size * self.batch_size
-            if end // pool_steps > start // pool_steps:
+            step = int(state.step)
+            next_step = step + num_steps // self.batch_size * self.batch_size
+            if next_step // pool_steps > step // pool_steps:
                 state = state.replace(pool=self.load_pool(jax.random.fold_in(key, 1)))
         return self.learn(state, key, num_steps)
 
