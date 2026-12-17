@@ -36,6 +36,7 @@ class Quadinaros:
     environment: Environment
     dataset: Dataset
     batch_shape: tuple[int, ...]
+    num_updates: int = 1
     pit: Pit = field(default_factory=Pit)
 
     def __post_init__(self):
@@ -96,14 +97,14 @@ class Quadinaros:
 
     @property
     def batch_size(self) -> int:
-        return math.prod(self.batch_shape)
+        return self.num_updates * math.prod(self.batch_shape)
 
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
     def learn(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
-        num_updates = num_steps // self.batch_size
-        if num_updates < 1:
+        num_batches = num_steps // self.batch_size
+        if num_batches < 1:
             raise ValueError(
                 f"Expected num_steps ({num_steps}) to cover at least one update "
                 f"({self.batch_size} steps)."
@@ -124,7 +125,7 @@ class Quadinaros:
             state = state.replace(
                 algorithm_state=algorithm_state,
                 dataset_state=dataset_state,
-                step=state.step + self.batch_size,
+                step=state.step + math.prod(self.batch_shape),
                 pit_state=pit_state,
             )
             return self.pit(call_key, state)
@@ -132,7 +133,7 @@ class Quadinaros:
         partition_spec = jax.tree.map(
             lambda leaf: jax.typeof(leaf).sharding.spec, state
         )
-        keys = jax.random.split(key, num_updates)
+        keys = jax.random.split(key, num_batches * self.num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
                 auto_axes(step, out_sharding=partition_spec)(state, key),

@@ -30,11 +30,11 @@ Pick one with `podracer=sebulba` on the command line. Offline algorithms such as
 
 - `anakin`: `num_envs × rollout_length × num_agents`.
 - `sebulba`: the same, times the number of actor devices.
-- `quadinaros`: the product of `batch_shape`.
+- `quadinaros`: `num_updates` times the product of `batch_shape`, because each of its updates runs `num_updates` updates of the algorithm, each on a fresh batch.
 
 `train` rounds `num_steps` down to whole updates, `num_steps // batch_size` of them, and raises a `ValueError` if not even one fits. `evaluate` rounds `num_steps` down to whole steps of every environment, `num_steps // (num_envs × num_agents)` of them, with the same error. Either way `state.step` counts the steps that actually ran. `hangar/train.py` splits `num_steps` into `num_epochs` epochs of the same whole number of updates and passes each epoch's exact step count, so a run's epochs never round.
 
-The podracer counts steps into `state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds `batch_size` after every update.
+The podracer counts steps into `state.step`. The online podracers add `num_envs × num_agents` after every environment step. `quadinaros` adds the product of `batch_shape` after every update of the algorithm.
 
 ## Sharding
 
@@ -88,7 +88,7 @@ uv run boonta podracer=sebulba mesh.offset=2 mesh.num_devices=2
 
 ## quadinaros
 
-`quadinaros` trains from a [dataset](../datasets/README.md). `train` first calls `dataset.update` on the host, then runs `learn`, a jitted scan in which every update calls `dataset.sample` for a batch of `batch_shape`. The dataset state rides in the podracer state and is split across devices. A `pit` that rewrites `dataset_state` changes what the next update samples. `close` also closes the dataset.
+`quadinaros` trains from a [dataset](../datasets/README.md). `train` first calls `dataset.update` on the host, then runs `learn`, a jitted scan in which every update of the algorithm calls `dataset.sample` for a batch of `batch_shape`. One call trains `num_updates` of them (default 1). An offline update is small, often a single MLP step on 256 rows, so one per call leaves the GPU idle while the host dispatches the call and logs it. BC on HalfCheetah trains at 111k steps/s with one update per call and at 1.9M with 64, which its recipe uses. This is JAX-CORL's `n_jitted_updates` and Keras's `steps_per_execution`. The dataset state rides in the podracer state and is split across devices. A `pit` that rewrites `dataset_state` changes what the next update samples. `close` also closes the dataset.
 
 ## Several machines
 
