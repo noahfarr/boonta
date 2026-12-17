@@ -40,24 +40,15 @@ class Quadinaros:
     pit: Pit = field(default_factory=Pit)
 
     def __post_init__(self):
-        size = self.dataset.size
-        if self.pool_size is None and size is None:
+        if self.pool_size is None and self.dataset.size is None:
             raise ValueError(
                 "The dataset has no end, so set pool_size to how many samples "
                 "to hold at a time."
             )
-        if self.pool_size is None or (size is not None and self.pool_size > size):
-            self.pool_size = size
-        self.num_sampled = 0
 
     def load_pool(self, key: Key) -> Trajectory:
-        pool = self.dataset.sample(key, self.pool_size)
+        pool = self.dataset.sample(key, self.pool_size or self.dataset.size)
         num_shards = jax.sharding.get_abstract_mesh().shape["data"]
-        if self.num_samples % num_shards:
-            raise ValueError(
-                f"Expected num_samples ({self.num_samples}) to split evenly over "
-                f"the {num_shards} devices of the data axis."
-            )
         leaf, *_ = jax.tree.leaves(pool.actions)
         _, rows, *_ = leaf.shape
         rows = rows // num_shards * num_shards
@@ -89,7 +80,6 @@ class Quadinaros:
 
         pool_key, key = jax.random.split(key)
         pool = self.load_pool(pool_key)
-        self.num_sampled = 0
         shapes = jax.eval_shape(auto_axes(init_fn, out_sharding=P()), key, pool)
         partition_spec = get_partition_spec(shapes)
         return jax.jit(
@@ -139,6 +129,11 @@ class Quadinaros:
             )
 
         num_shards = jax.sharding.get_abstract_mesh().shape["data"]
+        if self.num_samples % num_shards:
+            raise ValueError(
+                f"Expected num_samples ({self.num_samples}) to split evenly over "
+                f"the {num_shards} devices of the data axis."
+            )
 
         def draw(pool: Trajectory, key: Key) -> Trajectory:
             leaf, *_ = jax.tree.leaves(pool.actions)
@@ -184,14 +179,14 @@ class Quadinaros:
         return state
 
     def train(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
-        if self.pool_size != self.dataset.size and self.num_sampled >= self.pool_size:
-            state = state.replace(pool=self.load_pool(jax.random.fold_in(key, 1)))
-            self.num_sampled = 0
-        result = self.learn(state, key, num_steps)
-        self.num_sampled += (
-            num_steps // self.batch_size * self.num_updates * self.num_samples
-        )
-        return result
+        size = self.dataset.size
+        if self.pool_size is not None and (size is None or self.pool_size < size):
+            pool_steps = self.pool_size * self.dataset.length
+            start = int(state.step)
+            end = start + num_steps // self.batch_size * self.batch_size
+            if end // pool_steps > start // pool_steps:
+                state = state.replace(pool=self.load_pool(jax.random.fold_in(key, 1)))
+        return self.learn(state, key, num_steps)
 
     @partial(jax.jit, static_argnums=(0, 3))
     @lox.spool

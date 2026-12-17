@@ -472,19 +472,31 @@ def test_quadinaros_loads_a_dataset_that_fits_once_and_closes_it():
     assert dataset.closed
 
 
-def test_quadinaros_refreshes_its_pool_once_training_has_drawn_all_of_it():
+def test_quadinaros_refreshes_its_pool_before_training_past_each_pools_worth():
     dataset = ledger()
     podracer = on_quadinaros(dataset=dataset, pool_size=48)
     state = podracer.init(jax.random.key(0))
     first = np.asarray(state.pool.timesteps.obs)
     state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
-    kept = np.asarray(state.pool.timesteps.obs)
-    state, _ = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
     assert dataset.pools == [48]
+    np.testing.assert_array_equal(np.asarray(state.pool.timesteps.obs), first)
+    state, _ = podracer.train(state, jax.random.key(2), 1 * podracer.batch_size)
+    assert dataset.pools == [48, 48]
+    assert not np.array_equal(np.asarray(state.pool.timesteps.obs), first)
     state, _ = podracer.train(state, jax.random.key(3), 1 * podracer.batch_size)
     assert dataset.pools == [48, 48]
-    np.testing.assert_array_equal(kept, first)
-    assert not np.array_equal(np.asarray(state.pool.timesteps.obs), first)
+
+
+@pytest.mark.parametrize("batches_per_call", [1, 2, 3])
+def test_quadinaros_refreshes_as_often_however_training_is_split(batches_per_call):
+    dataset = ledger()
+    podracer = on_quadinaros(dataset=dataset, pool_size=48)
+    state = podracer.init(jax.random.key(0))
+    for call in range(6 // batches_per_call):
+        state, _ = podracer.train(
+            state, jax.random.key(call), batches_per_call * podracer.batch_size
+        )
+    assert len(dataset.pools) == 3
 
 
 def test_quadinaros_trims_its_pool_to_split_evenly_over_the_devices():
