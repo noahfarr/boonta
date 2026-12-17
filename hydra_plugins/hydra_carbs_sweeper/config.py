@@ -43,7 +43,7 @@ class CarbsSweeperConf:
     max_failure_rate: float = 1.0
 
     seed: int = 0
-    num_random_samples: int = 4
+    num_random_samples: int = 8
     max_suggestion_cost: Optional[float] = None
     resample_frequency: int = 5
     num_candidates_for_suggestion_per_dim: int = 100
