@@ -61,6 +61,20 @@ recipe(
     "bc",
     ["brax/mujoco", "gymnasium/mujoco"],
     podracer="quadinaros",
+    search_space={
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.learning_rate}",
+        },
+        "algorithm.batch_size": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 1024,
+            "center": "${algorithm.batch_size}",
+        },
+    },
     hyperparameters={
         "": {
             "environment": {

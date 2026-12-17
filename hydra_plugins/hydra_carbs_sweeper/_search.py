@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from hydra._internal.core_plugins.basic_launcher import BasicLauncher
 from hydra.core.plugins import Plugins
 from hydra.core.utils import JobStatus
 from hydra.plugins.sweeper import Sweeper
@@ -126,6 +127,13 @@ class Search(Sweeper):
         self.launcher = Plugins.instance().instantiate_launcher(
             hydra_context=hydra_context, task_function=task_function, config=config
         )
+        if self.n_jobs > 1 and isinstance(self.launcher, BasicLauncher):
+            raise ValueError(
+                f"n_jobs={self.n_jobs} runs trials at the same time, but the basic "
+                "launcher runs them in this process, where they share Hydra's global "
+                "config and so each other's seeds and output dirs. Launch each trial "
+                "in its own process, e.g. with hydra/launcher=submitit_local."
+            )
 
     def build(self, sweep_dir: Path):
         from carbs import CARBS, CARBSParams, Param
@@ -183,6 +191,7 @@ class Search(Sweeper):
         best_value: Optional[float] = None
         best_params: Optional[Dict[str, Any]] = None
         remaining = self.n_trials
+        trials: List[Dict[str, Any]] = []
         completed = 0
         failures = 0
         aborted: List[Any] = []
@@ -207,14 +216,18 @@ class Search(Sweeper):
                 self.job_idx += 1
                 return suggestion, override, idx
 
-        def settle(suggestion: Dict[str, Any], ret: Any) -> None:
+        def settle(suggestion: Dict[str, Any], ret: Any, idx: int) -> None:
             nonlocal best_value, best_params, completed, failures
+            params = {name: suggestion[name] for name in self.params}
             with lock:
                 completed += 1
                 if ret is not None and ret.status == JobStatus.COMPLETED:
                     value = ret.return_value
                     score = float(value[self.metric])
                     cost = float(value[self.cost])
+                    trials.append(
+                        {"trial": idx, "score": score, "cost": cost, **params}
+                    )
                     carbs.observe(
                         ObservationInParam(input=suggestion, output=score, cost=cost)
                     )
@@ -224,6 +237,7 @@ class Search(Sweeper):
                         best_value, best_params = score, dict(suggestion)
                     return
                 failures += 1
+                trials.append({"trial": idx, "score": None, "cost": None, **params})
                 carbs.observe(
                     ObservationInParam(
                         input=suggestion, output=0.0, cost=0.0, is_failure=True
@@ -254,7 +268,7 @@ class Search(Sweeper):
                 except Exception:
                     log.exception("job %d failed to launch", idx)
                     ret = None
-                settle(suggestion, ret)
+                settle(suggestion, ret, idx)
 
         with ThreadPoolExecutor(max_workers=self.n_jobs) as pool:
             for future in [pool.submit(work) for _ in range(self.n_jobs)]:
@@ -264,10 +278,30 @@ class Search(Sweeper):
             if ret is not None and ret.status != JobStatus.COMPLETED:
                 _ = ret.return_value
 
+        groups: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+        for trial in trials:
+            if trial["score"] is not None:
+                key = tuple(trial[name] for name in self.params)
+                groups.setdefault(key, []).append(trial)
+        resampled = [group for group in groups.values() if len(group) > 1]
+        best_resampled = None
+        if resampled:
+            group = (max if maximize else min)(
+                resampled,
+                key=lambda group: sum(trial["score"] for trial in group) / len(group),
+            )
+            best_resampled = {
+                "value": sum(trial["score"] for trial in group) / len(group),
+                "scores": [trial["score"] for trial in group],
+                "trials": [trial["trial"] for trial in group],
+                "params": {name: group[0][name] for name in self.params},
+            }
         results = {
             "name": "carbs",
             "best_value": best_value,
             "best_params": best_params,
+            "best_resampled": best_resampled,
+            "trials": sorted(trials, key=lambda trial: trial["trial"]),
         }
         OmegaConf.save(
             OmegaConf.create(results), sweep_dir / "optimization_results.yaml"

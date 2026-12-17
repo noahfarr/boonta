@@ -63,6 +63,56 @@ recipe(
     make,
     "grpo",
     "dune_sea/chain_of_forks",
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 5_000_000,
+            "max": 100_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 2048,
+            "center": "${environment.num_envs}",
+        },
+        "algorithm.group_size": {
+            "distribution": "uniform_pow2",
+            "min": 2,
+            "max": 32,
+            "center": "${algorithm.group_size}",
+        },
+        "algorithm.num_minibatches": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 64,
+            "center": "${algorithm.num_minibatches}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 8,
+            "center": "${algorithm.update_epochs}",
+        },
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.01,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "algorithm.clip_coefficient": {
+            "distribution": "uniform",
+            "min": 0.05,
+            "max": 0.5,
+            "center": "${algorithm.clip_coefficient}",
+        },
+    },
     hyperparameters={
         "": {
             "num_steps": 20_000_000,
