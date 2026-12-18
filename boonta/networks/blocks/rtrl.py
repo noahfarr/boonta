@@ -119,7 +119,7 @@ class RTRL(Block):
             jnp.zeros((1, 1), bool),
         )
 
-        def blank(param: Array) -> Array:
+        def initialize_influence(param: Array) -> Array:
             *_, units = param.shape
             if units != features:
                 raise ValueError(
@@ -128,5 +128,7 @@ class RTRL(Block):
                 )
             return jnp.zeros((*batch_size, *param.shape), param.dtype)
 
-        influence = tuple(jax.tree.map(blank, variables["params"]) for _ in leaves)
+        influence = tuple(
+            jax.tree.map(initialize_influence, variables["params"]) for _ in leaves
+        )
         return RTRLCarry(state=state, influence=influence)
