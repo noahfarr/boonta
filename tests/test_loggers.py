@@ -215,6 +215,23 @@ def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(
     assert ("━" in console.export_text()) == bar
 
 
+def test_the_dashboard_keeps_the_latest_finite_value_of_every_metric(monkeypatch):
+    monkeypatch.setenv("TTY_COMPATIBLE", "1")
+    logger = DashboardLogger(total_timesteps=1000)
+    logger.log(
+        {
+            "training/episode_return": np.array([3.0, np.nan]),
+            "actor/loss": np.array([np.nan]),
+        },
+        steps=np.array([100]),
+    )
+    logger.log({"training/episode_return": np.array([np.nan])}, steps=np.array([200]))
+    logger.log({"actor/loss": np.array([0.5])}, steps=np.array([300]))
+    logger.finish()
+
+    assert logger.metrics == {"training/episode_return": 3.0, "actor/loss": 0.5}
+
+
 def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(
     monkeypatch,
 ):
