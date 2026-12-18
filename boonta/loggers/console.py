@@ -67,21 +67,25 @@ class ConsoleLogger:
             )
             total = f"{self.total_timesteps / scale:.2f}{suffix}"
             step = f"{self.step / scale:.2f}{suffix}/{total}"
-            self.widths.setdefault("step", 2 * len(total) + 1)
-        fields = [("step", step, "boonta.name")]
+            self.widths.setdefault("Step", 2 * len(total) + 1)
+        fields = [("Step", step, "boonta.name")]
         if SPS in self.metrics:
-            fields.append(("sps", abbreviate(self.metrics[SPS]), "boonta.value.0"))
+            fields.append(("SPS", abbreviate(self.metrics[SPS]), "boonta.value.0"))
         for index, key in enumerate(self.keys, start=1):
             if key in self.metrics:
                 *_, name = key.split("/")
                 fields.append(
-                    (name, number(self.metrics[key]), f"boonta.value.{index}")
+                    (
+                        name.replace("_", " ").title(),
+                        number(self.metrics[key]),
+                        f"boonta.value.{index}",
+                    )
                 )
         text = Text()
         for index, (key, value, style) in enumerate(fields):
             width = self.widths[key] = max(self.widths.get(key, 0), len(value))
-            text.append(" " if index else "")
-            text.append(f"{key}=", style="boonta.label")
+            text.append("  " if index else "")
+            text.append(f"{key}: ", style="boonta.label")
             text.append(value, style=style)
             text.append(" " * (width - len(value)))
         text.rstrip()

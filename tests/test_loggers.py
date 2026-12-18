@@ -111,7 +111,7 @@ def test_the_dashboard_does_nothing_off_a_terminal(capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_the_console_prints_one_plain_logfmt_line_per_interval(capsys):
+def test_the_console_prints_one_plain_line_per_interval(capsys):
     logger = ConsoleLogger(total_timesteps=2_000_000, interval=3600)
     logger.log({"monitor/SPS": np.array([0.0])}, steps=np.array([0, 0]))
     logger.log(
@@ -130,9 +130,9 @@ def test_the_console_prints_one_plain_logfmt_line_per_interval(capsys):
     logger.finish()
 
     assert printed == (
-        "step=1.00M/2.00M sps=412.0K episode_return=4.500 episode_length=812.0\n"
+        "Step: 1.00M/2.00M  SPS: 412.0K  Episode Return: 4.500  Episode Length: 812.0\n"
     )
-    assert capsys.readouterr().out == "step=2.00M/2.00M episode_return=9.000\n"
+    assert capsys.readouterr().out == "Step: 2.00M/2.00M  Episode Return: 9.000\n"
 
 
 def test_the_console_pads_each_field_to_the_widest_value_it_has_shown(capsys):
@@ -147,8 +147,8 @@ def test_the_console_pads_each_field_to_the_widest_value_it_has_shown(capsys):
         )
 
     assert capsys.readouterr().out == (
-        "step=1.00M/10.00M  episode_return=-1.500 episode_length=10.00\n"
-        "step=2.00M/10.00M  episode_return=2.000  episode_length=10.00\n"
+        "Step: 1.00M/10.00M   Episode Return: -1.500  Episode Length: 10.00\n"
+        "Step: 2.00M/10.00M   Episode Return: 2.000   Episode Length: 10.00\n"
     )
 
 
