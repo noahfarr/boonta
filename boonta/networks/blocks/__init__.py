@@ -19,6 +19,7 @@ from .projection import Projection
 from .query_key_norm import QueryKeyNorm
 from .residual import Residual
 from .rnn import RNN, RNNCellBase, reset_carry
+from .rtrl import RTRL, RTRLCarry
 from .rtu import RTUCarry, RTUCell
 from .self_attention import (
     SelfAttention,
@@ -49,6 +50,8 @@ __all__ = [
     "Projection",
     "QueryKeyNorm",
     "RNNCellBase",
+    "RTRL",
+    "RTRLCarry",
     "RTUCarry",
     "RTUCell",
     "Highway",

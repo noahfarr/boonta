@@ -6,9 +6,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 import zoo
+from jax.flatten_util import ravel_pytree
 
 from boonta.networks import (
     RNN,
+    RTRL,
     ActorCritic,
     Categorical,
     Chunk,
@@ -212,6 +214,47 @@ def test_the_pallas_scan_stores_half_but_accumulates_in_single_precision():
         jnp.finfo(jnp.bfloat16).eps
     )
     assert np.abs(pallas - exact).max() < np.abs(drifted - exact).max()
+
+
+@pytest.mark.parametrize("size", [1, CHUNK])
+@pytest.mark.parametrize("cell", [zoo.rtu, zoo.min_gru])
+def test_rtrl_chunks_add_up_to_the_gradient_through_the_whole_sequence(cell, size):
+    torso, block = RTRL(cell()), cell()
+    x, done = sequence(), starts(5)
+    blank = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    params = torso.init(jax.random.key(2), blank, x, done)
+    weights = jax.random.normal(jax.random.key(3), (BATCH, LENGTH, 1))
+
+    def whole(params):
+        _, y = block.apply({"params": params["params"]["block"]}, None, x, done)
+        return jnp.sum(weights * y**2)
+
+    def chunk(params, carry, chunk):
+        carry, y = torso.apply(params, carry, x[:, chunk], done[:, chunk])
+        return jnp.sum(weights[:, chunk] * y**2), carry
+
+    def total(reset):
+        carry, gradients = blank, jax.tree.map(jnp.zeros_like, params)
+        for start in range(0, LENGTH, size):
+            if reset:
+                carry = carry.replace(influence=blank.influence)
+            gradient, carry = jax.grad(chunk, has_aux=True)(
+                params, carry, slice(start, start + size)
+            )
+            gradients = jax.tree.map(jnp.add, gradients, gradient)
+        return ravel_pytree(gradients)[0]
+
+    expected, _ = ravel_pytree(jax.grad(whole)(params))
+    tolerance = 1e-4 * jnp.linalg.norm(expected)
+    assert jnp.linalg.norm(total(reset=False) - expected) < tolerance
+    assert jnp.linalg.norm(total(reset=True) - expected) > 100 * tolerance
+
+
+def test_rtrl_refuses_inputs_of_another_width_than_its_state():
+    torso = RTRL(zoo.rtu())
+    x, done = sequence()[..., :-1], starts()
+    with pytest.raises(ValueError, match="as wide as"):
+        torso.init(KEY, None, x, done)
 
 
 def test_an_rtu_remembers_an_impulse_for_many_steps():
