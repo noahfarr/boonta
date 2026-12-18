@@ -55,6 +55,8 @@ The `dashboard` logger's layout follows the terminal dashboard of [PufferLib](ht
 
 `train.yaml` picks the recipe with `recipe: ${algorithm}/${environment}/${curriculum}`. Each recipe module stores one such config, from Python, for every environment and curriculum it serves, holding its hyperparameters and its knobs. A combination no recipe serves fails while Hydra composes, for example `Could not find 'recipe/dqn/brax/mujoco/ant/default'`, and so does a group the recipe does not take, such as `intrinsic_reward=rnd` with DQN. Knobs of the recipe itself are set under `recipe`, such as `recipe.sticky_action_probability=0.25` for recurrent PPO on MinAtar, and Hydra checks their names and types. `recipes.make(cfg)` calls the recipe and hands what it returns to the podracer. [`recipes/README.md`](recipes/README.md) shows how to write one.
 
+`recipes.load_agent(run)` loads a saved run, from its run directory or a checkpoint directory inside it, as an `Agent`. It rebuilds the podracer from the run's own config, initialises it inside the run's mesh and loads the checkpoint into it, the way resuming a run does. A `TrueSkill` opponent can be a saved run this way, for example `"past": {"_target_": "hangar.recipes.load_agent", "run": "outputs/2026-12-17/14-48-18-0"}` among its `opponents`.
+
 ## Sweeps
 
 `hydra/sweeper=carbs` turns a multirun into a CARBS search in which every trial is one run, seeded with its trial number unless you set `seed`. A grid multirun is unaffected:

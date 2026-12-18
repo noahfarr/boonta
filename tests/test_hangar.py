@@ -792,6 +792,91 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
     np.testing.assert_array_equal(untrained, saved)
 
 
+def train_saved_run(directory: Path, overrides: list[str]) -> Path:
+    environment = {
+        k: v for k, v in os.environ.items() if not k.startswith("SLURM_")
+    } | {
+        "JAX_PLATFORMS": "cpu",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+    }
+    finished = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "hangar/train.py"),
+            *overrides,
+            "num_artifacts=1",
+            "dtype=float32",
+            "logger=[file,orbax]",
+            "hydra.run.dir=.",
+        ],
+        cwd=directory,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert finished.returncode == 0, finished.stderr[-4000:]
+    return directory / "checkpoints" / "latest"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param(
+            [
+                "algorithm=ippo",
+                "environment=dune_sea/connectx",
+                "environment.num_envs=64",
+                "num_steps=4096",
+                "~artifacts.trueskill",
+                "metric=training/episode_return",
+            ],
+            id="anakin",
+        ),
+    ],
+)
+def test_load_agent_restores_the_saved_parameters_of_a_run(tmp_path, overrides):
+    from boonta.utils import load_checkpoint
+
+    run = train_saved_run(tmp_path, overrides)
+
+    agent = recipes.load_agent(str(run))
+
+    saved = load_checkpoint(str(run))["algorithm_state"]["params"]
+    for restored, stored in zip(
+        jax.tree.leaves(agent.state.params), jax.tree.leaves(saved), strict=True
+    ):
+        np.testing.assert_array_equal(restored, stored)
+
+
+@pytest.mark.slow
+def test_a_saved_run_is_an_opponent_that_trueskill_rates(tmp_path):
+    from boonta.artifacts import TrueSkill
+
+    run = train_saved_run(
+        tmp_path,
+        [
+            "algorithm=ippo",
+            "environment=dune_sea/connectx",
+            "environment.num_envs=64",
+            "num_steps=4096",
+            "~artifacts.trueskill",
+            "metric=training/episode_return",
+        ],
+    )
+    agent = recipes.load_agent(str(run))
+    podracer = recipes.make(OmegaConf.load(tmp_path / ".hydra" / "config.yaml"))
+
+    metrics = TrueSkill(opponents={"past": agent})(
+        jax.random.key(0), podracer, SimpleNamespace(algorithm_state=agent.state), {}
+    )
+
+    assert np.isfinite(metrics.data["trueskill/past"])
+
+
 @pytest.mark.slow
 def test_profile_times_training_and_evaluation_of_a_training_config(tmp_path):
     environment = os.environ | {
