@@ -8,62 +8,139 @@ from boonta.utils.typing import Array, PyTree
 
 
 class ObGDState(NamedTuple):
-    trace: PyTree
-    second_moment: PyTree
     count: Array
+    eligibility_trace: PyTree
+
+
+class AdaptiveObGDState(NamedTuple):
+    count: Array
+    eligibility_trace: PyTree
+    nu: PyTree
 
 
 def obgd(
-    learning_rate: float = 1.0,
+    learning_rate: optax.ScalarOrSchedule = 1.0,
     kappa: float = 2.0,
-    adaptive: bool = False,
-    b2: float = 0.999,
-    eps: float = 1e-8,
 ) -> optax.GradientTransformationExtraArgs:
-    def init(params: PyTree) -> ObGDState:
+    def init_fn(params: PyTree) -> ObGDState:
         return ObGDState(
-            trace=jax.tree.map(jnp.zeros_like, params),
-            second_moment=jax.tree.map(jnp.zeros_like, params) if adaptive else (),
             count=jnp.zeros((), jnp.int32),
+            eligibility_trace=optax.tree.zeros_like(params),
         )
 
-    def update(
-        grads: PyTree,
+    def update_fn(
+        updates: PyTree,
         state: ObGDState,
         params: PyTree | None = None,
         *,
-        delta: Array,
-        decay: Array,
-        direct: PyTree | None = None,
+        td_error: Array,
+        trace_decay: Array,
+        auxiliary_grads: PyTree | None = None,
         **kwargs,
     ) -> tuple[PyTree, ObGDState]:
-        count = state.count + 1
-        trace = jax.tree.map(lambda z, g: decay * z + g, state.trace, grads)
-        second_moment = state.second_moment
-        scale = jax.tree.map(jnp.ones_like, trace)
-        if adaptive:
-            second_moment = jax.tree.map(
-                lambda v, z: b2 * v + (1.0 - b2) * jnp.square(delta * z),
-                state.second_moment,
-                trace,
-            )
-            scale = jax.tree.map(
-                lambda v: jax.lax.rsqrt(v / (1.0 - b2**count) + eps), second_moment
-            )
-        trace_norm = sum(
-            jnp.sum(jnp.abs(z) * s)
-            for z, s in zip(jax.tree.leaves(trace), jax.tree.leaves(scale))
+        del params, kwargs
+        lr = learning_rate(state.count) if callable(learning_rate) else learning_rate
+        count = optax.safe_increment(state.count)
+        eligibility_trace = jax.tree.map(
+            lambda z, g: z + g, state.eligibility_trace, updates
         )
-        overshoot = jnp.maximum(jnp.abs(delta), 1.0) * trace_norm
-        step_size = learning_rate / jnp.maximum(1.0, learning_rate * kappa * overshoot)
-        if direct is None:
-            direct = jax.tree.map(jnp.zeros_like, trace)
-        updates = jax.tree.map(
-            lambda z, d, s: (step_size * (delta * z + d) * s).astype(z.dtype),
-            trace,
-            direct,
-            scale,
-        )
-        return updates, ObGDState(trace, second_moment, count)
 
-    return optax.GradientTransformationExtraArgs(init, update)
+        trace_norm = optax.tree.norm(eligibility_trace, ord=1)
+        overshoot_bound = lr * kappa * jnp.maximum(jnp.abs(td_error), 1.0) * trace_norm
+        step_size = lr / jnp.maximum(1.0, overshoot_bound)
+
+        if auxiliary_grads is None:
+            updates = jax.tree.map(
+                lambda z: (step_size * td_error * z).astype(z.dtype),
+                eligibility_trace,
+            )
+        else:
+            updates = jax.tree.map(
+                lambda z, aux: (step_size * (td_error * z + aux)).astype(z.dtype),
+                eligibility_trace,
+                auxiliary_grads,
+            )
+
+        next_eligibility_trace = jax.tree.map(
+            lambda z: trace_decay * z, eligibility_trace
+        )
+        return updates, ObGDState(count=count, eligibility_trace=next_eligibility_trace)
+
+    return optax.GradientTransformationExtraArgs(init_fn, update_fn)
+
+
+def adaptive_obgd(
+    learning_rate: optax.ScalarOrSchedule = 1.0,
+    kappa: float = 2.0,
+    b2: float = 0.999,
+    eps: float = 1e-8,
+) -> optax.GradientTransformationExtraArgs:
+    def init_fn(params: PyTree) -> AdaptiveObGDState:
+        return AdaptiveObGDState(
+            count=jnp.zeros((), jnp.int32),
+            eligibility_trace=optax.tree.zeros_like(params),
+            nu=optax.tree.zeros_like(params),
+        )
+
+    def update_fn(
+        updates: PyTree,
+        state: AdaptiveObGDState,
+        params: PyTree | None = None,
+        *,
+        td_error: Array,
+        trace_decay: Array,
+        auxiliary_grads: PyTree | None = None,
+        **kwargs,
+    ) -> tuple[PyTree, AdaptiveObGDState]:
+        del params, kwargs
+        lr = learning_rate(state.count) if callable(learning_rate) else learning_rate
+        count = optax.safe_increment(state.count)
+        eligibility_trace = jax.tree.map(
+            lambda z, g: z + g, state.eligibility_trace, updates
+        )
+
+        nu = jax.tree.map(
+            lambda v, z: b2 * v + (1.0 - b2) * jnp.square(td_error * z),
+            state.nu,
+            eligibility_trace,
+        )
+        nu_hat = optax.tree.bias_correction(nu, b2, count)
+        scale = jax.tree.map(lambda v: jax.lax.rsqrt(v + eps), nu_hat)
+
+        trace_norm = sum(
+            (
+                jnp.sum(jnp.abs(z) * s)
+                for z, s in zip(
+                    jax.tree.leaves(eligibility_trace), jax.tree.leaves(scale)
+                )
+            ),
+            jnp.array(0.0),
+        )
+
+        overshoot_bound = lr * kappa * jnp.maximum(jnp.abs(td_error), 1.0) * trace_norm
+        step_size = lr / jnp.maximum(1.0, overshoot_bound)
+
+        if auxiliary_grads is None:
+            updates = jax.tree.map(
+                lambda z, s: (step_size * td_error * z * s).astype(z.dtype),
+                eligibility_trace,
+                scale,
+            )
+        else:
+            updates = jax.tree.map(
+                lambda z, aux, s: (step_size * (td_error * z + aux) * s).astype(
+                    z.dtype
+                ),
+                eligibility_trace,
+                auxiliary_grads,
+                scale,
+            )
+
+        next_eligibility_trace = jax.tree.map(
+            lambda z: trace_decay * z, eligibility_trace
+        )
+        return updates, AdaptiveObGDState(
+            count=count, eligibility_trace=next_eligibility_trace, nu=nu
+        )
+
+    return optax.GradientTransformationExtraArgs(init_fn, update_fn)

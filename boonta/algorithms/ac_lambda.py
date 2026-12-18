@@ -99,38 +99,51 @@ class ACLambda:
             td_error = (
                 reward + self.gamma * (1.0 - terminated) * next_value - value
             ) * (1.0 - truncated)
-            decay = jnp.where(done, 0.0, self.gamma * self.trace_lambda)
+            trace_decay = jnp.where(done, 0.0, self.gamma * self.trace_lambda)
 
-            def descend(optimizer, grads, optimizer_state, **kwargs):
-                updates, optimizer_state = jax.vmap(
-                    lambda grads, optimizer_state, kwargs: optimizer.update(
-                        grads, optimizer_state, state.params["params"], **kwargs
+            trace_decay = jnp.where(done, 0.0, self.gamma * self.trace_lambda)
+
+            actor_updates, actor_optimizer_state = jax.vmap(
+                lambda grads, entropy_grads, optimizer_state, td_error, trace_decay: (
+                    self.actor_optimizer.update(
+                        grads,
+                        optimizer_state,
+                        state.params["params"],
+                        td_error=td_error,
+                        trace_decay=trace_decay,
+                        auxiliary_grads=jax.tree.map(
+                            lambda leaf: self.entropy_coefficient * leaf, entropy_grads
+                        ),
                     )
-                )(grads, optimizer_state, kwargs)
-                return jax.tree.map(lambda leaf: leaf.mean(axis=0), updates), (
-                    optimizer_state
                 )
-
-            actor_updates, actor_optimizer_state = descend(
-                self.actor_optimizer,
+            )(
                 log_prob_grads,
+                entropy_grads,
                 state.actor_optimizer_state,
-                delta=td_error,
-                decay=decay,
-                direct=jax.tree.map(
-                    lambda leaf: self.entropy_coefficient * leaf, entropy_grads
+                td_error,
+                trace_decay,
+            )
+            critic_updates, critic_optimizer_state = jax.vmap(
+                lambda grads, optimizer_state, td_error, trace_decay: (
+                    self.critic_optimizer.update(
+                        grads,
+                        optimizer_state,
+                        state.params["params"],
+                        td_error=td_error,
+                        trace_decay=trace_decay,
+                    )
+                )
+            )(value_grads, state.critic_optimizer_state, td_error, trace_decay)
+
+            updates = jax.tree.map(
+                lambda actor_update, critic_update: (actor_update + critic_update).mean(
+                    axis=0
                 ),
+                actor_updates,
+                critic_updates,
             )
-            critic_updates, critic_optimizer_state = descend(
-                self.critic_optimizer,
-                value_grads,
-                state.critic_optimizer_state,
-                delta=td_error,
-                decay=decay,
-            )
-            params = optax.apply_updates(
-                state.params["params"], optax.tree.add(actor_updates, critic_updates)
-            )
+            params = optax.apply_updates(state.params["params"], updates)
+
             lox.log(
                 {
                     "actor/log_prob": log_prob.mean(),
@@ -139,11 +152,14 @@ class ACLambda:
                     "critic/td_error": jnp.abs(td_error).mean(),
                 }
             )
-            return state.replace(
-                params={**state.params, "params": params},
-                actor_optimizer_state=actor_optimizer_state,
-                critic_optimizer_state=critic_optimizer_state,
-            ), None
+            return (
+                state.replace(
+                    params={**state.params, "params": params},
+                    actor_optimizer_state=actor_optimizer_state,
+                    critic_optimizer_state=critic_optimizer_state,
+                ),
+                None,
+            )
 
         state, _ = jax.lax.scan(
             step_fn,

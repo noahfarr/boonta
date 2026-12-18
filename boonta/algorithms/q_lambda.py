@@ -20,7 +20,6 @@ class QLambdaState:
     optimizer_state: optax.OptState = struct.field(
         metadata={"partition_spec": P("data")}
     )
-    exploring: Array = struct.field(metadata={"partition_spec": P("data")})
 
 
 @dataclass
@@ -40,7 +39,6 @@ class QLambda:
             optimizer_state=jax.vmap(lambda _: self.optimizer.init(params["params"]))(
                 jnp.arange(num_envs)
             ),
-            exploring=jnp.zeros(num_envs, bool),
         )
         return state, None
 
@@ -93,18 +91,22 @@ class QLambda:
             td_error = (
                 reward + self.gamma * (1.0 - terminated) * next_value - values
             ) * (1.0 - truncated)
-            decay = jnp.where(
-                done | state.exploring, 0.0, self.gamma * self.trace_lambda
+
+            trace_decay = jnp.where(
+                done | action != aux["q_values"].argmax(axis=-1),
+                0.0,
+                self.gamma * self.trace_lambda,
             )
+
             updates, optimizer_state = jax.vmap(
-                lambda grads, optimizer_state, delta, decay: self.optimizer.update(
+                lambda grads, optimizer_state, td_error, trace_decay: self.optimizer.update(
                     grads,
                     optimizer_state,
                     state.params["params"],
-                    delta=delta,
-                    decay=decay,
+                    td_error=td_error,
+                    trace_decay=trace_decay,
                 )
-            )(grads, state.optimizer_state, td_error, decay)
+            )(grads, state.optimizer_state, td_error, trace_decay)
             updates = jax.tree.map(lambda leaf: leaf.mean(axis=0), updates)
             lox.log(
                 {
@@ -119,7 +121,6 @@ class QLambda:
                         "params": optax.apply_updates(state.params["params"], updates),
                     },
                     optimizer_state=optimizer_state,
-                    exploring=action != aux["q_values"].argmax(axis=-1),
                 ),
                 None,
             )
