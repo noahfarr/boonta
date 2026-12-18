@@ -60,7 +60,7 @@ class RTUCell(RNNCellBase):
 
         r = jnp.exp(-jnp.exp(nu))
         g, phi = r * jnp.cos(jnp.exp(theta)), r * jnp.sin(jnp.exp(theta))
-        norm = jnp.sqrt(1 - r**2) + self.eps
+        norm = jnp.sqrt(-jnp.expm1(-2 * jnp.exp(nu))) + self.eps
 
         carry = RTUCarry(
             real=jnp.tanh(

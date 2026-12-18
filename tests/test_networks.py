@@ -223,6 +223,23 @@ def test_an_rtu_remembers_an_impulse_for_many_steps():
     assert float(jnp.abs(outputs[:, -1]).max()) > 1e-3
 
 
+@pytest.mark.parametrize("nu", [-20.0, -40.0])
+def test_an_rtu_keeps_finite_gradients_when_its_retention_rounds_to_one(nu):
+    cell = RTUCell(features=8)
+    x = jnp.ones((BATCH, zoo.WIDTH))
+    carry = cell.initialize_carry(KEY, x.shape)
+    params = cell.init(KEY, carry, x)["params"]
+    params = {**params, "nu_log": jnp.full_like(params["nu_log"], nu)}
+    assert (jnp.exp(-jnp.exp(params["nu_log"])) == 1.0).all()
+
+    gradients = jax.grad(
+        lambda params: cell.apply({"params": params}, carry, x)[1].sum()
+    )(params)
+
+    for gradient in jax.tree.leaves(gradients):
+        assert jnp.isfinite(gradient).all()
+
+
 @pytest.mark.parametrize("name", [name for name in scans() if name != "associative"])
 def test_a_scan_that_stores_half_returns_half(name):
     half = jnp.full((4, 16, 128), 0.5, jnp.bfloat16)
