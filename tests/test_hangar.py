@@ -676,6 +676,19 @@ def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkey
     assert monitor.metrics(num_steps=1000)["monitor/SPS"].item() == 100.0
 
 
+def test_a_reset_monitor_counts_only_what_follows(monkeypatch):
+    clock = iter([0.0, 30.0, 40.0])
+    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
+    monitor = system_monitor.SystemMonitor()
+    monitor.record_compilation("/jax/core/compile/backend_compile_duration", 5.0)
+
+    monitor.reset()
+
+    metrics = monitor.metrics(num_steps=500)
+    assert metrics["monitor/SPS"].item() == 50.0
+    assert metrics["monitor/compilation_time"].item() == 5.0
+
+
 def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monkeypatch):
     clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
