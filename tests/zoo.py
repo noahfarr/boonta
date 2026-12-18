@@ -8,6 +8,7 @@ import optax
 from dummies import Episodes, demonstrations, flatten
 from jax.sharding import NamedSharding
 
+from boonta.algorithms.ac_lambda import ACLambda
 from boonta.algorithms.bc import BC
 from boonta.algorithms.dqn import DQN
 from boonta.algorithms.flow_grpo import FlowGRPO
@@ -15,6 +16,7 @@ from boonta.algorithms.grpo import GRPO
 from boonta.algorithms.iql import IQL
 from boonta.algorithms.ppo import PPO
 from boonta.algorithms.pqn import PQN
+from boonta.algorithms.q_lambda import QLambda
 from boonta.algorithms.recurrent_bc import RecurrentBC
 from boonta.algorithms.recurrent_dqn import RecurrentDQN
 from boonta.algorithms.recurrent_grpo import RecurrentGRPO
@@ -52,6 +54,7 @@ from boonta.networks import (
     repeat,
 )
 from boonta.networks.layers import Identity, Parameter
+from boonta.optimizers import obgd
 from boonta.podracers import anakin, quadinaros, sebulba
 from boonta.utils import mesh
 
@@ -428,6 +431,35 @@ def pqn(
         exploration_schedule=explore(num_envs * num_steps * 100),
         optimizer=optimizer or adam(),
         auxiliary_losses=auxiliary_losses,
+    )
+    return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
+
+
+def q_lambda(environment, num_envs=8, num_steps=1, podracer=online):
+    algorithm = QLambda(
+        gamma=0.99,
+        trace_lambda=0.8,
+        network=Network(
+            feature_extractor=encoder(),
+            head=EpsilonGreedy(nn.Dense(num_actions(environment))),
+        ),
+        exploration_schedule=explore(num_envs * num_steps * 2000),
+        optimizer=obgd(learning_rate=1.0, kappa=2.0),
+    )
+    return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
+
+
+def ac_lambda(environment, num_envs=8, num_steps=1, podracer=online):
+    algorithm = ACLambda(
+        gamma=0.99,
+        trace_lambda=0.8,
+        entropy_coefficient=0.01,
+        network=Network(
+            feature_extractor=encoder(),
+            head=ActorCritic(actor=policy(environment), critic=nn.Dense(1)),
+        ),
+        actor_optimizer=obgd(learning_rate=1.0, kappa=3.0),
+        critic_optimizer=obgd(learning_rate=1.0, kappa=2.0),
     )
     return podracer(algorithm, wrap(environment, num_envs), num_envs, num_steps)
 
