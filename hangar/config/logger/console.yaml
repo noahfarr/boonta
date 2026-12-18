@@ -1,0 +1,3 @@
+# @package loggers.console
+_target_: boonta.loggers.ConsoleLogger
+interval: 10.0
