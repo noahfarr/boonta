@@ -14,57 +14,6 @@ class RTRLCarry:
     influence: tuple[PyTree, ...]
 
 
-def _inject(params: PyTree, carry: RTRLCarry) -> Carry:
-    def contribute(leaf: Array, influence: PyTree) -> Array:
-        batch_size, features = leaf.shape
-
-        def contract(influence: Array, param: Array) -> Array:
-            change = param - jax.lax.stop_gradient(param)
-            return jnp.einsum(
-                "bpf,pf->bf",
-                influence.reshape(batch_size, -1, features),
-                change.reshape(-1, features),
-            )
-
-        contributions = jax.tree.leaves(jax.tree.map(contract, influence, params))
-        return leaf + sum(contributions).astype(leaf.dtype)
-
-    carry = jax.lax.stop_gradient(carry)
-    leaves, treedef = jax.tree.flatten(carry.state)
-    return treedef.unflatten(map(contribute, leaves, carry.influence))
-
-
-def _advance(
-    block: Block, variables: PyTree, carry: RTRLCarry, x: Array, done: Array
-) -> tuple[PyTree, ...]:
-    def run(params: PyTree, state: Carry) -> Carry:
-        state, x_, done_ = jax.tree.map(
-            lambda leaf: jnp.expand_dims(leaf, 0), (state, x, done)
-        )
-        state, _ = block.apply({**variables, "params": params}, state, x_, done_)
-        return jax.tree.map(lambda leaf: jnp.squeeze(leaf, 0), state)
-
-    state, vjp = jax.vjp(run, variables["params"], carry.state)
-    leaves, treedef = jax.tree.flatten(state)
-
-    def propagate(component: int) -> PyTree:
-        cotangent = treedef.unflatten(
-            jnp.full_like(leaf, index == component) for index, leaf in enumerate(leaves)
-        )
-        influence, decays = vjp(cotangent)
-        for decay, previous in zip(
-            jax.tree.leaves(decays), carry.influence, strict=True
-        ):
-            influence = jax.tree.map(
-                lambda new, old, decay=decay: new + decay.astype(old.dtype) * old,
-                influence,
-                previous,
-            )
-        return influence
-
-    return tuple(propagate(component) for component in range(len(leaves)))
-
-
 class RTRL(Block):
     block: Block
 
@@ -76,7 +25,8 @@ class RTRL(Block):
         if carry is None:
             carry = self.initialize_carry(jax.random.key(0), (batch_size, width))
 
-        *_, features = jax.tree.leaves(carry.state)[0].shape
+        leaf, *_ = jax.tree.leaves(carry.state)
+        *_, features = leaf.shape
         if width != features:
             raise ValueError(
                 f"RTRL needs inputs as wide as its block's state, but got inputs of "
@@ -87,19 +37,80 @@ class RTRL(Block):
             state, y = self.block(carry.state, x, done)
             return carry.replace(state=state), y
 
-        block, variables = self.block.unbind()
-        state, y = self.block(_inject(variables["params"], carry), x, done)
-        influence = jax.vmap(_advance, in_axes=(None, None, 0, 0, 0))(
-            block, *jax.lax.stop_gradient((variables, carry, x)), done
-        )
+        state, y = self.block(self.inject_influence(carry), x, done)
+        influence = self.propagate_influence(carry, x, done)
         return RTRLCarry(state=state, influence=influence), y
+
+    @nn.nowrap
+    def inject_influence(self, carry: RTRLCarry) -> Carry:
+        params = self.block.variables["params"]
+        carry = jax.lax.stop_gradient(carry)
+
+        def contribute(leaf: Array, influence: PyTree) -> Array:
+            batch_size, features = leaf.shape
+
+            def contract(influence: Array, param: Array) -> Array:
+                change = param - jax.lax.stop_gradient(param)
+                return jnp.einsum(
+                    "bpf,pf->bf",
+                    influence.reshape(batch_size, -1, features),
+                    change.reshape(-1, features),
+                )
+
+            contributions = jax.tree.leaves(jax.tree.map(contract, influence, params))
+            return leaf + sum(contributions).astype(leaf.dtype)
+
+        leaves, treedef = jax.tree.flatten(carry.state)
+        return treedef.unflatten(map(contribute, leaves, carry.influence))
+
+    @nn.nowrap
+    def propagate_influence(
+        self, carry: RTRLCarry, x: Array, done: Array
+    ) -> tuple[PyTree, ...]:
+        block, variables = self.block.unbind()
+        variables, carry, x = jax.lax.stop_gradient((variables, carry, x))
+
+        def propagate(carry: RTRLCarry, x: Array, done: Array) -> tuple[PyTree, ...]:
+            def run(params: PyTree, state: Carry) -> Carry:
+                inputs = jax.tree.map(
+                    lambda leaf: jnp.expand_dims(leaf, 0), (state, x, done)
+                )
+                state, _ = block.apply({**variables, "params": params}, *inputs)
+                return jax.tree.map(lambda leaf: jnp.squeeze(leaf, 0), state)
+
+            state, vjp = jax.vjp(run, variables["params"], carry.state)
+            leaves, treedef = jax.tree.flatten(state)
+
+            def differentiate(component: int) -> PyTree:
+                influence, decays = vjp(
+                    treedef.unflatten(
+                        jnp.full_like(leaf, index == component)
+                        for index, leaf in enumerate(leaves)
+                    )
+                )
+                for decay, previous in zip(
+                    jax.tree.leaves(decays), carry.influence, strict=True
+                ):
+                    influence = jax.tree.map(
+                        lambda new, old, decay=decay: (
+                            new + decay.astype(old.dtype) * old
+                        ),
+                        influence,
+                        previous,
+                    )
+                return influence
+
+            return tuple(differentiate(component) for component in range(len(leaves)))
+
+        return jax.vmap(propagate)(carry, x, done)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> RTRLCarry:
         *batch_size, _ = input_shape
         state = self.block.initialize_carry(key, input_shape)
         leaves = jax.tree.leaves(state)
-        *_, features = leaves[0].shape
+        leaf, *_ = leaves
+        *_, features = leaf.shape
         variables = jax.eval_shape(
             self.block.clone(parent=None).init,
             key,
