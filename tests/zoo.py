@@ -32,6 +32,7 @@ from boonta.environments.wrappers import (
 )
 from boonta.networks import (
     RNN,
+    RTRL,
     SSM,
     ActorCritic,
     Categorical,
@@ -142,6 +143,18 @@ def repeated(dtype=None):
     return repeat(min_gru(dtype), num_layers=2)
 
 
+def rtrl_rtu(dtype=None):
+    return RTRL(rtu(dtype))
+
+
+def rtrl_min_gru(dtype=None):
+    return RTRL(min_gru(dtype))
+
+
+def rtrl_highway(dtype=None):
+    return Tower(block=Highway(blocks=rtrl_min_gru(dtype), dtype=dtype), num_layers=2)
+
+
 TORSOS = {
     "gru": gru,
     "min_gru": min_gru,
@@ -152,6 +165,9 @@ TORSOS = {
     "microbatched": microbatched,
     "llama": llama_stack,
     "repeat": repeated,
+    "rtrl-rtu": rtrl_rtu,
+    "rtrl-min_gru": rtrl_min_gru,
+    "rtrl-highway": rtrl_highway,
 }
 
 
