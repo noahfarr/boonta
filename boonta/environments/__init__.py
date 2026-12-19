@@ -14,7 +14,7 @@ def _capsule(address):
     return PyCapsule_New(address, None, None)
 
 
-def build(directory, name, sources):
+def build(directory, name, sources, *arguments):
     lib_path = directory / name
     sources = [directory / source for source in sources]
     if not lib_path.exists() or any(
@@ -26,7 +26,10 @@ def build(directory, name, sources):
             PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
         )
         subprocess.run(
-            [str(directory / "build.sh")], check=True, capture_output=True, env=env
+            [str(directory / "build.sh"), *arguments],
+            check=True,
+            capture_output=True,
+            env=env,
         )
     return lib_path
 
@@ -61,6 +64,7 @@ from . import (
     mapox,
     mujoco_playground,
     peanut_gb,
+    pufferlib,
     pynes,
     xland_minigrid,
 )
@@ -83,6 +87,7 @@ registry = {
     "mapox": mapox.make,
     "mujoco_playground": mujoco_playground.make,
     "peanut_gb": peanut_gb.make,
+    "pufferlib": pufferlib.make,
     "pynes": pynes.make,
     "xland_minigrid": xland_minigrid.make,
 }

@@ -15,7 +15,7 @@ from jax.sharding import PartitionSpec as P
 from boonta import environments
 from boonta.algorithms.wrappers import Versus
 from boonta.environments import peanut_gb as gb
-from boonta.environments import wrappers
+from boonta.environments import pufferlib, wrappers
 from boonta.environments.dune_sea import ChainOfForks, TMaze, guess_number
 from boonta.environments.dune_sea.connectx import (
     ConnectX,
@@ -224,6 +224,11 @@ def missing(package):
     return importlib.util.find_spec(package) is None
 
 
+vendored = pytest.mark.skipif(
+    not pufferlib.SOURCE.exists(),
+    reason="needs boonta/environments/pufferlib/ffi/vendor",
+)
+
 ADAPTERS = [
     pytest.param("gymnax", "Breakout-MinAtar", {}, id="minatar"),
     pytest.param("gymnax", "CartPole-v1", {}, id="classic_control"),
@@ -261,6 +266,9 @@ ADAPTERS = [
         id="kinetix",
         marks=pytest.mark.skipif(missing("kinetix"), reason="needs kinetix"),
     ),
+    pytest.param(
+        "pufferlib", "cartpole", {"num_envs": 4}, id="pufferlib", marks=vendored
+    ),
 ]
 
 
@@ -277,6 +285,20 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
     assert jax.tree.structure(second) == jax.tree.structure(first)
     for after, before in zip(jax.tree.leaves(second), jax.tree.leaves(first)):
         assert jax.typeof(after) == jax.typeof(before)
+
+
+@vendored
+def test_pufferlib_steps_once_per_state_and_plays_a_new_game_per_key():
+    environment = environments.make("pufferlib", "cartpole", kwargs={"num_envs": 4})
+    state, first = environment.init(jax.random.key(0))
+    _, other = environment.init(jax.random.key(1))
+    assert not np.array_equal(first.obs, other.obs)
+
+    push = jnp.ones(4, jnp.int32)
+    after, once = environment.step(jax.random.key(0), state, push)
+    _, again = environment.step(jax.random.key(0), state, push)
+    jax.tree.map(np.testing.assert_array_equal, once, again)
+    environment.close(after)
 
 
 def test_log_flags_passes_reconfiguration_and_the_action_mask_through():
