@@ -21,6 +21,7 @@ from boonta.networks import (
     FeatureExtractor,
     Gaussian,
     Highway,
+    HighwayMinGRU,
     Network,
     Qwen3,
     RTUCell,
@@ -34,7 +35,10 @@ from boonta.networks import (
     repeat,
 )
 from boonta.networks.blocks.ssm import binary_operator
-from boonta.networks.kernels import get_scan_implementation
+from boonta.networks.kernels import (
+    get_min_gru_implementation,
+    get_scan_implementation,
+)
 
 BATCH, LENGTH, CHUNK = 3, 8, 4
 KEY = jax.random.key(0)
@@ -131,8 +135,9 @@ def count(stack):
         lambda num_layers: repeat(zoo.gru(), num_layers),
         lambda num_layers: llama(zoo.gru(), num_layers, zoo.WIDTH),
         lambda num_layers: Tower(Highway(zoo.gru()), num_layers),
+        lambda num_layers: Tower(HighwayMinGRU(), num_layers),
     ],
-    ids=["repeat", "llama", "tower"],
+    ids=["repeat", "llama", "tower", "highway_min_gru"],
 )
 def test_every_layer_of_a_stack_owns_its_weights(stack):
     one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
@@ -180,6 +185,47 @@ def test_the_pallas_scan_hands_widths_its_blocks_cannot_tile_to_the_associative_
     assert out.dtype == jnp.bfloat16
     exact = reference(*(x.astype(jnp.float32) for x in (a, b, init)))
     np.testing.assert_allclose(out.astype(jnp.float32), exact, rtol=1e-2, atol=1e-2)
+
+
+def min_gru_reference(mixed, x, done, init):
+    candidate, update, highway = jnp.split(mixed, 3, axis=-1)
+    candidate = jnp.where(candidate >= 0, candidate + 0.5, nn.sigmoid(candidate))
+    update, highway = nn.sigmoid(update), nn.sigmoid(highway)
+    _, steps, _ = x.shape
+    state, outputs = init, []
+    for t in range(steps):
+        state = jnp.where(done[:, t, None], 0.0, state)
+        state = (1 - update[:, t]) * state + update[:, t] * candidate[:, t]
+        outputs.append(highway[:, t] * state + (1 - highway[:, t]) * x[:, t])
+    return state, jnp.stack(outputs, axis=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["associative"] + ["pallas"] * (jax.default_backend() == "gpu"),
+)
+@pytest.mark.parametrize("steps", [1, 16])
+def test_every_min_gru_matches_a_step_by_step_loop(name, steps):
+    keys = jax.random.split(jax.random.key(3), 6)
+    mixed = jax.random.normal(keys[0], (4, steps, 3 * 128)) * 2
+    x = jax.random.normal(keys[1], (4, steps, 128))
+    done = jax.random.bernoulli(keys[2], 0.2, (4, steps))
+    init = jax.random.normal(keys[3], (4, 128))
+    cotangent = (
+        jax.random.normal(keys[4], init.shape),
+        jax.random.normal(keys[5], x.shape),
+    )
+
+    def differentiate(layer):
+        outputs, vjp = jax.vjp(
+            lambda mixed, x, init: layer(mixed, x, done, init), mixed, x, init
+        )
+        return outputs, vjp(cotangent)
+
+    mine = differentiate(get_min_gru_implementation(name))
+    want = differentiate(min_gru_reference)
+    for got, expected in zip(jax.tree.leaves(mine), jax.tree.leaves(want), strict=True):
+        np.testing.assert_allclose(got, expected, atol=1e-4)
 
 
 def half_problem():

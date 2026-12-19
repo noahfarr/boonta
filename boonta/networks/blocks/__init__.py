@@ -4,6 +4,7 @@ from .chunked import Chunk, Chunked
 from .ffn import FFN
 from .glu import GLU
 from .highway import Highway
+from .highway_min_gru import HighwayMinGRU
 from .identity import Identity
 from .lora import LoRA
 from .microbatched import Microbatched
@@ -55,6 +56,7 @@ __all__ = [
     "RTUCarry",
     "RTUCell",
     "Highway",
+    "HighwayMinGRU",
     "Microbatched",
     "Tower",
     "Residual",

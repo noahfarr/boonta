@@ -65,6 +65,8 @@ uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min
 
 Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
 
+[`HighwayMinGRU`](blocks/highway_min_gru.py) is `Highway(SSM(MinGRUCell))` as one block: the same equations and parameter count, with the three `features × features` kernels held as one `features × 3 features` kernel. On a GPU the gates, the episode starts, the recurrence and the highway mix then run in [one Pallas kernel](kernels/min_gru.py) each way, instead of the separate passes XLA makes around the scan. Training PufferLib's Craftax network with it ran about 15% faster. Elsewhere, and for widths that are not a multiple of 128, it runs an associative scan. Two things differ from the separate layers: checkpoints do not carry over, and an optimizer that treats a kernel as one matrix, such as Muon, sees the three together. `RTRL` cannot wrap it, because the last axis of its kernel does not index the units.
+
 ### Real-time recurrent learning
 
 [`RTRL(block)`](blocks/rtrl.py) carries credit past the start of a rollout. Without it, the gradient stops at the carry a rollout starts from. With it, the carry also holds the influence, the derivative of the state with respect to the block's parameters. The gradient within a rollout is unchanged, and the influence adds the part from before it. With fixed parameters, the gradients of consecutive rollouts add up to the one through the whole episode. During training the influence mixes parameters from different updates, so it is an approximation.
