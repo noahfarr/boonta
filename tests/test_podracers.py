@@ -292,6 +292,16 @@ def test_sebulba_trains_on_every_actor_at_once():
     assert podracer.batch_size == ACTORS * NUM_ENVS * NUM_STEPS
 
 
+def test_sebulba_acts_on_the_mesh_it_is_given():
+    podracer = on_sebulba(actor_mesh=mesh(1, offset=3, backend="cpu"))
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 2 * podracer.batch_size)
+    podracer.close(state)
+    (actor,) = state.actors
+    assert actor.environment_state.clock.devices() == {jax.devices("cpu")[3]}
+    assert podracer.batch_size == NUM_ENVS * NUM_STEPS
+
+
 def test_sebulba_actors_keep_their_environments_and_carries():
     podracer = on_sebulba()
     state = podracer.init(jax.random.key(0))

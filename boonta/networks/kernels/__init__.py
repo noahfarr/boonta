@@ -3,6 +3,8 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 
+from boonta.utils.typing import Array
+
 from .scan import associative, pallas, sequential
 
 IMPLEMENTATIONS = {
@@ -36,12 +38,22 @@ def get_attention_implementation(
 
 def get_scan_implementation(name: str | None = None):
     if name is None:
-        return pallas if _accelerated() else associative
+        return _dispatch if _accelerated() else associative
     if name not in IMPLEMENTATIONS:
         raise KeyError(
             f"Unknown scan implementation {name!r}, expected one of {sorted(IMPLEMENTATIONS)}."
         )
     return IMPLEMENTATIONS[name]
+
+
+def _dispatch(a: Array, b: Array, init: Array) -> Array:
+    return jax.lax.platform_dependent(
+        a,
+        b,
+        init,
+        cpu=lambda a, b, init: associative(a, b, init).astype(a.dtype),
+        default=pallas,
+    )
 
 
 def _accelerated() -> bool:
