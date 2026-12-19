@@ -13,7 +13,7 @@ gres: "gpu:1"
 
 setup:
   - "source $HOME/relax/.venv/bin/activate"
-  - "export JAX_PLATFORMS=cuda"
+  - "export JAX_PLATFORMS=cuda,cpu"
   - "export XLA_PYTHON_CLIENT_PREALLOCATE=false"
   - "export XLA_PYTHON_CLIENT_ALLOCATOR=cuda_async"
   - "export JAX_COMPILATION_CACHE_DIR=/tmp/jax_comp_$USER"

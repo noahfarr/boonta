@@ -10,7 +10,6 @@ import jax.numpy as jnp
 import lox
 from flax import struct
 from jax.sharding import (
-    AxisType,
     Mesh,
     NamedSharding,
     auto_axes,
@@ -62,6 +61,7 @@ class Sebulba:
     rollout_length: int
     pit: Pit = field(default_factory=Pit)
     policy_lag: int = 1
+    actor_mesh: Mesh | None = None
 
     def __post_init__(self):
         self.threads, self.parameters, self.rollouts = [], [], []
@@ -82,21 +82,17 @@ class Sebulba:
         )
 
     @cached_property
-    def actor_mesh(self) -> Mesh:
+    def actor_devices(self) -> list[jax.Device]:
+        if self.actor_mesh is not None:
+            return list(self.actor_mesh.devices.flat)
         learner_mesh = jax.sharding.get_mesh()
         assert not learner_mesh.empty, (
             "Sebulba places its actors around the run's mesh, so set the mesh first."
         )
-        learner_devices = set(learner_mesh.devices.flat)
-        devices = [
+        learner_devices = list(learner_mesh.devices.flat)
+        return [
             device for device in jax.devices() if device not in learner_devices
-        ] or list(learner_devices)
-        return jax.make_mesh(
-            (len(devices), 1),
-            ("data", "model"),
-            axis_types=(AxisType.Explicit,) * 2,
-            devices=devices,
-        )
+        ] or learner_devices
 
     def rollout(self, state: ActorState, key, temperature):
         algorithm_key, environment_key = jax.random.split(key)
@@ -195,7 +191,7 @@ class Sebulba:
             f"number of learner devices ({learner.shape['data']})."
         )
         environment_key, algorithm_key, pit_key, hook_key = jax.random.split(key, 4)
-        devices = list(self.actor_mesh.devices.flat)
+        devices = self.actor_devices
 
         with jax.set_mesh(None):
             environments = [
@@ -263,7 +259,7 @@ class Sebulba:
     @property
     def batch_size(self) -> int:
         return (
-            self.actor_mesh.size
+            len(self.actor_devices)
             * self.environment.num_envs
             * self.rollout_length
             * self.environment.num_agents
@@ -322,7 +318,7 @@ class Sebulba:
 
         if not self.threads or state.version != self.version:
             self.join_actors()
-            devices = list(self.actor_mesh.devices.flat)
+            devices = self.actor_devices
             self.parameters = [queue.Queue() for _ in devices]
             self.rollouts = [queue.Queue() for _ in devices]
             for parameters in self.parameters:

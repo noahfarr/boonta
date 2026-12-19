@@ -38,7 +38,7 @@ The podracer counts steps into `state.step`. The online podracers add `num_envs 
 
 ## Sharding
 
-The run owns the mesh. `boonta.utils.mesh(num_devices, offset, model=1)` builds one with explicit axes `("data", "model")`: `model` takes `model` devices for tensor parallelism and `data` takes the rest. `train.py` and `evaluate.py` build it from the top-level `mesh:` config, over every device by default (`mesh.model=2` reshapes it), and call `jax.set_mesh` after `recipes.make`. Components are built before the mesh is set, because an array created under an explicit mesh carries that mesh in its type into every region that later touches it.
+The run owns the mesh. `boonta.utils.mesh(num_devices, offset, model=1, backend=None)` builds one with explicit axes `("data", "model")`: `model` takes `model` devices for tensor parallelism and `data` takes the rest. `backend` is the one `jax.devices` takes, `cpu`, `gpu` or `tpu`, and `None` is JAX's default. `train.py` and `evaluate.py` build it from the top-level `mesh:` config, over every device by default (`mesh.model=2` reshapes it), and call `jax.set_mesh` after `recipes.make`. Components are built before the mesh is set, because an array created under an explicit mesh carries that mesh in its type into every region that later touches it.
 
 Every array's layout is part of its type, and it is declared in two places:
 
@@ -85,6 +85,14 @@ Actors and the learner run on separate devices, so acting never waits for a back
 ```bash
 uv run boonta podracer=sebulba mesh.offset=2 mesh.num_devices=2
 ```
+
+`actor_mesh` names the actors' devices instead, on any backend. It runs one actor per device, so this plays on the CPU while the learner keeps every device of the run's mesh:
+
+```bash
+JAX_NUM_CPU_DEVICES=4 uv run boonta podracer=sebulba "podracer.actor_mesh={_target_:boonta.utils.mesh,num_devices:4,backend:cpu}"
+```
+
+JAX counts all CPU cores as one device unless `JAX_NUM_CPU_DEVICES` splits them, and it hides the CPU when `JAX_PLATFORMS` is set without `cpu`. Acting on the CPU suits small networks, and a large one leaves the learner waiting. Networks with `SelfAttention` cannot act there when the machine has a GPU that runs cuDNN attention, because the choice follows the machine and not the actor; they fail to compile. On one GPU shared by both, JAX runs a rollout and an update one after the other, so a `policy_lag` above 0 gains no speed there. `evaluate` always plays on the run's mesh.
 
 ## quadinaros
 
