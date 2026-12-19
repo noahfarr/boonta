@@ -136,8 +136,6 @@ register_targets(
 
 `build` hides the compiler output, so a failed build shows only the exit status. Run `build.sh` by hand to see the error. ALE and PufferLib do not ship their sources; run `ale/ffi/vendor.sh` or `pufferlib/ffi/vendor.sh` once first.
 
-On a GPU, XLA can run one `ffi_call` twice. When a `scan` stacks an output of the call, its dynamic slice fusion copies the call and keeps the original, even with `has_side_effect=True`. A native environment must survive that. The PufferLib state carries a clock, so a call repeated with the same state and action returns the same result without playing on, and stepping an older state raises.
-
 ### PufferLib
 
 [`pufferlib/`](pufferlib) plays the [Ocean](https://github.com/PufferAI/PufferLib/tree/5.0/ocean) games of PufferLib 5.0, which are written in C and step on CPU threads. `vendor.sh` downloads a pinned commit, and each game compiles the first time it is made. It needs x86-64 Linux.

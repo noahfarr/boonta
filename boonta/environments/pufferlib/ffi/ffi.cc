@@ -85,31 +85,15 @@ struct Device {
     }
 };
 
-struct Ticket {
-    int32_t id;
-    int32_t clock;
-};
-
-struct Session {
-    Pool* pool;
-    int32_t clock;
-    std::vector<float> actions;
-};
-
 std::mutex mutex;
-std::unordered_map<int32_t, Session*> sessions;
+std::unordered_map<int32_t, Pool*> pools;
 int32_t latest = 0;
-
-Session* find(int32_t id) {
-    std::lock_guard<std::mutex> lock(mutex);
-    auto found = sessions.find(id);
-    return found == sessions.end() ? nullptr : found->second;
-}
 
 std::vector<std::pair<void*, size_t>> transfers(Pool* pool) {
     Buffers b = pool_buffers(pool);
     Sizes s = pool_sizes(pool);
     return {{b.observations, s.observations},
+            {b.actions, s.actions},
             {b.rewards, s.rewards},
             {b.terminals, s.terminals},
             {b.masks, s.masks},
@@ -132,15 +116,15 @@ ffi::Error init(Device device, ffi::AnyBuffer seed, int64_t num_envs, int64_t nu
             if (bytes) cuda()->pin(data, bytes, 0);
     }
     pool_reset(pool);
-    Ticket ticket{0, 0};
+    int32_t id = 0;
     {
         std::lock_guard<std::mutex> lock(mutex);
-        ticket.id = ++latest;
-        sessions[ticket.id] = new Session{pool, 0, {}};
+        id = ++latest;
+        pools[id] = pool;
     }
     Buffers b = pool_buffers(pool);
     Sizes s = pool_sizes(pool);
-    return device.send({{&handle, {&ticket, sizeof(ticket)}},
+    return device.send({{&handle, {&id, sizeof(id)}},
                         {&observations, {b.observations, s.observations}},
                         {&masks, {b.masks, s.masks}}});
 }
@@ -148,28 +132,21 @@ ffi::Error init(Device device, ffi::AnyBuffer seed, int64_t num_envs, int64_t nu
 ffi::Error step(Device device, ffi::AnyBuffer handle, ffi::AnyBuffer actions, Output next,
                 Output observations, Output rewards, Output terminals, Output masks, Output logs) {
     if (auto e = device.ready(); e.failure()) return e;
-    Ticket ticket;
-    if (auto e = device.fetch(&ticket, handle, sizeof(ticket)); e.failure()) return e;
-    Session* session = find(ticket.id);
-    if (!session)
-        return ffi::Error(ffi::ErrorCode::kNotFound, "pufferlib: these games were closed");
-    Pool* pool = session->pool;
+    int32_t id = 0;
+    if (auto e = device.fetch(&id, handle, sizeof(id)); e.failure()) return e;
+    Pool* pool = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = pools.find(id);
+        if (found == pools.end())
+            return ffi::Error(ffi::ErrorCode::kNotFound, "pufferlib: these games were closed");
+        pool = found->second;
+    }
     Buffers b = pool_buffers(pool);
     Sizes s = pool_sizes(pool);
-    std::vector<float> wanted(s.actions / sizeof(float));
-    if (auto e = device.fetch(wanted.data(), actions, s.actions); e.failure()) return e;
-    bool repeated = ticket.clock == session->clock - 1 && wanted == session->actions;
-    if (!repeated) {
-        if (ticket.clock != session->clock)
-            return ffi::Error(ffi::ErrorCode::kFailedPrecondition,
-                              "pufferlib: only the latest state can be stepped");
-        std::memcpy(b.actions, wanted.data(), s.actions);
-        pool_step(pool);
-        session->clock++;
-        session->actions = std::move(wanted);
-    }
-    ticket.clock = session->clock;
-    return device.send({{&next, {&ticket, sizeof(ticket)}},
+    if (auto e = device.fetch(b.actions, actions, s.actions); e.failure()) return e;
+    pool_step(pool);
+    return device.send({{&next, {&id, sizeof(id)}},
                         {&observations, {b.observations, s.observations}},
                         {&rewards, {b.rewards, s.rewards}},
                         {&terminals, {b.terminals, s.terminals}},
@@ -179,26 +156,25 @@ ffi::Error step(Device device, ffi::AnyBuffer handle, ffi::AnyBuffer actions, Ou
 
 ffi::Error close(Device device, ffi::AnyBuffer handle, Output next) {
     if (auto e = device.ready(); e.failure()) return e;
-    Ticket ticket;
-    if (auto e = device.fetch(&ticket, handle, sizeof(ticket)); e.failure()) return e;
-    Session* session = nullptr;
+    int32_t id = 0;
+    if (auto e = device.fetch(&id, handle, sizeof(id)); e.failure()) return e;
+    Pool* pool = nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex);
-        auto found = sessions.find(ticket.id);
-        if (found != sessions.end()) {
-            session = found->second;
-            sessions.erase(found);
+        auto found = pools.find(id);
+        if (found != pools.end()) {
+            pool = found->second;
+            pools.erase(found);
         }
     }
-    if (session) {
+    if (pool) {
         if (device.gpu) {
-            for (auto [data, bytes] : transfers(session->pool))
+            for (auto [data, bytes] : transfers(pool))
                 if (bytes) cuda()->unpin(data);
         }
-        pool_close(session->pool);
-        delete session;
+        pool_close(pool);
     }
-    return device.send({{&next, {&ticket, sizeof(ticket)}}});
+    return device.send({{&next, {&id, sizeof(id)}}});
 }
 
 #define HANDLERS(NAME, ARGUMENTS)                                                             \

@@ -92,7 +92,7 @@ class PufferLib(Environment):
         )
 
     def _call(self, part: str, *outputs: jax.ShapeDtypeStruct):
-        handle = jax.ShapeDtypeStruct((2,), jnp.int32)
+        handle = jax.ShapeDtypeStruct((1,), jnp.int32)
         return jax.ffi.ffi_call(
             f"pufferlib_{self.name}_{part}", (handle, *outputs), has_side_effect=True
         )

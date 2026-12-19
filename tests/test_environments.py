@@ -288,17 +288,15 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
 
 
 @vendored
-def test_pufferlib_steps_once_per_state_and_plays_a_new_game_per_key():
+def test_pufferlib_repeats_a_game_for_the_same_key_and_changes_it_for_another():
     environment = environments.make("pufferlib", "cartpole", kwargs={"num_envs": 4})
-    state, first = environment.init(jax.random.key(0))
-    _, other = environment.init(jax.random.key(1))
-    assert not np.array_equal(first.obs, other.obs)
-
-    push = jnp.ones(4, jnp.int32)
-    after, once = environment.step(jax.random.key(0), state, push)
-    _, again = environment.step(jax.random.key(0), state, push)
-    jax.tree.map(np.testing.assert_array_equal, once, again)
-    environment.close(after)
+    (one, first), (two, second), (three, third) = (
+        environment.init(jax.random.key(seed)) for seed in (0, 0, 1)
+    )
+    np.testing.assert_array_equal(first.obs, second.obs)
+    assert not np.array_equal(first.obs, third.obs)
+    for state in (one, two, three):
+        environment.close(state)
 
 
 def test_log_flags_passes_reconfiguration_and_the_action_mask_through():
