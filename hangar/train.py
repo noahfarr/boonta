@@ -85,8 +85,8 @@ def main(cfg):
 
     try:
         if int(state.step) == 0:
-            logger.log(monitor.metrics(num_steps=0), steps=jnp.array([0, 0]))
             log_artifacts(jax.random.fold_in(artifact_key, 0), state, {}, 0)
+        monitor.reset()
 
         for epoch in range(int(state.step) // podracer.batch_size, num_epochs):
             monitor.start()

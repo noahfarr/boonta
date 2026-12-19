@@ -3,16 +3,9 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 import numpy as np
-from flax import struct
-from jax.experimental import io_callback
 
 from boonta import Timestep, Trajectory
 from boonta.utils import Key
-
-
-@struct.dataclass(frozen=True)
-class KinetixState:
-    pass
 
 
 class Kinetix:
@@ -25,22 +18,8 @@ class Kinetix:
         self.manager = manager
         self.render = render
         self.batch_size = batch_size or manager.batch_size
-
-        probe = self.gather()
-        self.length = probe["action"].shape[1]
-        leaves, self.treedef = jax.tree.flatten(probe)
-        self.spec = [(leaf.shape, leaf.dtype) for leaf in leaves]
-        self.lanes = {}
-        for index, leaf in enumerate(leaves):
-            lane = self.lanes.setdefault(np.dtype(leaf.dtype).str, [])
-            lane.append(index)
-        self.shapes = {
-            name: jax.ShapeDtypeStruct(
-                (sum(int(np.prod(self.spec[i][0])) for i in lane),),
-                self.spec[lane[0]][1],
-            )
-            for name, lane in self.lanes.items()
-        }
+        self.size = manager.length * self.batch_size
+        _, self.length, *_ = self.gather()["action"].shape
 
     def gather(self) -> dict:
         batch = self.manager.load_next_batch()
@@ -51,24 +30,6 @@ class Kinetix:
             "done": major(batch.done),
             "env_state": jax.tree.map(major, batch.env_state),
         }
-
-    def serve(self) -> dict:
-        leaves = jax.tree.leaves(self.gather())
-        return {
-            name: np.concatenate([leaves[i].reshape(-1) for i in lane])
-            for name, lane in self.lanes.items()
-        }
-
-    def unpack(self, packed: dict) -> dict:
-        leaves = [None] * len(self.spec)
-        for name, lane in self.lanes.items():
-            buffer, offset = packed[name], 0
-            for index in lane:
-                shape, _ = self.spec[index]
-                size = int(np.prod(shape))
-                leaves[index] = buffer[offset : offset + size].reshape(shape)
-                offset += size
-        return jax.tree.unflatten(self.treedef, leaves)
 
     def weave(self, batch: dict) -> Trajectory:
         env_state = batch["env_state"]
@@ -95,27 +56,16 @@ class Kinetix:
             aux={"weight": mask},
         )
 
-    def init(self) -> KinetixState:
-        return KinetixState()
-
-    def update(self, state: KinetixState, key: Key, sharding) -> KinetixState:
-        return state
+    def sample(self, key: Key, num_samples: int) -> Trajectory:
+        del key
+        count = -(-num_samples // self.batch_size)
+        pieces = [self.weave(self.gather()) for _ in range(count)]
+        return jax.tree.map(
+            lambda *leaves: jnp.concatenate(leaves, axis=1)[:, :num_samples], *pieces
+        )
 
     def close(self) -> None:
         pass
-
-    def sample(
-        self, state: KinetixState, key: Key, batch_shape: tuple[int, ...]
-    ) -> tuple[KinetixState, Trajectory]:
-        assert tuple(batch_shape) == (self.batch_size, self.length), (
-            f"Quadinaros asks for batch_shape {tuple(batch_shape)}, but the "
-            f"manager yields ({self.batch_size}, {self.length}) trajectories "
-            f"of fixed length. Set batch_shape to match."
-        )
-        del key
-        return state, self.weave(
-            self.unpack(io_callback(self.serve, self.shapes, ordered=False))
-        )
 
     def levels(self):
         batch = self.manager.validation_batch

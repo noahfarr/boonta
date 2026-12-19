@@ -49,7 +49,7 @@ def space(entry):
     if name == "int_uniform":
         return LinearSpace(
             **bounds,
-            scale=scale(entry, entry.max - entry.min),
+            scale=max(scale(entry, entry.max - entry.min), 3.0),
             is_integer=True,
             **rounding,
         )
@@ -57,10 +57,11 @@ def space(entry):
         width = math.log2(entry.max) - math.log2(entry.min)
         return Pow2Space(**bounds, scale=scale(entry, width), **rounding)
     if name == "log_normal":
-        width = math.log(entry.max) - math.log(entry.min)
+        width = math.log10(entry.max) - math.log10(entry.min)
         return LogSpace(**bounds, scale=scale(entry, width))
     if name == "logit_normal":
-        return LogitSpace(**bounds, scale=scale(entry, 1.0))
+        width = _logit(entry.max) - _logit(entry.min)
+        return LogitSpace(**bounds, scale=scale(entry, width))
     raise ValueError(f"Unknown distribution {name!r}.")
 
 
@@ -71,8 +72,9 @@ def scale(entry, width: float) -> float:
 
 
 def center(entry) -> float:
+    low, high = float(entry.min), float(entry.max)
     if entry.center is not None:
-        return float(entry.center)
+        return min(max(float(entry.center), low), high)
 
     name = (
         entry.distribution.name
@@ -80,5 +82,12 @@ def center(entry) -> float:
         else str(entry.distribution)
     )
     if name in ("log_normal", "uniform_pow2"):
-        return math.sqrt(float(entry.min) * float(entry.max))
-    return (float(entry.min) + float(entry.max)) / 2.0
+        return math.sqrt(low * high)
+    if name == "logit_normal":
+        middle = (_logit(low) + _logit(high)) / 2.0
+        return 1.0 / (1.0 + 10.0**-middle)
+    return (low + high) / 2.0
+
+
+def _logit(value: float) -> float:
+    return math.log10(value / (1.0 - value))

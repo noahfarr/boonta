@@ -136,13 +136,15 @@ class DashboardLogger:
         if self.live is None:
             return
         step = int(np.asarray(steps).max())
-        metrics = {
-            key: float(np.nanmean(arr))
-            if np.isfinite(arr := np.asarray(value)).any()
-            else float("nan")
-            for key, value in data.items()
+        self.metrics = {
+            **{key: float("nan") for key in data},
+            **self.metrics,
+            **{
+                key: float(np.nanmean(arr))
+                for key, value in data.items()
+                if np.isfinite(arr := np.asarray(value)).any()
+            },
         }
-        self.metrics = {**self.metrics, **metrics} if step == self.step else metrics
         self.step = step
         self.progress.update(self.task, completed=step)
 

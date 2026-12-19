@@ -220,6 +220,44 @@ recipe(
         "libero/libero_10",
         "libero/libero_90",
     ],
+    search_space={
+        "recipe.learning_rate": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.001,
+            "center": "${recipe.learning_rate}",
+        },
+        "recipe.max_grad_norm": {
+            "distribution": "log_normal",
+            "min": 0.1,
+            "max": 10.0,
+            "center": "${recipe.max_grad_norm}",
+        },
+        "recipe.rank": {
+            "distribution": "uniform_pow2",
+            "min": 8,
+            "max": 64,
+            "center": "${recipe.rank}",
+        },
+        "algorithm.update_epochs": {
+            "distribution": "int_uniform",
+            "min": 1,
+            "max": 4,
+            "center": "${algorithm.update_epochs}",
+        },
+        "algorithm.clip_coefficient": {
+            "distribution": "log_normal",
+            "min": 1e-5,
+            "max": 0.01,
+            "center": "${algorithm.clip_coefficient}",
+        },
+        "algorithm.noise_level": {
+            "distribution": "uniform",
+            "min": 0.3,
+            "max": 1.0,
+            "center": "${algorithm.noise_level}",
+        },
+    },
     hyperparameters={
         "": {
             "num_steps": 2_000_000,

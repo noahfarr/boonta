@@ -37,6 +37,7 @@ from boonta.environments.wrappers import (
     DomainRandomization,
     FlattenObservation,
     Group,
+    History,
     LogInfo,
     MaskObservation,
     NormalizeReward,
@@ -102,6 +103,7 @@ STACKS = [
         lambda: Vectorize(TimeAwareObservation(Dial(), 100), NUM_ENVS),
         id="time_aware_observation",
     ),
+    pytest.param(lambda: Vectorize(History(Dial()), NUM_ENVS), id="history"),
     pytest.param(
         lambda: Vectorize(PBRS(Dial(), jnp.sum, gamma=0.9), NUM_ENVS), id="pbrs"
     ),
@@ -569,6 +571,35 @@ def test_a_tool_call_reports_the_truncation_of_the_step_it_fires():
     np.testing.assert_array_equal(
         [bool(t.truncated) for t in timesteps], [False, False, False, True]
     )
+
+
+def test_history_shows_the_last_action_and_reward_and_forgets_them_at_a_boundary():
+    environment = History(
+        TransformReward(TimeLimit(Dial(), 3), lambda reward: reward + 2.0)
+    )
+    state, timestep = environment.init(jax.random.key(0))
+    seen = [(int(timestep.obs["action"]), float(timestep.obs["reward"]))]
+    for key in jax.random.split(jax.random.key(1), 3):
+        state, timestep = environment.step(key, state, jnp.int32(1))
+        seen.append((int(timestep.obs["action"]), float(timestep.obs["reward"])))
+    assert seen == [(0, 0.0), (1, 2.0), (1, 2.0), (0, 0.0)]
+    assert bool(timestep.truncated)
+    np.testing.assert_array_equal(
+        environment.observe(state)["obs"], timestep.obs["obs"]
+    )
+
+
+def test_a_gymnax_game_truncates_at_its_time_limit():
+    from boonta.environments import gymnax
+
+    freeway = gymnax.make("Freeway-MinAtar", params={"max_steps_in_episode": 5})
+    state, timestep = freeway.init(jax.random.key(0))
+    timesteps = []
+    for key in jax.random.split(jax.random.key(1), 5):
+        state, timestep = freeway.step(key, state, jnp.asarray(0))
+        timesteps.append(timestep)
+    assert [bool(t.truncated) for t in timesteps] == [False] * 4 + [True]
+    assert not any(bool(t.terminated) for t in timesteps)
 
 
 def test_every_wrapper_reports_the_time_limit_of_the_game_it_wraps():

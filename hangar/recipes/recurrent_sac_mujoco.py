@@ -94,6 +94,62 @@ recipe(
         "cell": "min_gru",
         "stack": "default",
     },
+    search_space={
+        "num_steps": {
+            "distribution": "log_normal",
+            "min": 500_000,
+            "max": 10_000_000,
+            "center": "${num_steps}",
+        },
+        "environment.num_envs": {
+            "distribution": "uniform_pow2",
+            "min": 16,
+            "max": 512,
+            "center": "${environment.num_envs}",
+        },
+        "algorithm.updates_per_step": {
+            "distribution": "uniform_pow2",
+            "min": 1,
+            "max": 32,
+            "center": "${algorithm.updates_per_step}",
+        },
+        "buffer.sample_batch_size": {
+            "distribution": "uniform_pow2",
+            "min": 32,
+            "max": 512,
+            "center": "${buffer.sample_batch_size}",
+        },
+        "recipe.actor_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.actor_learning_rate}",
+        },
+        "recipe.critic_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.critic_learning_rate}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.95,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.tau": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.05,
+            "center": "${algorithm.tau}",
+        },
+        "cell.features": {
+            "distribution": "uniform_pow2",
+            "min": 32,
+            "max": 512,
+            "center": "${cell.features}",
+        },
+    },
     hyperparameters={
         "": {
             "num_steps": 5_000_000,

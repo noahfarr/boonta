@@ -1,0 +1,5 @@
+# @package _global_
+
+stack:
+  _target_: boonta.networks.RTRL
+  block: ${torso}

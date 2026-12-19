@@ -15,7 +15,7 @@ def _forward(a: Array, b: Array, init: Array) -> Array:
 
     @functools.partial(
         plgpu.kernel,
-        out_shape=jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
+        out_type=jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
         grid=(batch, features // BLOCK),
         grid_names=("batch", "group"),
     )
@@ -41,7 +41,7 @@ def _backward(a: Array, cotangent: Array) -> Array:
 
     @functools.partial(
         plgpu.kernel,
-        out_shape=jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
+        out_type=jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
         grid=(batch, features // BLOCK),
         grid_names=("batch", "group"),
     )

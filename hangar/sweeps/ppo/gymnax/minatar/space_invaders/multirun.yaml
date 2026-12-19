@@ -1,0 +1,301 @@
+hydra:
+  run:
+    dir: outputs/${oc.env:SLURM_JOB_ID,${now:%Y-%m-%d}/${now:%H-%M-%S}}-${oc.env:SLURM_ARRAY_TASK_ID,0}
+  sweep:
+    dir: sweeps/${hydra.runtime.choices.algorithm}/${hydra.runtime.choices.environment}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
+  launcher:
+    _target_: hydra._internal.core_plugins.basic_launcher.BasicLauncher
+  sweeper:
+    _target_: hydra_plugins.hydra_carbs_sweeper.sweeper.CarbsSweeper
+    metric: score
+    cost: cost
+    direction: maximize
+    n_trials: 100
+    n_jobs: 2
+    max_failure_rate: 1.0
+    seed: 0
+    num_random_samples: 8
+    max_suggestion_cost: null
+    resample_frequency: 5
+    num_candidates_for_suggestion_per_dim: 100
+    initial_search_radius: 0.3
+    exploration_bias: 1.0
+    checkpoint_dir: null
+    warm_start_from: null
+    is_saved_on_every_observation: true
+    is_wandb_logging_enabled: false
+    params: ${oc.select:search_space,null}
+  help:
+    app_name: ${hydra.job.name}
+    header: '${hydra.help.app_name} is powered by Hydra.
+
+      '
+    footer: 'Powered by Hydra (https://hydra.cc)
+
+      Use --hydra-help to view Hydra specific help
+
+      '
+    template: '${hydra.help.header}
+
+      == Configuration groups ==
+
+      Compose your configuration from those groups (group=option)
+
+
+      $APP_CONFIG_GROUPS
+
+
+      == Config ==
+
+      Override anything in the config (foo.bar=value)
+
+
+      $CONFIG
+
+
+      ${hydra.help.footer}
+
+      '
+  hydra_help:
+    template: 'Hydra (${hydra.runtime.version})
+
+      See https://hydra.cc for more info.
+
+
+      == Flags ==
+
+      $FLAGS_HELP
+
+
+      == Configuration groups ==
+
+      Compose your configuration from those groups (For example, append hydra/job_logging=disabled
+      to command line)
+
+
+      $HYDRA_CONFIG_GROUPS
+
+
+      Use ''--cfg hydra'' to Show the Hydra config.
+
+      '
+    hydra_help: ???
+  hydra_logging:
+    version: 1
+    formatters:
+      simple:
+        format: '[%(asctime)s][HYDRA] %(message)s'
+    handlers:
+      console:
+        class: logging.StreamHandler
+        formatter: simple
+        stream: ext://sys.stdout
+    root:
+      level: INFO
+      handlers:
+      - console
+    loggers:
+      logging_example:
+        level: DEBUG
+    disable_existing_loggers: false
+  job_logging:
+    version: 1
+    formatters:
+      simple:
+        format: '[%(asctime)s][%(name)s][%(levelname)s] - %(message)s'
+    handlers:
+      console:
+        class: logging.StreamHandler
+        formatter: simple
+        stream: ext://sys.stdout
+      file:
+        class: logging.FileHandler
+        formatter: simple
+        filename: ${hydra.runtime.output_dir}/${hydra.job.name}.log
+    root:
+      level: INFO
+      handlers:
+      - console
+      - file
+    disable_existing_loggers: false
+    loggers:
+      absl:
+        level: WARNING
+      jax._src.xla_bridge:
+        level: WARNING
+  env: {}
+  mode: MULTIRUN
+  searchpath: []
+  callbacks:
+    print_evaluate_command:
+      _target_: hangar.callbacks.PrintEvaluateCommandCallback
+  output_subdir: .hydra
+  overrides:
+    hydra:
+    - hydra/sweeper=carbs
+    - hydra.sweeper.n_trials=100
+    - hydra.sweeper.n_jobs=2
+    - hydra.sweeper.num_random_samples=8
+    - hydra.mode=MULTIRUN
+    task:
+    - algorithm=ppo
+    - environment=gymnax/minatar/space_invaders
+    - logger=[file,trackio]
+    - loggers.trackio.project=boonta-sweeps
+    - +loggers.trackio.group=ppo/minatar/space_invaders
+    - scoring=final
+    - artifacts={}
+  job:
+    name: train
+    chdir: null
+    override_dirname: +loggers.trackio.group=ppo/minatar/space_invaders,algorithm=ppo,artifacts={},environment=gymnax/minatar/space_invaders,logger=[file,trackio],loggers.trackio.project=boonta-sweeps,scoring=final
+    id: ???
+    num: ???
+    config_name: train
+    env_set: {}
+    env_copy: []
+    config:
+      override_dirname:
+        kv_sep: '='
+        item_sep: ','
+        exclude_keys: []
+  verbose: false
+num_steps: 20000000
+seed: ${trial:}
+num_processes: 1
+checkpoint: null
+dtype: bfloat16
+param_dtype: float32
+num_artifacts: 10
+metric: training/episode_return
+loggers:
+  file:
+    _target_: boonta.loggers.FileLogger
+    directory: ${hydra:runtime.output_dir}
+    filename: metrics.jsonl
+  trackio:
+    _target_: boonta.loggers.TrackioLogger
+    project: boonta-sweeps
+    name: ${hydra:runtime.choices.algorithm}_${environment.env_id}_${seed}
+    group: ppo/minatar/space_invaders
+artifacts:
+  checkpoint:
+    _target_: boonta.artifacts.Checkpoint
+mesh:
+  _target_: boonta.utils.mesh
+  num_devices: ${device_count:}
+algorithm:
+  _target_: boonta.algorithms.ppo.PPO
+  _partial_: true
+  num_minibatches: 16
+  update_epochs: 2
+  clip_coefficient: 0.2
+  clip_value_loss: true
+  entropy_coefficient: 0.01
+  value_coefficient: 0.5
+  gamma: 0.99
+  gae_lambda: 0.95
+  normalize_advantage: false
+environment:
+  auto_reset:
+    _target_: boonta.environments.wrappers.SameStepAutoReset
+    num_envs: ${environment.num_envs}
+  namespace: gymnax
+  env_id: SpaceInvaders-MinAtar
+  num_envs: 4096
+curriculum:
+  _target_: boonta.curricula.default
+  _partial_: true
+podracer:
+  _target_: boonta.podracers.anakin.Anakin
+  _partial_: true
+  rollout_length: 16
+intrinsic_reward: null
+recipe:
+  _target_: hangar.recipes.ppo_minatar.make
+  _recursive_: false
+  environment: ${environment}
+  algorithm: ${algorithm}
+  curriculum: ${curriculum}
+  intrinsic_reward: ${intrinsic_reward}
+  dtype: ${dtype}
+  param_dtype: ${param_dtype}
+  learning_rate: 0.00025
+  max_grad_norm: 0.5
+  features: 64
+  layers: 2
+search_space:
+  num_steps:
+    distribution: log_normal
+    min: 1000000
+    max: 10000000
+  environment.num_envs:
+    distribution: uniform_pow2
+    min: 256
+    max: 4096
+    center: 4096
+  podracer.rollout_length:
+    distribution: uniform_pow2
+    min: 4
+    max: 64
+    center: 16
+  algorithm.num_minibatches:
+    distribution: uniform_pow2
+    min: 1
+    max: 64
+    center: 16
+  algorithm.update_epochs:
+    distribution: int_uniform
+    min: 1
+    max: 8
+    center: 2
+  recipe.features:
+    distribution: uniform_pow2
+    min: 32
+    max: 512
+    center: 64
+  recipe.layers:
+    distribution: int_uniform
+    min: 1
+    max: 4
+    center: 2
+  recipe.learning_rate:
+    distribution: log_normal
+    min: 1.0e-05
+    max: 0.01
+    center: 0.00025
+  recipe.max_grad_norm:
+    distribution: log_normal
+    min: 0.1
+    max: 10.0
+    center: 0.5
+  algorithm.gamma:
+    distribution: logit_normal
+    min: 0.9
+    max: 0.999
+    center: 0.99
+  algorithm.gae_lambda:
+    distribution: logit_normal
+    min: 0.5
+    max: 0.99
+    center: 0.95
+  algorithm.clip_coefficient:
+    distribution: uniform
+    min: 0.05
+    max: 0.5
+    center: 0.2
+  algorithm.entropy_coefficient:
+    distribution: log_normal
+    min: 0.0001
+    max: 0.3
+    center: 0.01
+  algorithm.value_coefficient:
+    distribution: log_normal
+    min: 0.1
+    max: 5.0
+    center: 0.5
+scoring:
+  _target_: operator.itemgetter
+  _args_:
+  - -1

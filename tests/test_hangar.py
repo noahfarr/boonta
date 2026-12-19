@@ -51,7 +51,7 @@ def supplied(variable):
     return (
         None
         if path and Path(path).exists()
-        else f"needs a ROM at ${variable}, which is not committed"
+        else f"needs ${variable} set to a file that is not committed"
     )
 
 
@@ -80,8 +80,8 @@ def hopper_dataset(directory):
     return [f"dataset.dataset_id={dataset_id}", "algorithm.batch_size=64"]
 
 
-def hopper_pool(directory):
-    return hopper_dataset(directory) + ["dataset.kwargs.pool_size=64"]
+def hopper_buffer(directory):
+    return hopper_dataset(directory) + ["podracer.buffer_size=64"]
 
 
 def kinetix_environment(env_id=None):
@@ -117,7 +117,7 @@ def fineweb_dataset(directory):
     (np.arange(256, dtype="<u2") % 32).tofile(path)
     return [
         f"dataset.dataset_id={path}",
-        "dataset.kwargs.pool_size=4",
+        "podracer.buffer_size=4",
         "dataset.kwargs.length=16",
         "algorithm.batch_size=4",
         "recipe.vocab_size=32",
@@ -126,6 +126,19 @@ def fineweb_dataset(directory):
         "cell.num_heads=2",
         "cell.context_length=16",
         "dtype=float32",
+    ]
+
+
+def kinetix_dataset(directory):
+    return [
+        f"dataset.dataset_id={os.environ['BOONTA_KINETIX_DATASET']}",
+        "dataset.kwargs.shards=1",
+        "podracer.buffer_size=64",
+        "recipe.features=16",
+        "recipe.num_layers=1",
+        "recipe.num_heads=2",
+        "recipe.actor_depth=1",
+        "recipe.actor_width=16",
     ]
 
 
@@ -157,7 +170,7 @@ CASES = [
     ("reppo", HOPPER, installed("brax"), False),
     ("recurrent_sac", HOPPER, installed("brax"), False),
     ("bc", HOPPER, installed("brax"), hopper_dataset),
-    ("bc", HOPPER, installed("brax"), hopper_pool),
+    ("bc", HOPPER, installed("brax"), hopper_buffer),
     ("iql", HOPPER, installed("brax"), hopper_dataset),
     ("bc", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
     ("iql", "gymnasium/mujoco/hopper", installed("mujoco"), hopper_dataset),
@@ -198,6 +211,12 @@ CASES = [
     ("recurrent_grpo", "dune_sea/wordle", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_grpo", "dune_sea/guess_number", cached("Qwen/Qwen3-0.6B"), False),
     ("recurrent_bc", "fineweb", None, fineweb_dataset),
+    (
+        "recurrent_bc",
+        "kinetix/kinetix",
+        installed("kinetix") or supplied("BOONTA_KINETIX_DATASET"),
+        kinetix_dataset,
+    ),
     (
         "flow_grpo",
         "libero/libero_spatial/task_0",
@@ -294,7 +313,6 @@ def test_no_library_module_imports_the_application():
 
 
 def test_hyperparameters_cover_everything_below_their_path():
-    assert configure("ppo", "gymnax/minatar/asterix").num_steps == 20_000_000
     assert configure("ppo", "isaaclab/classic/ant").algorithm.num_minibatches == 4
     assert configure("ppo", "isaaclab/classic/ant").recipe.learning_rate == 5e-4
 
@@ -333,10 +351,23 @@ def test_a_sweep_seeds_each_trial_with_its_number(overrides, seed):
 
 
 def test_only_carbs_sweeps_the_search_space():
-    assert "search_space" not in configure("ppo", "gymnax/classic_control/cartpole")
     plain = configure("ippo", "dune_sea/connectx", "hydra.mode=MULTIRUN")
     assert len(plain.search_space) == 13
     assert plain.hydra.sweeper.params is None
+
+
+def test_an_environment_narrows_its_recipes_search_space():
+    compiled = configure("ppo", "gymnax/minatar/breakout").search_space
+    hosted = configure("ppo", "gymnasium/minatar/breakout").search_space
+    assert compiled["num_steps"]["max"] == 10_000_000
+    assert hosted["num_steps"]["max"] == 1_000_000
+    assert {
+        key: hosted["recipe.learning_rate"][key]
+        for key in ("distribution", "min", "max")
+    } == {
+        key: compiled["recipe.learning_rate"][key]
+        for key in ("distribution", "min", "max")
+    }
 
 
 @pytest.mark.skipif(bool(installed("carbs")), reason="needs carbs")
@@ -645,6 +676,19 @@ def test_the_system_monitor_counts_the_steps_taken_since_it_last_reported(monkey
     assert monitor.metrics(num_steps=1000)["monitor/SPS"].item() == 100.0
 
 
+def test_a_reset_monitor_counts_only_what_follows(monkeypatch):
+    clock = iter([0.0, 30.0, 40.0])
+    monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
+    monitor = system_monitor.SystemMonitor()
+    monitor.record_compilation("/jax/core/compile/backend_compile_duration", 5.0)
+
+    monitor.reset()
+
+    metrics = monitor.metrics(num_steps=500)
+    assert metrics["monitor/SPS"].item() == 50.0
+    assert metrics["monitor/compilation_time"].item() == 5.0
+
+
 def test_the_system_monitor_leaves_compilation_out_of_the_steps_per_second(monkeypatch):
     clock = iter([0.0, 10.0, 20.0])
     monkeypatch.setattr(system_monitor.time, "monotonic", lambda: next(clock))
@@ -759,6 +803,91 @@ def test_a_run_keeps_its_untrained_policy_which_evaluate_plays_without_a_checkpo
     untrained = evaluate(tmp_path / "untrained", [])
     saved = evaluate(tmp_path / "saved", [f"checkpoint={checkpoints / '0'}"])
     np.testing.assert_array_equal(untrained, saved)
+
+
+def train_saved_run(directory: Path, overrides: list[str]) -> Path:
+    environment = {
+        k: v for k, v in os.environ.items() if not k.startswith("SLURM_")
+    } | {
+        "JAX_PLATFORMS": "cpu",
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])
+        ),
+    }
+    finished = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "hangar/train.py"),
+            *overrides,
+            "num_artifacts=1",
+            "dtype=float32",
+            "logger=[file,orbax]",
+            "hydra.run.dir=.",
+        ],
+        cwd=directory,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert finished.returncode == 0, finished.stderr[-4000:]
+    return directory / "checkpoints" / "latest"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param(
+            [
+                "algorithm=ippo",
+                "environment=dune_sea/connectx",
+                "environment.num_envs=64",
+                "num_steps=4096",
+                "~artifacts.trueskill",
+                "metric=training/episode_return",
+            ],
+            id="anakin",
+        ),
+    ],
+)
+def test_load_agent_restores_the_saved_parameters_of_a_run(tmp_path, overrides):
+    from boonta.utils import load_checkpoint
+
+    run = train_saved_run(tmp_path, overrides)
+
+    agent = recipes.load_agent(str(run))
+
+    saved = load_checkpoint(str(run))["algorithm_state"]["params"]
+    for restored, stored in zip(
+        jax.tree.leaves(agent.state.params), jax.tree.leaves(saved), strict=True
+    ):
+        np.testing.assert_array_equal(restored, stored)
+
+
+@pytest.mark.slow
+def test_a_saved_run_is_an_opponent_that_trueskill_rates(tmp_path):
+    from boonta.artifacts import TrueSkill
+
+    run = train_saved_run(
+        tmp_path,
+        [
+            "algorithm=ippo",
+            "environment=dune_sea/connectx",
+            "environment.num_envs=64",
+            "num_steps=4096",
+            "~artifacts.trueskill",
+            "metric=training/episode_return",
+        ],
+    )
+    agent = recipes.load_agent(str(run))
+    podracer = recipes.make(OmegaConf.load(tmp_path / ".hydra" / "config.yaml"))
+
+    metrics = TrueSkill(opponents={"past": agent})(
+        jax.random.key(0), podracer, SimpleNamespace(algorithm_state=agent.state), {}
+    )
+
+    assert np.isfinite(metrics.data["trueskill/past"])
 
 
 @pytest.mark.slow

@@ -364,6 +364,36 @@ def test_explicit_center_wins():
     from hydra_plugins.hydra_carbs_sweeper.config import Distribution
 
     assert center(carbs_entry(Distribution.uniform, 0.0, 1.0, center=0.25)) == 0.25
+    assert center(carbs_entry(Distribution.uniform, 0.0, 1.0, center=2.0)) == 1.0
+    assert math.isclose(center(carbs_entry(Distribution.logit_normal, 0.1, 0.9)), 0.5)
+
+
+@CARBS
+@pytest.mark.parametrize(
+    "distribution_name, low, high",
+    [
+        ("uniform", 0.05, 0.5),
+        ("uniform_pow2", 64, 4096),
+        ("log_normal", 1e-5, 1e-2),
+        ("logit_normal", 0.9, 0.999),
+    ],
+)
+def test_a_default_scale_spans_the_range_in_four_units(distribution_name, low, high):
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    built = space(carbs_entry(Distribution[distribution_name], low, high))
+    assert math.isclose(
+        built.basic_from_param(high) - built.basic_from_param(low), 4.0, rel_tol=1e-6
+    )
+
+
+@CARBS
+def test_an_integer_space_can_reach_its_neighbours():
+    from hydra_plugins.hydra_carbs_sweeper._spaces import space
+    from hydra_plugins.hydra_carbs_sweeper.config import Distribution
+
+    assert space(carbs_entry(Distribution.int_uniform, 1, 4)).scale >= 3.0
 
 
 @CARBS
@@ -447,8 +477,9 @@ def test_sweeps_the_search_space_end_to_end(tmp_path):
             sys.executable,
             str(APP / "app.py"),
             "-m",
-            "hydra.sweeper.n_trials=2",
+            "hydra.sweeper.n_trials=6",
             "hydra.sweeper.num_random_samples=2",
+            "hydra.sweeper.resample_frequency=2",
             f"hydra.sweep.dir={tmp_path}",
         ],
         check=True,
@@ -457,7 +488,58 @@ def test_sweeps_the_search_space_end_to_end(tmp_path):
     )
     results = OmegaConf.load(tmp_path / "optimization_results.yaml")
     assert set(results.best_params) >= {"x", "y"}
-    assert len(list(tmp_path.glob("[0-9]*"))) == 2
+    assert len(list(tmp_path.glob("[0-9]*"))) == 6
+    assert [trial.trial for trial in results.trials] == list(range(6))
+    assert set(results.trials[0]) == {"trial", "score", "cost", "x", "y"}
+    resampled = results.best_resampled
+    assert len(resampled.trials) == len(resampled.scores) >= 2
+    assert resampled.value == sum(resampled.scores) / len(resampled.scores)
+    assert {
+        tuple(results.trials[trial][name] for name in ("x", "y"))
+        for trial in resampled.trials
+    } == {(resampled.params.x, resampled.params.y)}
+
+
+def sweep(tmp_path, *overrides):
+    path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))
+    return subprocess.run(
+        [
+            sys.executable,
+            str(APP / "app.py"),
+            "-m",
+            "hydra.sweeper.num_random_samples=2",
+            f"hydra.sweep.dir={tmp_path}",
+            *overrides,
+        ],
+        cwd=tmp_path,
+        env=os.environ | {"PYTHONPATH": path},
+        capture_output=True,
+        text=True,
+    )
+
+
+@CARBS
+@pytest.mark.slow
+def test_trials_in_flight_together_need_their_own_processes(tmp_path):
+    run = sweep(tmp_path, "hydra.sweeper.n_trials=2", "hydra.sweeper.n_jobs=2")
+    assert run.returncode != 0
+    assert "hydra/launcher=submitit_local" in run.stderr
+
+
+@CARBS
+@SUBMITIT
+@pytest.mark.slow
+def test_trials_in_flight_together_run_in_their_own_processes(tmp_path):
+    run = sweep(
+        tmp_path,
+        "hydra.sweeper.n_trials=4",
+        "hydra.sweeper.n_jobs=2",
+        "hydra/launcher=submitit_local",
+    )
+    assert run.returncode == 0, run.stderr
+    results = OmegaConf.load(tmp_path / "optimization_results.yaml")
+    assert [trial.trial for trial in results.trials] == list(range(4))
+    assert all(trial.score is not None for trial in results.trials)
 
 
 @SUBMITIT

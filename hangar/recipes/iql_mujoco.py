@@ -123,10 +123,63 @@ recipe(
     "iql",
     ["brax/mujoco", "gymnasium/mujoco"],
     podracer="quadinaros",
+    search_space={
+        "recipe.actor_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.actor_learning_rate}",
+        },
+        "recipe.critic_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.critic_learning_rate}",
+        },
+        "recipe.value_learning_rate": {
+            "distribution": "log_normal",
+            "min": 3e-5,
+            "max": 0.003,
+            "center": "${recipe.value_learning_rate}",
+        },
+        "algorithm.batch_size": {
+            "distribution": "uniform_pow2",
+            "min": 64,
+            "max": 1024,
+            "center": "${algorithm.batch_size}",
+        },
+        "algorithm.gamma": {
+            "distribution": "logit_normal",
+            "min": 0.95,
+            "max": 0.999,
+            "center": "${algorithm.gamma}",
+        },
+        "algorithm.tau": {
+            "distribution": "log_normal",
+            "min": 0.001,
+            "max": 0.05,
+            "center": "${algorithm.tau}",
+        },
+        "algorithm.expectile": {
+            "distribution": "logit_normal",
+            "min": 0.5,
+            "max": 0.95,
+            "center": "${algorithm.expectile}",
+        },
+        "algorithm.beta": {
+            "distribution": "log_normal",
+            "min": 0.3,
+            "max": 30.0,
+            "center": "${algorithm.beta}",
+        },
+    },
     hyperparameters={
         "": {
             "environment": {
                 "num_envs": 32,
+            },
+            "podracer": {
+                "num_updates": 64,
             },
             "num_steps": 256_000_000,
         },

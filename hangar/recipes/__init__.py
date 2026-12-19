@@ -89,7 +89,9 @@ def recipe(
                     **settings,
                 }
                 if search_space is not None:
-                    config["search_space"] = search_space
+                    config["search_space"] = OmegaConf.to_container(
+                        OmegaConf.merge(search_space, settings.get("search_space", {}))
+                    )
 
                 store(
                     config,
@@ -120,12 +122,10 @@ def load_agent(run: str):
         for folder in (Path(run), *Path(run).parents)
         if (folder / ".hydra").is_dir()
     )
-    podracer = make(OmegaConf.load(folder / ".hydra" / "config.yaml"))
-    template = jax.tree.map(
-        lambda leaf: jax.ShapeDtypeStruct(leaf.shape, leaf.dtype),
-        jax.eval_shape(podracer.init, jax.random.key(0)),
-    )
-    state = load_checkpoint(run, template)
+    cfg = OmegaConf.load(folder / ".hydra" / "config.yaml")
+    podracer = make(cfg)
+    with jax.set_mesh(instantiate(cfg.mesh)):
+        state = load_checkpoint(run, podracer.init(jax.random.key(0)))
     return Agent(podracer.algorithm, state.algorithm_state)
 
 

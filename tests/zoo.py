@@ -32,6 +32,7 @@ from boonta.environments.wrappers import (
 )
 from boonta.networks import (
     RNN,
+    RTRL,
     SSM,
     ActorCritic,
     Categorical,
@@ -142,6 +143,18 @@ def repeated(dtype=None):
     return repeat(min_gru(dtype), num_layers=2)
 
 
+def rtrl_rtu(dtype=None):
+    return RTRL(rtu(dtype))
+
+
+def rtrl_min_gru(dtype=None):
+    return RTRL(min_gru(dtype))
+
+
+def rtrl_highway(dtype=None):
+    return Tower(block=Highway(blocks=rtrl_min_gru(dtype), dtype=dtype), num_layers=2)
+
+
 TORSOS = {
     "gru": gru,
     "min_gru": min_gru,
@@ -152,6 +165,9 @@ TORSOS = {
     "microbatched": microbatched,
     "llama": llama_stack,
     "repeat": repeated,
+    "rtrl-rtu": rtrl_rtu,
+    "rtrl-min_gru": rtrl_min_gru,
+    "rtrl-highway": rtrl_highway,
 }
 
 
@@ -241,10 +257,10 @@ def asynchronous(algorithm, environment, num_envs, num_steps, actors=2):
     return sebulba.Sebulba(algorithm, environment, rollout_length=num_steps)
 
 
-def offline(algorithm, environment, dataset, batch_shape, num_envs=16):
+def offline(algorithm, environment, dataset, num_samples, num_envs=16):
     jax.set_mesh(mesh(1))
     return quadinaros.Quadinaros(
-        algorithm, wrap(environment, num_envs), dataset, batch_shape=batch_shape
+        algorithm, wrap(environment, num_envs), dataset, num_samples=num_samples
     )
 
 
@@ -634,7 +650,7 @@ def bc(environment, batch_size=64, auxiliary_losses=(), feature_extractor=None):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(flatten(demonstrations(environment, jax.random.key(7), 256)))
-    return offline(algorithm, environment, dataset, (batch_size,))
+    return offline(algorithm, environment, dataset, batch_size)
 
 
 def iql(environment, batch_size=64, auxiliary_losses=()):
@@ -651,7 +667,7 @@ def iql(environment, batch_size=64, auxiliary_losses=()):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(flatten(demonstrations(environment, jax.random.key(7), 256)))
-    return offline(algorithm, environment, dataset, (batch_size,))
+    return offline(algorithm, environment, dataset, batch_size)
 
 
 def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
@@ -664,4 +680,4 @@ def recurrent_bc(environment, batch_size=32, auxiliary_losses=()):
         auxiliary_losses=auxiliary_losses,
     )
     dataset = Episodes(demonstrations(environment, jax.random.key(7), 256))
-    return offline(algorithm, environment, dataset, (batch_size, environment.shortest))
+    return offline(algorithm, environment, dataset, batch_size)

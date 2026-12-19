@@ -55,7 +55,7 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 | Group | Is | Choices |
 | --- | --- | --- |
 | `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
-| `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat` |
+| `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat`, `rtrl` |
 
 Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
 
@@ -64,6 +64,19 @@ uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min
 ```
 
 Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
+
+### Real-time recurrent learning
+
+[`RTRL(block)`](blocks/rtrl.py) carries credit past the start of a rollout. Without it, the gradient stops at the carry a rollout starts from. With it, the carry also holds the influence, the derivative of the state with respect to the block's parameters. The gradient within a rollout is unchanged, and the influence adds the part from before it. With fixed parameters, the gradients of consecutive rollouts add up to the one through the whole episode. During training the influence mixes parameters from different updates, so it is an approximation.
+
+```bash
+uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=rtu stack=rtrl cell.features=64
+```
+
+- **Only for elementwise blocks.** A unit's next state may depend only on its own state, and the last axis of every parameter must index the units. `RNN(RTUCell)` and `SSM(MinGRUCell)` qualify. `nn.GRUCell` mixes units through its recurrent kernels, and its gradients would be wrong with no error. Add a new block to `test_rtrl_chunks_add_up_to_the_gradient_through_the_whole_sequence` before using it.
+- **Inputs must be as wide as the state.** The carry is built before the input is seen, so a recipe's features must match `cell.features`. Another width raises.
+- **Wrap each recurrent block, not the stack.** Put `RTRL` inside `Highway` or `Tower`. Layers below still get their gradient within the rollout, but none from before it.
+- **The carry grows.** Every environment holds one copy of the block's parameters per state array: one for the minGRU and two for the RTU.
 
 ## Parameter identity
 

@@ -16,7 +16,13 @@ import pytest
 from omegaconf import OmegaConf
 
 from boonta.artifacts import Checkpoint, Metrics, Text, Video
-from boonta.loggers import DashboardLogger, FileLogger, MultiLogger, OrbaxLogger
+from boonta.loggers import (
+    ConsoleLogger,
+    DashboardLogger,
+    FileLogger,
+    MultiLogger,
+    OrbaxLogger,
+)
 
 
 def log_scores(directory, scores, **options):
@@ -105,6 +111,47 @@ def test_the_dashboard_does_nothing_off_a_terminal(capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_the_console_prints_one_plain_line_per_interval(capsys):
+    logger = ConsoleLogger(total_timesteps=2_000_000, interval=3600)
+    logger.log({"monitor/SPS": np.array([0.0])}, steps=np.array([0, 0]))
+    logger.log(
+        {
+            "monitor/SPS": np.array([412_000.0]),
+            "training/episode_return": np.array([4.0, 5.0]),
+            "training/episode_length": np.array([812.0]),
+            "actor/loss": np.array([0.1]),
+        },
+        steps=np.array([1_000_000]),
+    )
+    logger.log(
+        {"training/episode_return": np.array([9.0])}, steps=np.array([2_000_000])
+    )
+    printed = capsys.readouterr().out
+    logger.finish()
+
+    assert printed == (
+        "Step: 1.00M/2.00M  SPS: 412.0K  Episode Return: 4.500  Episode Length: 812.0\n"
+    )
+    assert capsys.readouterr().out == "Step: 2.00M/2.00M  Episode Return: 9.000\n"
+
+
+def test_the_console_pads_each_field_to_the_widest_value_it_has_shown(capsys):
+    logger = ConsoleLogger(total_timesteps=10_000_000, interval=0)
+    for step, value in [(1_000_000, -1.5), (2_000_000, 2.0)]:
+        logger.log(
+            {
+                "training/episode_return": np.array([value]),
+                "training/episode_length": np.array([10.0]),
+            },
+            np.array([step]),
+        )
+
+    assert capsys.readouterr().out == (
+        "Step: 1.00M/10.00M   Episode Return: -1.500  Episode Length: 10.00\n"
+        "Step: 2.00M/10.00M   Episode Return: 2.000   Episode Length: 10.00\n"
+    )
+
+
 def test_the_file_logger_writes_each_video_as_an_mp4_and_nothing_else(tmp_path):
     logger = FileLogger(directory=tmp_path)
     logger.log_artifact(Video("episode", np.zeros((3, 8, 8), np.uint8)), step=100)
@@ -166,6 +213,23 @@ def test_the_dashboard_draws_a_progress_bar_only_when_it_knows_the_total(
     logger.finish()
 
     assert ("━" in console.export_text()) == bar
+
+
+def test_the_dashboard_keeps_the_latest_finite_value_of_every_metric(monkeypatch):
+    monkeypatch.setenv("TTY_COMPATIBLE", "1")
+    logger = DashboardLogger(total_timesteps=1000)
+    logger.log(
+        {
+            "training/episode_return": np.array([3.0, np.nan]),
+            "actor/loss": np.array([np.nan]),
+        },
+        steps=np.array([100]),
+    )
+    logger.log({"training/episode_return": np.array([np.nan])}, steps=np.array([200]))
+    logger.log({"actor/loss": np.array([0.5])}, steps=np.array([300]))
+    logger.finish()
+
+    assert logger.metrics == {"training/episode_return": 3.0, "actor/loss": 0.5}
 
 
 def test_the_wandb_logger_keeps_a_host_copy_of_the_checkpoint_it_will_upload(

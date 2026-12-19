@@ -23,6 +23,10 @@ class SystemMonitor:
             self.gpu = None
         self.device = jax.local_devices()[0]
 
+    def reset(self):
+        self.time, self.work = time.monotonic(), 0.0
+        self.reported_compilation_time = self.compilation_time
+
     def start(self):
         self.mark = time.monotonic()
 
