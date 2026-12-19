@@ -23,6 +23,7 @@ from .blocks import (
     Chunk,
     Chunked,
     Highway,
+    HighwayMinGRU,
     Identity,
     LearnedPositionalEmbedding,
     LoRA,
@@ -59,7 +60,11 @@ from .heads import (
     Gaussian,
     SquashedGaussian,
 )
-from .kernels import get_attention_implementation, get_scan_implementation
+from .kernels import (
+    get_attention_implementation,
+    get_min_gru_implementation,
+    get_scan_implementation,
+)
 from .layers import RunningNorm
 from .network import Network
 from .pretrained import Pretrained
@@ -113,6 +118,7 @@ __all__ = [
     "RTUCarry",
     "RTUCell",
     "Highway",
+    "HighwayMinGRU",
     "Residual",
     "RunningNorm",
     "SSMCellBase",
@@ -134,6 +140,7 @@ __all__ = [
     "dequantize",
     "distributions",
     "get_attention_implementation",
+    "get_min_gru_implementation",
     "get_scan_implementation",
     "joint_attention_mask",
     "llama",

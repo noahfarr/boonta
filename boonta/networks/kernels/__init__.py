@@ -3,12 +3,20 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 
+from boonta.utils.typing import Array
+
+from . import min_gru
 from .scan import associative, pallas, sequential
 
 IMPLEMENTATIONS = {
     "associative": associative,
     "pallas": pallas,
     "sequential": sequential,
+}
+
+MIN_GRU_IMPLEMENTATIONS = {
+    "associative": min_gru.associative,
+    "pallas": min_gru.pallas,
 }
 
 
@@ -44,6 +52,22 @@ def get_scan_implementation(name: str | None = None):
     return IMPLEMENTATIONS[name]
 
 
+def get_min_gru_implementation(name: str | None = None):
+    if name is None:
+        return _min_gru if _accelerated() else min_gru.associative
+    if name not in MIN_GRU_IMPLEMENTATIONS:
+        raise KeyError(
+            f"Unknown minGRU implementation {name!r}, expected one of {sorted(MIN_GRU_IMPLEMENTATIONS)}."
+        )
+    return MIN_GRU_IMPLEMENTATIONS[name]
+
+
+def _min_gru(mixed: Array, x: Array, done: Array, init: Array) -> tuple[Array, Array]:
+    return jax.lax.platform_dependent(
+        mixed, x, done, init, cpu=min_gru.associative, default=min_gru.pallas
+    )
+
+
 def _accelerated() -> bool:
     return jax.default_backend() == "gpu" and any(
         "nvidia" in device.device_kind.lower()
@@ -54,6 +78,7 @@ def _accelerated() -> bool:
 
 __all__ = [
     "get_attention_implementation",
+    "get_min_gru_implementation",
     "get_scan_implementation",
     "associative",
     "pallas",
