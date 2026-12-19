@@ -145,7 +145,7 @@ env = environments.make("pufferlib", "craftax", kwargs=dict(num_envs=4096))
 ```
 
 - The name is the game's folder in `ocean/`. It must seat one agent per environment, take one discrete action and come as a C header, so games such as `snake` and `squared_continuous` raise.
-- `num_threads` defaults to every core. Any other keyword overrides the `[env]` section of the game's file in PufferLib's `config/`.
+- `num_threads` defaults to every core. `dtype="bfloat16"` sends the observations of a game that writes fp32 as bf16, rounded on the CPU threads, which halves the copy to the GPU. Any other keyword overrides the `[env]` section of the game's file in PufferLib's `config/`.
 - The games restart themselves in the same step and do not tell a time limit from a real end, so every end is `terminated`.
 - `info` holds the statistics the game logs, as PufferLib names them, on the step an episode ends, and NaN on every other step. `action_mask` is the game's own mask, or all ones.
 

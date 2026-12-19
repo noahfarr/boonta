@@ -26,7 +26,7 @@ typedef struct Sizes {
     int64_t logs;
 } Sizes;
 
-Pool* pool_create(int num_envs, int num_threads, int seed, const char* settings);
+Pool* pool_create(int num_envs, int num_threads, int seed, int half, const char* settings);
 void pool_reset(Pool* pool);
 void pool_step(Pool* pool);
 void pool_close(Pool* pool);
