@@ -119,7 +119,7 @@ uv run boonta algorithm=ppo environment=gymnasium/classic_control/cartpole
 
 ### C or C++ through FFI
 
-A native environment steps a whole batch in C++ and is called with `jax.ffi.ffi_call`. [`ale/`](ale) and [`peanut_gb/`](peanut_gb) work this way. Each has an `ffi/` folder with the sources and a `build.sh`. On construction, `build` in [`__init__.py`](__init__.py) rebuilds the `.so` when any source listed is newer than it, then `register_targets` registers the FFI targets for CPU and CUDA. From [`ale/__init__.py`](ale/__init__.py):
+A native environment steps a whole batch in C++ and is called with `jax.ffi.ffi_call`. [`ale/`](ale), [`peanut_gb/`](peanut_gb) and [`pufferlib/`](pufferlib) work this way. Each has an `ffi/` folder with the sources and a `build.sh`. On construction, `build` in [`__init__.py`](__init__.py) rebuilds the `.so` when any source listed is newer than it, then `register_targets` registers the FFI targets for CPU and CUDA. From [`ale/__init__.py`](ale/__init__.py):
 
 ```python
 build(DIRECTORY, "libale_vec.so", ["vectorize.cpp", "ffi.cc"])
@@ -134,7 +134,22 @@ register_targets(
 )
 ```
 
-`build` hides the compiler output, so a failed build shows only the exit status. Run `build.sh` by hand to see the error. ALE does not ship its sources; run `ale/ffi/vendor.sh` once first.
+`build` hides the compiler output, so a failed build shows only the exit status. Run `build.sh` by hand to see the error. ALE and PufferLib do not ship their sources; run `ale/ffi/vendor.sh` or `pufferlib/ffi/vendor.sh` once first.
+
+### PufferLib
+
+[`pufferlib/`](pufferlib) plays the [Ocean](https://github.com/PufferAI/PufferLib/tree/5.0/ocean) games of PufferLib 5.0, which are written in C and step on CPU threads. `vendor.sh` downloads a pinned commit, and each game compiles the first time it is made. It needs x86-64 Linux.
+
+```python
+env = environments.make("pufferlib", "craftax", kwargs=dict(num_envs=4096))
+```
+
+- The name is the game's folder in `ocean/`. It must seat one agent per environment, take one discrete action and come as a C header, so games such as `snake` and `squared_continuous` raise.
+- `num_threads` defaults to every core. Any other keyword overrides the `[env]` section of the game's file in PufferLib's `config/`.
+- The games restart themselves in the same step and do not tell a time limit from a real end, so every end is `terminated`.
+- `info` holds the statistics the game logs, as PufferLib names them, on the step an episode ends, and NaN on every other step. `action_mask` is the game's own mask, or all ones.
+
+`craftax` is PufferLib's own version of Craftax, not the original. Dying costs 1, better armour pays, health does not, and sleep passes in a single step, so its returns do not compare with the `craftax` namespace. Its worlds come from a pool of `reset_pool_size` worlds, 8192 by default, that is the same for every key: the key only picks which world each episode plays. `reset_pool_size=0` builds a new world for every episode, which is about ten times slower.
 
 ## Register and configure
 

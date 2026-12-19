@@ -15,7 +15,7 @@ from jax.sharding import PartitionSpec as P
 from boonta import environments
 from boonta.algorithms.wrappers import Versus
 from boonta.environments import peanut_gb as gb
-from boonta.environments import wrappers
+from boonta.environments import pufferlib, wrappers
 from boonta.environments.dune_sea import ChainOfForks, TMaze, guess_number
 from boonta.environments.dune_sea.connectx import (
     ConnectX,
@@ -224,6 +224,11 @@ def missing(package):
     return importlib.util.find_spec(package) is None
 
 
+vendored = pytest.mark.skipif(
+    not pufferlib.SOURCE.exists(),
+    reason="needs boonta/environments/pufferlib/ffi/vendor",
+)
+
 ADAPTERS = [
     pytest.param("gymnax", "Breakout-MinAtar", {}, id="minatar"),
     pytest.param("gymnax", "CartPole-v1", {}, id="classic_control"),
@@ -261,6 +266,9 @@ ADAPTERS = [
         id="kinetix",
         marks=pytest.mark.skipif(missing("kinetix"), reason="needs kinetix"),
     ),
+    pytest.param(
+        "pufferlib", "cartpole", {"num_envs": 4}, id="pufferlib", marks=vendored
+    ),
 ]
 
 
@@ -277,6 +285,18 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
     assert jax.tree.structure(second) == jax.tree.structure(first)
     for after, before in zip(jax.tree.leaves(second), jax.tree.leaves(first)):
         assert jax.typeof(after) == jax.typeof(before)
+
+
+@vendored
+def test_pufferlib_repeats_a_game_for_the_same_key_and_changes_it_for_another():
+    environment = environments.make("pufferlib", "cartpole", kwargs={"num_envs": 4})
+    (one, first), (two, second), (three, third) = (
+        environment.init(jax.random.key(seed)) for seed in (0, 0, 1)
+    )
+    np.testing.assert_array_equal(first.obs, second.obs)
+    assert not np.array_equal(first.obs, third.obs)
+    for state in (one, two, three):
+        environment.close(state)
 
 
 def test_log_flags_passes_reconfiguration_and_the_action_mask_through():

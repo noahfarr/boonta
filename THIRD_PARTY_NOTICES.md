@@ -10,6 +10,10 @@ The website in `docs/` runs training in the browser with [whlo](https://github.c
 
 `boonta/environments/ale/ffi/vendor.sh` downloads the [Arcade Learning Environment](https://github.com/Farama-Foundation/Arcade-Learning-Environment) v0.12.0, which is licensed under GPL-2.0, and applies `rebase_frame_pointer.patch` to its Stella TIA emulation. The patch is distributed under GPL-2.0. ALE itself is not included, and a library built against it falls under GPL-2.0.
 
+## PufferLib
+
+`boonta/environments/pufferlib/ffi/vendor.sh` downloads [PufferLib](https://github.com/PufferAI/PufferLib) at commit 64e4570208, Copyright (c) 2022 PufferAI, licensed under MIT, and [raylib](https://github.com/raysan5/raylib) 5.5, Copyright (c) 2013-2024 Ramon Santamaria, licensed under zlib. Neither is included. Single games in PufferLib can carry terms of their own.
+
 ## Peanut-GB
 
 `boonta/environments/peanut_gb/ffi/vendor/peanut_gb.h` is [Peanut-GB](https://github.com/deltabeard/Peanut-GB) at commit 8e656982f0, Copyright (c) 2018-2023 Mahyar Koshkouei, licensed under MIT (`vendor/LICENSE`). Parts of it come from [SameBoy](https://github.com/LIJI32/SameBoy), Copyright (c) 2015-2019 Lior Halphon, also MIT. `sprites.patch` and `rom_read.patch` in the same directory are boonta's changes to it.
