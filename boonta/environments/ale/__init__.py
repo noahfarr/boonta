@@ -82,7 +82,7 @@ class ALE(Environment):
         handle, obs = jax.ffi.ffi_call(
             "ale_init",
             (
-                jax.ShapeDtypeStruct((2,), jnp.int32),
+                jax.ShapeDtypeStruct((1,), jnp.int32),
                 jax.ShapeDtypeStruct((self.num_envs, RAM_SIZE), jnp.uint8),
             ),
             has_side_effect=True,
@@ -101,7 +101,7 @@ class ALE(Environment):
         handle, obs, reward, done, warm = jax.ffi.ffi_call(
             "ale_step",
             (
-                jax.ShapeDtypeStruct((2,), jnp.int32),
+                jax.ShapeDtypeStruct((1,), jnp.int32),
                 jax.ShapeDtypeStruct((self.num_envs, RAM_SIZE), jnp.uint8),
                 jax.ShapeDtypeStruct((self.num_envs,), jnp.float32),
                 jax.ShapeDtypeStruct((self.num_envs,), jnp.uint8),
@@ -120,7 +120,7 @@ class ALE(Environment):
 
     def close(self, state: ALEState) -> None:
         jax.ffi.ffi_call(
-            "ale_close", jax.ShapeDtypeStruct((2,), jnp.int32), has_side_effect=True
+            "ale_close", jax.ShapeDtypeStruct((1,), jnp.int32), has_side_effect=True
         )(state.handle)
 
     def observation_space(self) -> Space:

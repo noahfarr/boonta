@@ -8,8 +8,11 @@ dependencies = [
     "distrax>=0.1.9",
     "flashbax>=0.1.3",
     "flax>=0.12.7",
-    "jax[cpu]>=0.11; sys_platform == 'darwin'",
-    "jax[cuda12]>=0.11; sys_platform == 'linux'",
+    # Not 0.11: its XLA runs an ffi_call twice when a scan on a GPU stacks one of
+    # its outputs, so native environments such as ALE silently play two steps per
+    # action. Fixed by https://github.com/openxla/xla/commit/5c6990042a.
+    "jax[cpu]>=0.12; sys_platform == 'darwin'",
+    "jax[cuda12]>=0.12; sys_platform == 'linux'",
     "lox",
     "numpy>=2.0",
     "optax>=0.2.8",
@@ -169,8 +172,8 @@ constraint-dependencies = [
     "mujoco-mjx<4",
 ]
 override-dependencies = [
-    "jax[cpu]>=0.11,<0.12; sys_platform == 'darwin'",
-    "jax[cuda12]>=0.11,<0.12; sys_platform == 'linux'",
+    "jax[cpu]>=0.12,<0.13; sys_platform == 'darwin'",
+    "jax[cuda12]>=0.12,<0.13; sys_platform == 'linux'",
     "flax>=0.12.7",
     "jaxtyping>=0.3.5",
     "scipy>=1.14",

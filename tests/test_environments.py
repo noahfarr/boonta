@@ -14,8 +14,8 @@ from jax.sharding import PartitionSpec as P
 
 from boonta import environments
 from boonta.algorithms.wrappers import Versus
-from boonta.environments import ale, wrappers
 from boonta.environments import peanut_gb as gb
+from boonta.environments import wrappers
 from boonta.environments.dune_sea import ChainOfForks, TMaze, guess_number
 from boonta.environments.dune_sea.connectx import (
     ConnectX,
@@ -277,20 +277,6 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
     assert jax.tree.structure(second) == jax.tree.structure(first)
     for after, before in zip(jax.tree.leaves(second), jax.tree.leaves(first)):
         assert jax.typeof(after) == jax.typeof(before)
-
-
-@pytest.mark.skipif(
-    missing("ale_py") or not (ale.DIRECTORY / "vendor").exists(),
-    reason="needs ale_py and boonta/environments/ale/ffi/vendor",
-)
-def test_ale_plays_once_when_a_step_is_repeated():
-    environment = environments.make("ale", "breakout", kwargs={"num_envs": 4})
-    state, _ = environment.init(jax.random.key(0))
-    action = jnp.zeros(4, jnp.int32)
-    after, once = environment.step(jax.random.key(0), state, action)
-    _, again = environment.step(jax.random.key(0), state, action)
-    jax.tree.map(np.testing.assert_array_equal, once, again)
-    environment.close(after)
 
 
 def test_log_flags_passes_reconfiguration_and_the_action_mask_through():

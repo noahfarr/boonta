@@ -136,8 +136,6 @@ register_targets(
 
 `build` hides the compiler output, so a failed build shows only the exit status. Run `build.sh` by hand to see the error. ALE does not ship its sources; run `ale/ffi/vendor.sh` once first.
 
-On a GPU, XLA can run one `ffi_call` twice. When a `scan` stacks an output of the call, its dynamic slice fusion copies the call and keeps the original, even with `has_side_effect=True`. A native environment must survive that. Peanut-GB's state is the whole emulator, so a repeated call computes the same step again. ALE keeps its games in C++, so its state carries a clock: a call repeated with the same state and action returns the same result without playing on, and stepping an older state raises.
-
 ## Register and configure
 
 1. Add a `make(env_id, **kwargs)` function to your module and put it in `registry` in [`__init__.py`](__init__.py). `environments.make(namespace, env_id, kwargs=...)` looks up the namespace and passes `kwargs` on.
