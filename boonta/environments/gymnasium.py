@@ -129,6 +129,7 @@ class Gymnasium(Environment):
                 self.batched(self._observation_space),
             ),
             seed,
+            ordered=True,
         )
         flags = jnp.zeros((self.num_envs,), bool)
         return GymnasiumState(handle), Timestep(
@@ -154,6 +155,7 @@ class Gymnasium(Environment):
             ),
             state.handle,
             action,
+            ordered=True,
         )
         return GymnasiumState(handle), Timestep(
             obs=obs,
@@ -164,7 +166,12 @@ class Gymnasium(Environment):
         )
 
     def close(self, state: GymnasiumState) -> None:
-        io_callback(self.release, jax.ShapeDtypeStruct((), jnp.int32), state.handle)
+        io_callback(
+            self.release,
+            jax.ShapeDtypeStruct((), jnp.int32),
+            state.handle,
+            ordered=True,
+        )
 
 
 def make(

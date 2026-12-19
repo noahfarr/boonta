@@ -62,7 +62,7 @@ class IsaacLab(Environment):
         obs_struct = jax.ShapeDtypeStruct(
             (self.num_envs, *self._obs_space.shape), self._obs_space.dtype
         )
-        obs = io_callback(_reset, obs_struct, seed)
+        obs = io_callback(_reset, obs_struct, seed, ordered=True)
 
         state = EnvState()
         action = jnp.zeros(
@@ -109,6 +109,7 @@ class IsaacLab(Environment):
                 jax.ShapeDtypeStruct((self.num_envs,), jnp.bool_),
             ),
             action,
+            ordered=True,
         )
         timestep = Timestep(
             obs=obs,

@@ -3,7 +3,7 @@ from functools import partial
 import jax
 import numpy as np
 from jax.sharding import PartitionSpec as P
-from jax.sharding import SingleDeviceSharding, auto_axes
+from jax.sharding import auto_axes, make_single_device_sharding
 
 from boonta.podracers.sebulba import SebulbaState
 from boonta.utils import load_tokenizer
@@ -49,7 +49,7 @@ class Transcript:
                         ),
                         key,
                     ),
-                    SingleDeviceSharding(device),
+                    make_single_device_sharding(device),
                 )
                 actions = np.asarray(
                     jax.jit(partial(self.rollout, podracer))(state, key)
