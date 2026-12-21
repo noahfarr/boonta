@@ -9,8 +9,8 @@ import zoo
 from jax.flatten_util import ravel_pytree
 
 from boonta.networks import (
-    RNN,
     RTRL,
+    RTU,
     ActorCritic,
     Categorical,
     Chunk,
@@ -23,13 +23,13 @@ from boonta.networks import (
     Highway,
     Network,
     Qwen3,
-    RTUCell,
     RunningNorm,
     SquashedGaussian,
     Tower,
     Unembed,
     distributions,
     get_attention_implementation,
+    get_delta_rule_implementation,
     llama,
     repeat,
 )
@@ -89,6 +89,21 @@ def test_an_episode_start_forgets_everything_before_it(name):
     _, outputs = run(torso, params, x, starts(5), 1)
     _, fresh = run(torso, params, x[:, 5:], starts()[:, : LENGTH - 5], 1)
     np.testing.assert_allclose(outputs[:, 5:], fresh, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", zoo.TORSOS)
+def test_every_torso_sows_its_internals_without_changing_its_outputs(name):
+    torso, params = build(name)
+    x, done = sequence()[:, :CHUNK], starts()[:, :CHUNK]
+    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    expected = torso.apply(params, carry, x, done)
+    actual, variables = torso.apply(params, carry, x, done, mutable=["intermediates"])
+    jax.tree.map(np.testing.assert_array_equal, actual, expected)
+    sown = jax.tree.leaves(variables["intermediates"])
+    assert sown or name == "microbatched"
+    for leaf in sown:
+        assert (BATCH, CHUNK) in (leaf.shape[:2], leaf.shape[1:3])
+        assert jnp.isfinite(leaf).all()
 
 
 def dense_dtypes(torso, params, *inputs):
@@ -258,25 +273,26 @@ def test_rtrl_refuses_inputs_of_another_width_than_its_state():
 
 
 def test_an_rtu_remembers_an_impulse_for_many_steps():
-    rnn = RNN(cell=RTUCell(features=8, r_min=0.9, r_max=0.999))
+    rtu = RTU(features=8, r_min=0.9, r_max=0.999)
     impulse = jnp.zeros((1, 64, 3)).at[:, 0].set(1.0)
     done = jnp.zeros((1, 64), bool)
-    params = rnn.init(jax.random.key(1), None, impulse, done)
-    _, outputs = rnn.apply(params, None, impulse, done)
+    params = rtu.init(jax.random.key(1), None, impulse, done)
+    _, outputs = rtu.apply(params, None, impulse, done)
     assert float(jnp.abs(outputs[:, -1]).max()) > 1e-3
 
 
 @pytest.mark.parametrize("nu", [-20.0, -40.0])
 def test_an_rtu_keeps_finite_gradients_when_its_retention_rounds_to_one(nu):
-    cell = RTUCell(features=8)
-    x = jnp.ones((BATCH, zoo.WIDTH))
-    carry = cell.initialize_carry(KEY, x.shape)
-    params = cell.init(KEY, carry, x)["params"]
+    rtu = RTU(features=8)
+    x = jnp.ones((BATCH, 1, zoo.WIDTH))
+    done = jnp.zeros((BATCH, 1), bool)
+    carry = rtu.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    params = rtu.init(KEY, carry, x, done)["params"]
     params = {**params, "nu_log": jnp.full_like(params["nu_log"], nu)}
     assert (jnp.exp(-jnp.exp(params["nu_log"])) == 1.0).all()
 
     gradients = jax.grad(
-        lambda params: cell.apply({"params": params}, carry, x)[1].sum()
+        lambda params: rtu.apply({"params": params}, carry, x, done)[1].sum()
     )(params)
 
     for gradient in jax.tree.leaves(gradients):
@@ -803,3 +819,146 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
         8,
     )
     np.testing.assert_allclose(sharded, replicated, rtol=1e-5, atol=1e-5)
+
+
+def delta_rule_implementations():
+    names = ["chunkwise"]
+    if jax.default_backend() == "gpu":
+        names.append("pallas")
+    return names
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+@pytest.mark.parametrize("steps", [1, 7, 16, 20])
+def test_every_delta_rule_matches_the_sequential_reference(name, steps):
+    batch, heads, key_dim, value_dim = 2, 2, 16, 16
+    keys = jax.random.split(jax.random.key(11 + steps), 7)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    v = jax.random.normal(keys[2], (batch, steps, heads, value_dim))
+    beta = jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads))) * 1.5
+    log_alpha = (
+        -jax.nn.softplus(jax.random.normal(keys[4], (batch, steps, heads))) * 0.2
+    )
+    done = jnp.zeros((batch, steps), bool)
+    if steps > 3:
+        done = done.at[0, 3].set(True)
+    if steps > 9:
+        done = done.at[1, 9].set(True)
+    init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
+
+    impl = get_delta_rule_implementation(name)
+    ref = get_delta_rule_implementation("sequential")
+
+    got_state, got_out = impl(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    want_state, want_out = ref(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    np.testing.assert_allclose(got_out, want_out, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(got_state, want_state, rtol=1e-4, atol=1e-4)
+
+    w_out = jax.random.normal(keys[6], want_out.shape)
+    w_state = jax.random.normal(jax.random.key(99), want_state.shape)
+
+    def objective(fn, q, k, v, beta, log_alpha, init):
+        state, out = fn(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+        return (out * w_out).sum() + (state * w_state).sum()
+
+    mine = jax.grad(lambda *args: objective(impl, *args), argnums=(0, 1, 2, 3, 4, 5))(
+        q, k, v, beta, log_alpha, init
+    )
+    want = jax.grad(lambda *args: objective(ref, *args), argnums=(0, 1, 2, 3, 4, 5))(
+        q, k, v, beta, log_alpha, init
+    )
+    for g_got, g_want in zip(mine, want):
+        np.testing.assert_allclose(g_got, g_want, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+@pytest.mark.parametrize(
+    "chunk_size,key_dim,value_dim,dtype",
+    [
+        (32, 16, 32, jnp.float32),
+        (64, 64, 64, jnp.bfloat16),
+    ],
+)
+def test_delta_rule_handles_rectangular_bf16_resets_and_vmap(
+    name, chunk_size, key_dim, value_dim, dtype
+):
+    batch, steps, heads = 2, chunk_size + 5, 2
+    keys = jax.random.split(jax.random.key(chunk_size + key_dim + value_dim), 6)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim)).astype(dtype)
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = (k / jnp.linalg.norm(k, axis=-1, keepdims=True)).astype(dtype)
+    v = jax.random.normal(keys[2], (batch, steps, heads, value_dim)).astype(dtype)
+    beta = 2.0 * jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads)))
+    log_alpha = -0.2 * jax.nn.softplus(
+        jax.random.normal(keys[4], (batch, steps, heads))
+    )
+    init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
+
+    impl = get_delta_rule_implementation(name)
+    ref = get_delta_rule_implementation("sequential")
+    atol = 5e-2 if dtype == jnp.bfloat16 else 1e-4
+
+    for done in (
+        jnp.zeros((batch, steps), bool),
+        jnp.ones((batch, steps), bool),
+        jnp.zeros((batch, steps), bool).at[:, 0].set(True).at[0, chunk_size].set(True),
+    ):
+        got_state, got_out = jax.jit(
+            lambda q, k, v, b, a, d, i: impl(q, k, v, b, a, d, i, chunk_size=chunk_size)
+        )(q, k, v, beta, log_alpha, done, init)
+        want_state, want_out = ref(
+            q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
+        )
+        assert got_out.dtype == dtype
+        assert got_state.dtype == init.dtype
+        np.testing.assert_allclose(
+            got_out.astype(jnp.float32),
+            want_out.astype(jnp.float32),
+            atol=atol,
+            rtol=atol,
+        )
+        np.testing.assert_allclose(got_state, want_state, atol=atol, rtol=atol)
+
+    vmapped = jax.vmap(
+        lambda q, k, v, b, a, d, i: impl(q, k, v, b, a, d, i, chunk_size=chunk_size)
+    )
+    done = jnp.zeros((batch, steps), bool)
+    v_state, v_out = vmapped(
+        q[None], k[None], v[None], beta[None], log_alpha[None], done[None], init[None]
+    )
+    ref_state, ref_out = ref(
+        q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
+    )
+    np.testing.assert_allclose(
+        v_out[0].astype(jnp.float32), ref_out.astype(jnp.float32), atol=atol, rtol=atol
+    )
+    np.testing.assert_allclose(v_state[0], ref_state, atol=atol, rtol=atol)
+
+
+def test_delta_rule_validates_input_shapes():
+    impl = get_delta_rule_implementation("sequential")
+    q = jnp.zeros((2, 4, 2, 16))
+    k = jnp.zeros((2, 4, 2, 16))
+    v = jnp.zeros((2, 4, 2, 16))
+    beta = jnp.zeros((2, 4, 2))
+    log_alpha = jnp.zeros((2, 4, 2))
+    done = jnp.zeros((2, 4), bool)
+    init = jnp.zeros((2, 2, 16, 16))
+    with pytest.raises(ValueError, match="Expected init shape"):
+        impl(q, k, v, beta, log_alpha, done, jnp.zeros((2, 2, 8, 16)))
+    with pytest.raises(ValueError, match="Expected done shape"):
+        impl(q, k, v, beta, log_alpha, jnp.zeros((2, 5), bool), init)
+
+
+def test_gated_delta_net_stacks_own_separate_weights():
+    for stack in (lambda n: repeat(zoo.gated_delta_net(), n),):
+        one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
+        assert two - one == three - two > 0
+
+
+def test_llama_default_ratio_matches_eight_thirds_multiple_of_32():
+    stack = llama(zoo.gru(), num_layers=2, features=128)
+    assert stack.blocks[1].blocks.blocks[1].hidden_dim == 352
+    assert stack.blocks[3].blocks.blocks[1].hidden_dim == 352

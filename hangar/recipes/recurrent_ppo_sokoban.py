@@ -8,12 +8,11 @@ from optax.contrib._muon import MuonDimensionNumbers
 from boonta import environments
 from boonta.environments.wrappers import RecordEpisodeStatistics, Stagger
 from boonta.networks import (
-    SSM,
     ActorCritic,
     Categorical,
     FeatureExtractor,
     Highway,
-    MinGRUCell,
+    MinGRU,
     Network,
     Tower,
 )
@@ -89,9 +88,7 @@ def make(
         ),
         torso=Tower(
             Highway(
-                SSM(
-                    MinGRUCell(features=FEATURES, dtype=dtype, param_dtype=param_dtype)
-                ),
+                MinGRU(features=FEATURES, dtype=dtype, param_dtype=param_dtype),
                 dtype=dtype,
                 param_dtype=param_dtype,
             ),

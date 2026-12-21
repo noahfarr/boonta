@@ -31,19 +31,20 @@ from boonta.environments.wrappers import (
     SameStepAutoReset,
 )
 from boonta.networks import (
-    RNN,
+    GRU,
     RTRL,
-    SSM,
+    RTU,
     ActorCritic,
     Categorical,
+    DeltaNet,
     EpsilonGreedy,
     FeatureExtractor,
+    GatedDeltaNet,
     Gaussian,
     Highway,
     Microbatched,
-    MinGRUCell,
+    MinGRU,
     Network,
-    RTUCell,
     SelfAttention,
     SquashedGaussian,
     Tower,
@@ -106,15 +107,23 @@ def megatron():
 
 
 def gru(dtype=None):
-    return RNN(cell=nn.GRUCell(features=WIDTH, dtype=dtype))
+    return GRU(features=WIDTH, dtype=dtype)
 
 
 def min_gru(dtype=None):
-    return SSM(cell=MinGRUCell(features=WIDTH, dtype=dtype))
+    return MinGRU(features=WIDTH, dtype=dtype)
 
 
 def rtu(dtype=None):
-    return RNN(cell=RTUCell(features=WIDTH, dtype=dtype))
+    return RTU(features=WIDTH, dtype=dtype)
+
+
+def delta_net(dtype=None):
+    return DeltaNet(features=WIDTH, num_heads=4, chunk_size=4, dtype=dtype)
+
+
+def gated_delta_net(dtype=None):
+    return GatedDeltaNet(features=WIDTH, num_heads=4, chunk_size=4, dtype=dtype)
 
 
 def attention(context_length=4, dtype=None):
@@ -159,6 +168,8 @@ TORSOS = {
     "gru": gru,
     "min_gru": min_gru,
     "rtu": rtu,
+    "delta_net": delta_net,
+    "gated_delta_net": gated_delta_net,
     "attention-one-rollout": partial(attention, 4),
     "attention-longer-than-a-rollout": partial(attention, 6),
     "highway": highway,

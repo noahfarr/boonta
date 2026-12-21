@@ -7,7 +7,7 @@ from flax import struct
 
 from boonta.utils.typing import Array, Dtype, Key
 
-from .rnn import RNNCellBase
+from .rnn import RNN
 
 
 @struct.dataclass
@@ -26,7 +26,7 @@ def _init_theta(key, shape, dtype=jnp.float32, max_phase=6.28):
     return jnp.log(max_phase * u)
 
 
-class RTUCell(RNNCellBase):
+class RTU(RNN):
     r_min: float = 0.0
     r_max: float = 1.0
     max_phase: float = 6.28
@@ -35,8 +35,7 @@ class RTUCell(RNNCellBase):
     param_dtype: Dtype = jnp.float32
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
 
-    @nn.compact
-    def __call__(self, carry: RTUCarry, x: Array) -> tuple[RTUCarry, Array]:
+    def step(self, carry: RTUCarry, x: Array) -> tuple[RTUCarry, Array]:
         dense = partial(
             nn.Dense,
             self.features,
@@ -62,6 +61,7 @@ class RTUCell(RNNCellBase):
         g, phi = r * jnp.cos(jnp.exp(theta)), r * jnp.sin(jnp.exp(theta))
         norm = jnp.sqrt(-jnp.expm1(-2 * jnp.exp(nu))) + self.eps
 
+        self.sow("intermediates", "retention", jnp.broadcast_to(r, carry.real.shape))
         carry = RTUCarry(
             real=jnp.tanh(
                 g * carry.real

@@ -7,8 +7,14 @@ from flax.linen.initializers import orthogonal
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.environments.wrappers import RecordEpisodeStatistics
-from boonta.networks import ActorCritic, Categorical, FeatureExtractor, Network
+from boonta.environments.wrappers import History, RecordEpisodeStatistics
+from boonta.networks import (
+    ActorCritic,
+    Categorical,
+    Embed,
+    FeatureExtractor,
+    Network,
+)
 
 from . import recipe
 
@@ -38,20 +44,39 @@ def make(
     environment,
     algorithm,
     curriculum,
+    torso,
     stack,
     dtype,
     param_dtype,
     learning_rate: float = 1e-4,
     max_grad_norm: float = 0.5,
+    previous_action: bool = False,
+    action_embed_dim: int = 16,
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
+    if previous_action:
+        env = History(env)
     env = instantiate(environment.auto_reset, env)
 
+    encoder = MazeEncoder(dtype=dtype, param_dtype=param_dtype)
+    if previous_action:
+        extractor = FeatureExtractor(
+            observation_extractor=nn.Sequential(
+                [
+                    encoder,
+                    nn.Dense(torso.features, dtype=dtype, param_dtype=param_dtype),
+                ]
+            ),
+            action_extractor=Embed(
+                num_actions, action_embed_dim, dtype=dtype, param_dtype=param_dtype
+            ),
+        )
+    else:
+        extractor = FeatureExtractor(observation_extractor=encoder)
+
     network = Network(
-        feature_extractor=FeatureExtractor(
-            observation_extractor=MazeEncoder(dtype=dtype, param_dtype=param_dtype)
-        ),
+        feature_extractor=extractor,
         torso=instantiate(stack),
         head=ActorCritic(
             actor=Categorical(
@@ -111,7 +136,7 @@ recipe(
     "recurrent_ppo",
     "dune_sea/maze",
     groups={
-        "cell": "gru",
+        "torso": "lstm",
         "stack": "default",
     },
     search_space={
@@ -187,11 +212,11 @@ recipe(
             "max": 5.0,
             "center": "${algorithm.value_coefficient}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 64,
             "max": 512,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
@@ -211,8 +236,7 @@ recipe(
             "podracer": {
                 "rollout_length": 64,
             },
-            "cell": {
-                "_target_": "flax.linen.OptimizedLSTMCell",
+            "torso": {
                 "features": 256,
             },
             "algorithm": {

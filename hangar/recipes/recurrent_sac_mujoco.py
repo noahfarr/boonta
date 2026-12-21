@@ -91,7 +91,7 @@ recipe(
     "recurrent_sac",
     "brax/mujoco",
     groups={
-        "cell": "min_gru",
+        "torso": "min_gru",
         "stack": "default",
     },
     search_space={
@@ -143,11 +143,11 @@ recipe(
             "max": 0.05,
             "center": "${algorithm.tau}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 32,
             "max": 512,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={

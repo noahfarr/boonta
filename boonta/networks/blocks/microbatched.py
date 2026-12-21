@@ -1,5 +1,6 @@
 import flax.linen as nn
 import jax
+from flax.core import DenyList
 
 from boonta.utils.typing import Array, Carry, Key
 
@@ -38,7 +39,7 @@ class Microbatched(Block):
 
         _, outputs = nn.scan(
             nn.remat(body),
-            variable_broadcast=True,
+            variable_broadcast=DenyList("intermediates"),
             split_rngs={"params": False},
             length=num_microbatches,
         )(

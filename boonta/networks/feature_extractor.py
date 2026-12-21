@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from typing import Callable
 
 import flax.linen as nn
 import jax.numpy as jnp
@@ -13,11 +13,15 @@ class FeatureExtractor(nn.Module):
     @nn.compact
     def __call__(
         self,
-        obs: Array,
+        obs: Array | dict[str, Array],
         action: Array | None = None,
         **kwargs: Array,
     ) -> Array:
-        embeddings = [self.observation_extractor(obs)]
-        if self.action_extractor is not None:
-            embeddings.append(self.action_extractor(action))
-        return jnp.concatenate(embeddings, axis=-1)
+        if self.action_extractor is None:
+            return self.observation_extractor(obs)
+        if action is None and isinstance(obs, dict):
+            obs, action = obs["obs"], obs["action"]
+        return jnp.concatenate(
+            [self.observation_extractor(obs), self.action_extractor(action)],
+            axis=-1,
+        )
