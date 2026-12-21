@@ -18,10 +18,10 @@ def binary_operator(
 
 
 class SSM(Block):
-    def project(self, x: Array) -> tuple[Array, Array]:
+    def lift(self, x: Array) -> tuple[Array, Array]:
         raise NotImplementedError
 
-    def output(self, carries: Array, x: Array) -> Array:
+    def readout(self, carries: Array, x: Array) -> Array:
         raise NotImplementedError
 
     @nn.compact
@@ -35,7 +35,7 @@ class SSM(Block):
         if carry is None:
             carry = initial_carry
 
-        a, b = nn.remat(lambda module, x: module.project(x))(self, inputs)
+        a, b = nn.remat(lambda module, x: module.lift(x))(self, inputs)
         scan_dtype = jnp.result_type(a, b)
         a, b = a.astype(scan_dtype), b.astype(scan_dtype)
         self.sow("intermediates", "retention", a)
@@ -49,5 +49,5 @@ class SSM(Block):
         self.sow("intermediates", "state", carries)
         return (
             jnp.take(carries, -1, axis=1).astype(carry.dtype),
-            self.output(carries, inputs),
+            self.readout(carries, inputs),
         )

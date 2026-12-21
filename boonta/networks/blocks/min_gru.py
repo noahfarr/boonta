@@ -14,7 +14,7 @@ class MinGRU(SSM):
     param_dtype: Dtype = jnp.float32
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
 
-    def project(self, x: Array) -> tuple[Array, Array]:
+    def lift(self, x: Array) -> tuple[Array, Array]:
         dense = partial(
             nn.Dense,
             self.features,
@@ -28,7 +28,7 @@ class MinGRU(SSM):
         x = dense(name="candidate")(x)
         return 1 - z, z * jnp.where(x >= 0, x + 0.5, nn.sigmoid(x))
 
-    def output(self, carries: Array, x: Array) -> Array:
+    def readout(self, carries: Array, x: Array) -> Array:
         return jnp.asarray(carries, self.dtype)
 
     @nn.nowrap
