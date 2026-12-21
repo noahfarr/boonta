@@ -15,7 +15,7 @@ IMPLEMENTATIONS = {
 DELTA_RULE_IMPLEMENTATIONS = {
     "chunkwise": delta_rule.chunkwise,
     "pallas": delta_rule.pallas,
-    "recurrent": delta_rule.recurrent,
+    "sequential": delta_rule.sequential,
 }
 
 

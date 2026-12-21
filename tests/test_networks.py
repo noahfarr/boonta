@@ -830,7 +830,7 @@ def delta_rule_implementations():
 
 @pytest.mark.parametrize("name", delta_rule_implementations())
 @pytest.mark.parametrize("steps", [1, 7, 16, 20])
-def test_every_delta_rule_matches_the_recurrent_reference(name, steps):
+def test_every_delta_rule_matches_the_sequential_reference(name, steps):
     batch, heads, key_dim, value_dim = 2, 2, 16, 16
     keys = jax.random.split(jax.random.key(11 + steps), 7)
     q = jax.random.normal(keys[0], (batch, steps, heads, key_dim))
@@ -849,7 +849,7 @@ def test_every_delta_rule_matches_the_recurrent_reference(name, steps):
     init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
 
     impl = get_delta_rule_implementation(name)
-    ref = get_delta_rule_implementation("recurrent")
+    ref = get_delta_rule_implementation("sequential")
 
     got_state, got_out = impl(q, k, v, beta, log_alpha, done, init, chunk_size=16)
     want_state, want_out = ref(q, k, v, beta, log_alpha, done, init, chunk_size=16)
@@ -871,6 +871,85 @@ def test_every_delta_rule_matches_the_recurrent_reference(name, steps):
     )
     for g_got, g_want in zip(mine, want):
         np.testing.assert_allclose(g_got, g_want, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+@pytest.mark.parametrize(
+    "chunk_size,key_dim,value_dim,dtype",
+    [
+        (32, 16, 32, jnp.float32),
+        (64, 64, 64, jnp.bfloat16),
+    ],
+)
+def test_delta_rule_handles_rectangular_bf16_resets_and_vmap(
+    name, chunk_size, key_dim, value_dim, dtype
+):
+    batch, steps, heads = 2, chunk_size + 5, 2
+    keys = jax.random.split(jax.random.key(chunk_size + key_dim + value_dim), 6)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim)).astype(dtype)
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = (k / jnp.linalg.norm(k, axis=-1, keepdims=True)).astype(dtype)
+    v = jax.random.normal(keys[2], (batch, steps, heads, value_dim)).astype(dtype)
+    beta = 2.0 * jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads)))
+    log_alpha = -0.2 * jax.nn.softplus(
+        jax.random.normal(keys[4], (batch, steps, heads))
+    )
+    init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
+
+    impl = get_delta_rule_implementation(name)
+    ref = get_delta_rule_implementation("sequential")
+    atol = 5e-2 if dtype == jnp.bfloat16 else 1e-4
+
+    for done in (
+        jnp.zeros((batch, steps), bool),
+        jnp.ones((batch, steps), bool),
+        jnp.zeros((batch, steps), bool).at[:, 0].set(True).at[0, chunk_size].set(True),
+    ):
+        got_state, got_out = jax.jit(
+            lambda q, k, v, b, a, d, i: impl(q, k, v, b, a, d, i, chunk_size=chunk_size)
+        )(q, k, v, beta, log_alpha, done, init)
+        want_state, want_out = ref(
+            q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
+        )
+        assert got_out.dtype == dtype
+        assert got_state.dtype == init.dtype
+        np.testing.assert_allclose(
+            got_out.astype(jnp.float32),
+            want_out.astype(jnp.float32),
+            atol=atol,
+            rtol=atol,
+        )
+        np.testing.assert_allclose(got_state, want_state, atol=atol, rtol=atol)
+
+    vmapped = jax.vmap(
+        lambda q, k, v, b, a, d, i: impl(q, k, v, b, a, d, i, chunk_size=chunk_size)
+    )
+    done = jnp.zeros((batch, steps), bool)
+    v_state, v_out = vmapped(
+        q[None], k[None], v[None], beta[None], log_alpha[None], done[None], init[None]
+    )
+    ref_state, ref_out = ref(
+        q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
+    )
+    np.testing.assert_allclose(
+        v_out[0].astype(jnp.float32), ref_out.astype(jnp.float32), atol=atol, rtol=atol
+    )
+    np.testing.assert_allclose(v_state[0], ref_state, atol=atol, rtol=atol)
+
+
+def test_delta_rule_validates_input_shapes():
+    impl = get_delta_rule_implementation("sequential")
+    q = jnp.zeros((2, 4, 2, 16))
+    k = jnp.zeros((2, 4, 2, 16))
+    v = jnp.zeros((2, 4, 2, 16))
+    beta = jnp.zeros((2, 4, 2))
+    log_alpha = jnp.zeros((2, 4, 2))
+    done = jnp.zeros((2, 4), bool)
+    init = jnp.zeros((2, 2, 16, 16))
+    with pytest.raises(ValueError, match="Expected init shape"):
+        impl(q, k, v, beta, log_alpha, done, jnp.zeros((2, 2, 8, 16)))
+    with pytest.raises(ValueError, match="Expected done shape"):
+        impl(q, k, v, beta, log_alpha, jnp.zeros((2, 5), bool), init)
 
 
 def test_gated_delta_net_stacks_own_separate_weights():
