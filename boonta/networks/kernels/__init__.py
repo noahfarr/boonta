@@ -7,7 +7,6 @@ from boonta.utils import broadcast
 from boonta.utils.typing import Array, Carry
 
 from . import delta_rule
-from .rnn import reset_carry, rnn_scan
 from .scan import associative, binary_operator, pallas, sequential
 
 IMPLEMENTATIONS = {
@@ -111,7 +110,5 @@ __all__ = [
     "delta_rule",
     "linear_scan",
     "pallas",
-    "reset_carry",
-    "rnn_scan",
     "sequential",
 ]

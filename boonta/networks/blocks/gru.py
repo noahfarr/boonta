@@ -4,8 +4,7 @@ import jax.numpy as jnp
 
 from boonta.utils.typing import Array, Carry, Dtype, Key
 
-from ..kernels import rnn_scan
-from .block import Block
+from .block import Block, rnn_scan
 
 
 class GRU(Block):

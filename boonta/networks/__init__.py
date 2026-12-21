@@ -46,6 +46,8 @@ from .blocks import (
     Tower,
     causal_attention_mask,
     joint_attention_mask,
+    reset_carry,
+    rnn_scan,
     rotary_positional_embedding,
     sinusoidal_time_embedding,
 )
@@ -63,8 +65,6 @@ from .kernels import (
     get_delta_rule_implementation,
     get_scan_implementation,
     linear_scan,
-    reset_carry,
-    rnn_scan,
 )
 from .layers import RunningNorm
 from .network import Network

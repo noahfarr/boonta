@@ -1,5 +1,5 @@
 from .adaptive_rms_norm import AdaptiveRMSNorm
-from .block import Block, broadcast_carry
+from .block import Block, broadcast_carry, reset_carry, rnn_scan
 from .chunked import Chunk, Chunked
 from .delta_net import DeltaNet, GatedDeltaNet
 from .ffn import FFN
@@ -69,6 +69,8 @@ __all__ = [
     "broadcast_carry",
     "causal_attention_mask",
     "joint_attention_mask",
+    "reset_carry",
+    "rnn_scan",
     "rotary_positional_embedding",
     "sinusoidal_time_embedding",
 ]
