@@ -78,7 +78,7 @@ class DeltaNet(Block):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def project(self, x: Array) -> tuple[Array, Array, Array, Array, Array]:
+    def lift(self, x: Array) -> tuple[Array, Array, Array, Array, Array]:
         qkv = nn.silu(self.projections(x))
         q = _l2_normalize(qkv[..., 0, :, :], self.eps)
         k = _l2_normalize(qkv[..., 1, :, :], self.eps)
@@ -88,11 +88,14 @@ class DeltaNet(Block):
             beta = 2.0 * beta
         return q, k, v, beta, jnp.zeros_like(beta)
 
+    def readout(self, carries: Array) -> Array:
+        return self.output_projection(self.norm(carries))
+
     def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Array, Array]:
         batch_size, _, *features = inputs.shape
         if carry is None:
             carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
-        q, k, v, beta, log_alpha = nn.remat(lambda module, x: module.project(x))(
+        q, k, v, beta, log_alpha = nn.remat(lambda module, x: module.lift(x))(
             self, inputs
         )
         delta_rule = get_delta_rule_implementation(self.implementation)
@@ -101,7 +104,7 @@ class DeltaNet(Block):
             q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size
         )
         self.sow("intermediates", "readout", readout)
-        return carry, self.output_projection(self.norm(readout))
+        return carry, self.readout(readout)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:
@@ -169,7 +172,7 @@ class GatedDeltaNet(Block):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def project(self, x: Array) -> tuple[Array, Array, Array, Array, Array, Array]:
+    def lift(self, x: Array) -> tuple[Array, Array, Array, Array, Array, Array]:
         qkvg = self.projections(x)
         q = _l2_normalize(nn.silu(qkvg[..., 0, :, :]), self.eps)
         k = _l2_normalize(nn.silu(qkvg[..., 1, :, :]), self.eps)
@@ -183,11 +186,14 @@ class GatedDeltaNet(Block):
         )
         return q, k, v, beta, log_alpha, gate
 
+    def readout(self, carries: Array, gate: Array) -> Array:
+        return self.output_projection(self.norm(carries) * nn.silu(gate))
+
     def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Array, Array]:
         batch_size, _, *features = inputs.shape
         if carry is None:
             carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
-        q, k, v, beta, log_alpha, gate = nn.remat(lambda module, x: module.project(x))(
+        q, k, v, beta, log_alpha, gate = nn.remat(lambda module, x: module.lift(x))(
             self, inputs
         )
         delta_rule = get_delta_rule_implementation(self.implementation)
@@ -198,7 +204,7 @@ class GatedDeltaNet(Block):
             q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size
         )
         self.sow("intermediates", "readout", readout)
-        return carry, self.output_projection(self.norm(readout) * nn.silu(gate))
+        return carry, self.readout(readout, gate)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:
