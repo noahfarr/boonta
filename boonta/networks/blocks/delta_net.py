@@ -41,7 +41,6 @@ class DeltaNet(Block):
     chunk_size: int = 64
     implementation: str | None = None
     use_bias: bool = False
-    allow_negative_eigenvalues: bool = False
     eps: float = 1e-6
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
@@ -83,9 +82,7 @@ class DeltaNet(Block):
         q = _l2_normalize(qkv[..., 0, :, :], self.eps)
         k = _l2_normalize(qkv[..., 1, :, :], self.eps)
         v = qkv[..., 2, :, :]
-        beta = nn.sigmoid(self.beta(x).astype(jnp.float32))
-        if self.allow_negative_eigenvalues:
-            beta = 2.0 * beta
+        beta = 2.0 * nn.sigmoid(self.beta(x).astype(jnp.float32))
         return q, k, v, beta, jnp.zeros_like(beta)
 
     def readout(self, carries: Array) -> Array:
@@ -122,7 +119,6 @@ class GatedDeltaNet(Block):
     chunk_size: int = 64
     implementation: str | None = None
     use_bias: bool = False
-    allow_negative_eigenvalues: bool = False
     eps: float = 1e-6
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
@@ -178,9 +174,7 @@ class GatedDeltaNet(Block):
         k = _l2_normalize(nn.silu(qkvg[..., 1, :, :]), self.eps)
         v = nn.silu(qkvg[..., 2, :, :])
         gate = qkvg[..., 3, :, :]
-        beta = nn.sigmoid(self.beta(x).astype(jnp.float32))
-        if self.allow_negative_eigenvalues:
-            beta = 2.0 * beta
+        beta = 2.0 * nn.sigmoid(self.beta(x).astype(jnp.float32))
         log_alpha = -jnp.exp(self.a_log.astype(jnp.float32)) * nn.softplus(
             self.alpha(x).astype(jnp.float32) + self.dt_bias.astype(jnp.float32)
         )
