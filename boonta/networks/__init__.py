@@ -17,10 +17,8 @@ from .blocks import (
     GLU,
     GRU,
     LSTM,
-    RNN,
     RTRL,
     RTU,
-    SSM,
     AdaptiveRMSNorm,
     Block,
     Chunk,
@@ -48,7 +46,6 @@ from .blocks import (
     Tower,
     causal_attention_mask,
     joint_attention_mask,
-    reset_carry,
     rotary_positional_embedding,
     sinusoidal_time_embedding,
 )
@@ -65,6 +62,9 @@ from .kernels import (
     get_attention_implementation,
     get_delta_rule_implementation,
     get_scan_implementation,
+    linear_scan,
+    reset_carry,
+    rnn_scan,
 )
 from .layers import RunningNorm
 from .network import Network
@@ -86,9 +86,7 @@ __all__ = [
     "GRU",
     "LSTM",
     "PI0",
-    "RNN",
     "RTU",
-    "SSM",
     "ActorCritic",
     "AdaptiveRMSNorm",
     "Block",
@@ -145,12 +143,14 @@ __all__ = [
     "get_delta_rule_implementation",
     "get_scan_implementation",
     "joint_attention_mask",
+    "linear_scan",
     "llama",
     "materialize_gradients",
     "quantize",
     "quantized_dot_general",
     "quantizing",
     "reset_carry",
+    "rnn_scan",
     "rotary_positional_embedding",
     "sinusoidal_time_embedding",
 ]

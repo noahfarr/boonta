@@ -57,7 +57,7 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 | `torso` | a sequence block | `gru`, `lstm`, `min_gru`, `rtu`, `delta_net`, `gated_delta_net`, `identity`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat`, `rtrl` |
 
-`gru`, `lstm`, and `rtu` subclass [`RNN`](blocks/rnn.py) (a sequential scan that XLA unrolls `unroll` steps at a time, 8 by default, `torso.unroll`), `min_gru` subclasses [`SSM`](blocks/ssm.py) (a parallel scan), `delta_net` and `gated_delta_net` run the chunkwise parallel delta-rule scan, and `self_attention` and `gpt2` run attention. The stacks that repeat a block take `stack.num_layers`. For example:
+`gru`, `lstm`, and `rtu` run a sequential scan via `rnn_scan` (XLA unrolls `unroll` steps at a time, 8 by default, `torso.unroll`), `min_gru` runs a parallel scan via `linear_scan`, `delta_net` and `gated_delta_net` run the chunkwise parallel delta-rule scan, and `self_attention` and `gpt2` run attention. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
 uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze torso=min_gru stack=highway stack.num_layers=2
@@ -142,7 +142,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A torso or stack** subclasses `Block` (or `RNN` / `SSM` for sequential / parallel scans). Export it in [`__init__.py`](__init__.py) and add a config file to `hangar/config/torso/`.
+- **A torso or stack** subclasses `Block` (and calls a scan helper from `boonta/networks/kernels/` such as `rnn_scan`, `linear_scan`, or `get_delta_rule_implementation`). Export it in [`__init__.py`](__init__.py) and add a config file to `hangar/config/torso/`.
 
 Then test it.
 

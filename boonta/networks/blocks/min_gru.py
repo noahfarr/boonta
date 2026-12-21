@@ -1,14 +1,16 @@
 from functools import partial
 
 import flax.linen as nn
+import jax
 import jax.numpy as jnp
 
-from boonta.utils.typing import Array, Dtype, Key
+from boonta.utils.typing import Array, Carry, Dtype, Key
 
-from .ssm import SSM
+from ..kernels import linear_scan
+from .block import Block
 
 
-class MinGRU(SSM):
+class MinGRU(Block):
     features: int
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
@@ -28,8 +30,18 @@ class MinGRU(SSM):
         x = dense(name="candidate")(x)
         return 1 - z, z * jnp.where(x >= 0, x + 0.5, nn.sigmoid(x))
 
-    def output(self, carries: Array, x: Array) -> Array:
-        return jnp.asarray(carries, self.dtype)
+    @nn.compact
+    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Carry, Array]:
+        batch_size, _, *features = inputs.shape
+        initial_carry = self.initialize_carry(
+            jax.random.key(0), (batch_size, *features)
+        )
+        a, b = nn.remat(lambda module, x: module.project(x))(self, inputs)
+        self.sow("intermediates", "retention", a)
+        self.sow("intermediates", "write", b)
+        carry, carries = linear_scan(a, b, carry, done, initial_carry)
+        self.sow("intermediates", "state", carries)
+        return carry, jnp.asarray(carries, self.dtype)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:

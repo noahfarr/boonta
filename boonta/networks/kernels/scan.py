@@ -104,16 +104,18 @@ def pallas(a: Array, b: Array, init: Array) -> Array:
     return jnp.moveaxis(out.reshape(batch, *extra, steps, features), -2, 1)
 
 
+def binary_operator(
+    lhs: tuple[Array, Array], rhs: tuple[Array, Array]
+) -> tuple[Array, Array]:
+    a_i, b_i = lhs
+    a_j, b_j = rhs
+    return a_j * a_i, a_j * b_i + b_j
+
+
 def associative(a: Array, b: Array, init: Array) -> Array:
     dtype = jnp.result_type(a, b, jnp.float32)
     a, b, init = a.astype(dtype), b.astype(dtype), init.astype(dtype)
-
-    def operator(lhs, rhs):
-        a_i, b_i = lhs
-        a_j, b_j = rhs
-        return a_j * a_i, a_j * b_i + b_j
-
-    a, b = jax.lax.associative_scan(operator, (a, b), axis=1)
+    a, b = jax.lax.associative_scan(binary_operator, (a, b), axis=1)
     return b + a * jnp.expand_dims(init, 1)
 
 
