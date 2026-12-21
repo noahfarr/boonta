@@ -198,22 +198,12 @@ def _step_one(
     log_alpha: Array,
     done: Array,
     init: Array,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
-    return_pred: bool = False,
-):
+) -> tuple[Array, Array]:
     done0 = done[:, 0].astype(bool)
     log_a0 = jnp.where(done0[:, None], 0.0, log_alpha[:, 0].astype(jnp.float32))
     alpha0 = jnp.where(done0[:, None], 0.0, jnp.exp(log_a0))
     state = alpha0[:, :, None, None] * init.astype(jnp.float32)
     precision = _precision_for(q.dtype)
-    if add_k is not None:
-        state = state + jnp.einsum(
-            "bhk,bhv->bhkv",
-            add_k[:, 0].astype(jnp.float32),
-            add_v[:, 0].astype(jnp.float32),
-            precision=precision,
-        )
     k0 = k[:, 0].astype(jnp.float32)
     v0 = v[:, 0].astype(jnp.float32)
     q0 = q[:, 0].astype(jnp.float32)
@@ -222,10 +212,7 @@ def _step_one(
     delta = b0[:, :, None] * (v0 - pred)
     state = state + jnp.einsum("bhk,bhv->bhkv", k0, delta, precision=precision)
     out = jnp.einsum("bhk,bhkv->bhv", q0, state, precision=precision)[:, None]
-    out = out.astype(q.dtype)
-    if return_pred:
-        return state.astype(init.dtype), (out, pred[:, None].astype(q.dtype))
-    return state.astype(init.dtype), out
+    return state.astype(init.dtype), out.astype(q.dtype)
 
 
 def recurrent(
@@ -237,41 +224,19 @@ def recurrent(
     done: Array,
     init: Array,
     chunk_size: int = 64,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
-    return_pred: bool = False,
-):
+) -> tuple[Array, Array]:
     _, steps, *_ = q.shape
     if steps == 1:
-        return _step_one(
-            q,
-            k,
-            v,
-            beta,
-            log_alpha,
-            done,
-            init,
-            add_k=add_k,
-            add_v=add_v,
-            return_pred=return_pred,
-        )
+        return _step_one(q, k, v, beta, log_alpha, done, init)
 
     precision = _precision_for(q.dtype)
-    has_add = add_k is not None
 
     def step(state, xs):
-        qt, kt, vt, bt, log_at, donet, ak, av = xs
+        qt, kt, vt, bt, log_at, donet = xs
         donet = donet.astype(bool)[:, None]
         safe_log_at = jnp.where(donet, 0.0, log_at.astype(jnp.float32))
         at = jnp.where(donet, 0.0, jnp.exp(safe_log_at))
         state = at[:, :, None, None] * state
-        if has_add:
-            state = state + jnp.einsum(
-                "bhk,bhv->bhkv",
-                ak.astype(jnp.float32),
-                av.astype(jnp.float32),
-                precision=precision,
-            )
         kt = kt.astype(jnp.float32)
         vt = vt.astype(jnp.float32)
         qt = qt.astype(jnp.float32)
@@ -279,8 +244,6 @@ def recurrent(
         delta = bt.astype(jnp.float32)[:, :, None] * (vt - pred)
         state = state + jnp.einsum("bhk,bhv->bhkv", kt, delta, precision=precision)
         out = jnp.einsum("bhk,bhkv->bhv", qt, state, precision=precision)
-        if return_pred:
-            return state, (out.astype(q.dtype), pred.astype(q.dtype))
         return state, out.astype(q.dtype)
 
     inputs = (
@@ -290,17 +253,9 @@ def recurrent(
         jnp.moveaxis(beta, 1, 0),
         jnp.moveaxis(log_alpha, 1, 0),
         jnp.moveaxis(done, 1, 0),
-        jnp.moveaxis(add_k, 1, 0) if has_add else jnp.zeros((steps,), jnp.float32),
-        jnp.moveaxis(add_v, 1, 0) if has_add else jnp.zeros((steps,), jnp.float32),
     )
 
     final_state, outputs = jax.lax.scan(step, init.astype(jnp.float32), inputs)
-    if return_pred:
-        out, pred = outputs
-        return final_state.astype(init.dtype), (
-            jnp.moveaxis(out, 0, 1),
-            jnp.moveaxis(pred, 0, 1),
-        )
     return final_state.astype(init.dtype), jnp.moveaxis(outputs, 0, 1)
 
 
@@ -312,8 +267,6 @@ def _pad_and_chunk(
     log_alpha: Array,
     done: Array,
     chunk: int,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
 ):
     batch, steps, heads, key_dim = q.shape
     *_, value_dim = v.shape
@@ -326,9 +279,6 @@ def _pad_and_chunk(
         beta = jnp.pad(beta, ((0, 0), (0, pad), (0, 0)))
         log_alpha = jnp.pad(log_alpha, ((0, 0), (0, pad), (0, 0)))
         done = jnp.pad(done, ((0, 0), (0, pad)), constant_values=False)
-        if add_k is not None:
-            add_k = jnp.pad(add_k, ((0, 0), (0, pad), (0, 0), (0, 0)))
-            add_v = jnp.pad(add_v, ((0, 0), (0, pad), (0, 0), (0, 0)))
 
     num_chunks = (steps + pad) // chunk
     q_c = jnp.moveaxis(q, 1, 2).reshape(batch, heads, num_chunks, chunk, key_dim)
@@ -337,19 +287,7 @@ def _pad_and_chunk(
     beta_c = jnp.moveaxis(beta, 1, 2).reshape(batch, heads, num_chunks, chunk)
     log_a_c = jnp.moveaxis(log_alpha, 1, 2).reshape(batch, heads, num_chunks, chunk)
     done_c = done.reshape(batch, 1, num_chunks, chunk)
-    ak_c = (
-        None
-        if add_k is None
-        else jnp.moveaxis(add_k, 1, 2).reshape(batch, heads, num_chunks, chunk, key_dim)
-    )
-    av_c = (
-        None
-        if add_v is None
-        else jnp.moveaxis(add_v, 1, 2).reshape(
-            batch, heads, num_chunks, chunk, value_dim
-        )
-    )
-    return q_c, k_c, v_c, beta_c, log_a_c, done_c, ak_c, av_c
+    return q_c, k_c, v_c, beta_c, log_a_c, done_c
 
 
 def _prepare_chunks(
@@ -360,12 +298,10 @@ def _prepare_chunks(
     log_alpha: Array,
     done: Array,
     chunk: int,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
     use_pallas_tril: bool = False,
 ):
-    q_c, k_c, v_c, beta_c, log_a_c, done_c, ak_c, av_c = _pad_and_chunk(
-        q, k, v, beta, log_alpha, done, chunk, add_k=add_k, add_v=add_v
+    q_c, k_c, v_c, beta_c, log_a_c, done_c = _pad_and_chunk(
+        q, k, v, beta, log_alpha, done, chunk
     )
     dot_dtype = _dot_dtype_for(q.dtype)
     precision = _precision_for(q.dtype)
@@ -379,42 +315,6 @@ def _prepare_chunks(
     strict_causal = jnp.tril(jnp.ones((chunk, chunk), dtype=bool), k=-1)
     *_, value_dim = v_f.shape
 
-    if ak_c is not None:
-        ak_d = ak_c.astype(dot_dtype)
-        av_d = av_c.astype(dot_dtype)
-        k_ak = (
-            jnp.einsum(
-                "bhnck,bhnjk->bhncj",
-                k_d,
-                ak_d,
-                precision=precision,
-                preferred_element_type=jnp.float32,
-            )
-            * decay
-        )
-        pred_add = jnp.einsum(
-            "bhncj,bhnjv->bhncv",
-            k_ak.astype(dot_dtype),
-            av_d,
-            precision=precision,
-            preferred_element_type=jnp.float32,
-        )
-        v_hat = v_f - pred_add
-        ak_dec = (ak_c.astype(jnp.float32) * end_decay[..., None]).astype(dot_dtype)
-        delta_h_add = jnp.einsum(
-            "bhnck,bhncv->bhnkv",
-            ak_dec,
-            av_d,
-            precision=precision,
-            preferred_element_type=jnp.float32,
-        )
-    else:
-        ak_d = None
-        av_d = None
-        pred_add = None
-        delta_h_add = None
-        v_hat = v_f
-
     beta_f = beta_c.astype(jnp.float32)
     kk = jnp.einsum(
         "bhnck,bhnjk->bhncj",
@@ -423,11 +323,9 @@ def _prepare_chunks(
         precision=precision,
         preferred_element_type=jnp.float32,
     )
-    l_unscaled = jnp.where(strict_causal, decay * kk, 0.0)
-    lower = beta_f[..., :, None] * l_unscaled
-    rhs_u = beta_f[..., None] * v_hat
+    lower = beta_f[..., :, None] * jnp.where(strict_causal, decay * kk, 0.0)
+    rhs_u = beta_f[..., None] * v_f
     rhs_w = (beta_f * carry_decay)[..., None] * k_f
-    write_key = k_f
 
     solved = _solve_unit_lower(
         lower,
@@ -436,23 +334,8 @@ def _prepare_chunks(
     )
     u_c = solved[..., :value_dim]
     w_c = solved[..., value_dim:]
-    write_dec = write_key * end_decay[..., None]
-    return (
-        q_f,
-        k_f,
-        write_key,
-        u_c,
-        w_c,
-        write_dec,
-        decay,
-        carry_decay,
-        total_decay,
-        l_unscaled,
-        ak_d,
-        av_d,
-        pred_add,
-        delta_h_add,
-    )
+    k_dec = k_f * end_decay[..., None]
+    return q_f, k_f, u_c, w_c, k_dec, decay, carry_decay, total_decay
 
 
 def _stage_b_xla(
@@ -461,7 +344,6 @@ def _stage_b_xla(
     k_dec: Array,
     total_decay: Array,
     init: Array,
-    add_h: Array | None = None,
     precision=None,
 ) -> tuple[Array, Array, Array]:
     _, num_chunks, *_ = w.shape
@@ -470,20 +352,14 @@ def _stage_b_xla(
         h_final = total_decay[:, 0, None, None] * init + jnp.einsum(
             "bck,bcv->bkv", k_dec[:, 0], v_new, precision=precision
         )
-        if add_h is not None:
-            h_final = h_final + add_h[:, 0]
         return init[:, None], v_new[:, None], h_final
 
-    has_add = add_h is not None
-
     def step(h, xs):
-        wc, uc, kc, dc, ah = xs
+        wc, uc, kc, dc = xs
         v_new = uc - jnp.einsum("bck,bkv->bcv", wc, h, precision=precision)
         h_next = dc[:, None, None] * h + jnp.einsum(
             "bck,bcv->bkv", kc, v_new, precision=precision
         )
-        if has_add:
-            h_next = h_next + ah
         return h_next, (h, v_new)
 
     h_final, (states, v_new) = jax.lax.scan(
@@ -494,7 +370,6 @@ def _stage_b_xla(
             jnp.moveaxis(u, 1, 0),
             jnp.moveaxis(k_dec, 1, 0),
             jnp.moveaxis(total_decay, 1, 0),
-            jnp.moveaxis(add_h, 1, 0) if has_add else jnp.zeros((num_chunks,)),
         ),
     )
     return jnp.moveaxis(states, 0, 1), jnp.moveaxis(v_new, 0, 1), h_final
@@ -510,7 +385,6 @@ def _stage_b_pallas_fwd(
     k_dec: Array,
     total_decay: Array,
     init: Array,
-    add_h: Array | None = None,
 ) -> tuple[Array, Array, Array]:
     batch_heads, num_chunks, chunk, key_dim = w.shape
     *_, value_dim = u.shape
@@ -518,66 +392,7 @@ def _stage_b_pallas_fwd(
     num_v = value_dim // block_v
     dot_dtype = w.dtype
 
-    if add_h is None:
-
-        def kernel(
-            w_ref, u_ref, k_ref, d_ref, init_ref, states_ref, vnew_ref, final_ref
-        ):
-            h = init_ref[...].astype(jnp.float32)
-
-            def body(c, h):
-                states_ref[c] = h.astype(states_ref.dtype)
-                wc = w_ref[c]
-                uc = u_ref[c].astype(jnp.float32)
-                kc = k_ref[c]
-                dc = d_ref[c].astype(jnp.float32)
-                v_new = uc - _dot(wc, h.astype(dot_dtype))
-                vnew_ref[c] = v_new.astype(vnew_ref.dtype)
-                return dc * h + _dot(kc, v_new.astype(dot_dtype), trans_a=True)
-
-            h_final = jax.lax.fori_loop(0, num_chunks, body, h)
-            final_ref[...] = h_final.astype(final_ref.dtype)
-
-        return pl.pallas_call(
-            kernel,
-            out_shape=(
-                jax.ShapeDtypeStruct(
-                    (batch_heads, num_chunks, key_dim, value_dim), init.dtype
-                ),
-                jax.ShapeDtypeStruct(
-                    (batch_heads, num_chunks, chunk, value_dim), u.dtype
-                ),
-                jax.ShapeDtypeStruct((batch_heads, key_dim, value_dim), init.dtype),
-            ),
-            grid=(batch_heads, num_v),
-            in_specs=[
-                pl.BlockSpec(
-                    (None, num_chunks, chunk, key_dim), lambda i, j: (i, 0, 0, 0)
-                ),
-                pl.BlockSpec(
-                    (None, num_chunks, chunk, block_v), lambda i, j: (i, 0, 0, j)
-                ),
-                pl.BlockSpec(
-                    (None, num_chunks, chunk, key_dim), lambda i, j: (i, 0, 0, 0)
-                ),
-                pl.BlockSpec((None, num_chunks), lambda i, j: (i, 0)),
-                pl.BlockSpec((None, key_dim, block_v), lambda i, j: (i, 0, j)),
-            ],
-            out_specs=(
-                pl.BlockSpec(
-                    (None, num_chunks, key_dim, block_v), lambda i, j: (i, 0, 0, j)
-                ),
-                pl.BlockSpec(
-                    (None, num_chunks, chunk, block_v), lambda i, j: (i, 0, 0, j)
-                ),
-                pl.BlockSpec((None, key_dim, block_v), lambda i, j: (i, 0, j)),
-            ),
-            compiler_params=pltriton.CompilerParams(num_warps=4, num_stages=2),
-        )(w, u, k_dec, total_decay, init)
-
-    def kernel_add(
-        w_ref, u_ref, k_ref, d_ref, init_ref, add_ref, states_ref, vnew_ref, final_ref
-    ):
+    def kernel(w_ref, u_ref, k_ref, d_ref, init_ref, states_ref, vnew_ref, final_ref):
         h = init_ref[...].astype(jnp.float32)
 
         def body(c, h):
@@ -588,17 +403,13 @@ def _stage_b_pallas_fwd(
             dc = d_ref[c].astype(jnp.float32)
             v_new = uc - _dot(wc, h.astype(dot_dtype))
             vnew_ref[c] = v_new.astype(vnew_ref.dtype)
-            return (
-                dc * h
-                + _dot(kc, v_new.astype(dot_dtype), trans_a=True)
-                + add_ref[c].astype(jnp.float32)
-            )
+            return dc * h + _dot(kc, v_new.astype(dot_dtype), trans_a=True)
 
         h_final = jax.lax.fori_loop(0, num_chunks, body, h)
         final_ref[...] = h_final.astype(final_ref.dtype)
 
     return pl.pallas_call(
-        kernel_add,
+        kernel,
         out_shape=(
             jax.ShapeDtypeStruct(
                 (batch_heads, num_chunks, key_dim, value_dim), init.dtype
@@ -613,9 +424,6 @@ def _stage_b_pallas_fwd(
             pl.BlockSpec((None, num_chunks, chunk, key_dim), lambda i, j: (i, 0, 0, 0)),
             pl.BlockSpec((None, num_chunks), lambda i, j: (i, 0)),
             pl.BlockSpec((None, key_dim, block_v), lambda i, j: (i, 0, j)),
-            pl.BlockSpec(
-                (None, num_chunks, key_dim, block_v), lambda i, j: (i, 0, 0, j)
-            ),
         ],
         out_specs=(
             pl.BlockSpec(
@@ -625,7 +433,7 @@ def _stage_b_pallas_fwd(
             pl.BlockSpec((None, key_dim, block_v), lambda i, j: (i, 0, j)),
         ),
         compiler_params=pltriton.CompilerParams(num_warps=4, num_stages=2),
-    )(w, u, k_dec, total_decay, init, add_h)
+    )(w, u, k_dec, total_decay, init)
 
 
 def _stage_b_pallas_bwd(
@@ -637,7 +445,6 @@ def _stage_b_pallas_bwd(
     d_states: Array,
     d_vnew: Array,
     d_final: Array,
-    need_add_grad: bool = False,
 ):
     batch_heads, num_chunks, chunk, key_dim = w.shape
     *_, value_dim = v_new.shape
@@ -659,13 +466,11 @@ def _stage_b_pallas_bwd(
         dk_ref,
         dd_ref,
         dinit_ref,
-        dadd_ref,
     ):
         dh = dfinal_ref[...].astype(jnp.float32)
 
         def body(step_idx, dh):
             c = num_chunks - 1 - step_idx
-            dadd_ref[c] = dh.astype(dadd_ref.dtype)
             hc = states_ref[c].astype(jnp.float32)
             vnew_c = vnew_ref[c].astype(dot_dtype)
             wc = w_ref[c]
@@ -686,7 +491,7 @@ def _stage_b_pallas_bwd(
         dh0 = jax.lax.fori_loop(0, num_chunks, body, dh)
         dinit_ref[...] = dh0.astype(dinit_ref.dtype)
 
-    dw_parts, du, dk_parts, dd_parts, dinit, dadd = pl.pallas_call(
+    dw_parts, du, dk_parts, dd_parts, dinit = pl.pallas_call(
         kernel,
         out_shape=(
             jax.ShapeDtypeStruct(
@@ -700,9 +505,6 @@ def _stage_b_pallas_bwd(
             ),
             jax.ShapeDtypeStruct((num_v, batch_heads, num_chunks), jnp.float32),
             jax.ShapeDtypeStruct((batch_heads, key_dim, value_dim), states.dtype),
-            jax.ShapeDtypeStruct(
-                (batch_heads, num_chunks, key_dim, value_dim), states.dtype
-            ),
         ),
         grid=(batch_heads, num_v),
         in_specs=[
@@ -729,17 +531,12 @@ def _stage_b_pallas_bwd(
             ),
             pl.BlockSpec((None, None, num_chunks), lambda i, j: (j, i, 0)),
             pl.BlockSpec((None, key_dim, block_v), lambda i, j: (i, 0, j)),
-            pl.BlockSpec(
-                (None, num_chunks, key_dim, block_v), lambda i, j: (i, 0, 0, j)
-            ),
         ),
         compiler_params=pltriton.CompilerParams(num_warps=4, num_stages=1),
     )(w, k_dec, total_decay, states, v_new, d_states, d_vnew, d_final)
     dw = jnp.sum(dw_parts, axis=0).astype(w.dtype)
     dk = jnp.sum(dk_parts, axis=0).astype(k_dec.dtype)
     dd = jnp.sum(dd_parts, axis=0).astype(total_decay.dtype)
-    if need_add_grad:
-        return dw, du, dk, dd, dinit, dadd
     return dw, du, dk, dd, dinit
 
 
@@ -759,60 +556,29 @@ def _stage_b_bwd(res, cotangents):
     w, k_dec, total_decay, states, v_new = res
     d_states, d_vnew, d_final = cotangents
     return _stage_b_pallas_bwd(
-        w, k_dec, total_decay, states, v_new, d_states, d_vnew, d_final, False
+        w, k_dec, total_decay, states, v_new, d_states, d_vnew, d_final
     )
 
 
 _stage_b_pallas.defvjp(_stage_b_fwd, _stage_b_bwd)
 
 
-@jax.custom_vjp
-def _stage_b_pallas_add(
-    w: Array, u: Array, k_dec: Array, total_decay: Array, init: Array, add_h: Array
-) -> tuple[Array, Array, Array]:
-    return _stage_b_pallas_fwd(w, u, k_dec, total_decay, init, add_h=add_h)
-
-
-def _stage_b_add_fwd(w, u, k_dec, total_decay, init, add_h):
-    states, v_new, h_final = _stage_b_pallas_fwd(
-        w, u, k_dec, total_decay, init, add_h=add_h
-    )
-    return (states, v_new, h_final), (w, k_dec, total_decay, states, v_new)
-
-
-def _stage_b_add_bwd(res, cotangents):
-    w, k_dec, total_decay, states, v_new = res
-    d_states, d_vnew, d_final = cotangents
-    return _stage_b_pallas_bwd(
-        w, k_dec, total_decay, states, v_new, d_states, d_vnew, d_final, True
-    )
-
-
-_stage_b_pallas_add.defvjp(_stage_b_add_fwd, _stage_b_add_bwd)
-
-
 def _finish_chunks(
     q_f: Array,
     k_f: Array,
-    write_key: Array,
     states: Array,
     v_new: Array,
     decay: Array,
     carry_decay: Array,
-    l_unscaled: Array,
-    ak_d: Array | None,
-    av_d: Array | None,
-    pred_add: Array | None,
     steps: int,
     out_dtype,
-    return_pred: bool = False,
-):
+) -> Array:
     batch, heads, num_chunks, chunk, _ = q_f.shape
     *_, value_dim = v_new.shape
     dot_dtype = _dot_dtype_for(out_dtype)
     precision = _precision_for(out_dtype)
     q_d = q_f.astype(dot_dtype)
-    wk_d = write_key.astype(dot_dtype)
+    k_d = k_f.astype(dot_dtype)
     states_d = states.astype(dot_dtype)
     vnew_d = v_new.astype(dot_dtype)
 
@@ -820,7 +586,7 @@ def _finish_chunks(
         jnp.einsum(
             "bhnck,bhnjk->bhncj",
             q_d,
-            wk_d,
+            k_d,
             precision=precision,
             preferred_element_type=jnp.float32,
         )
@@ -839,47 +605,8 @@ def _finish_chunks(
         precision=precision,
         preferred_element_type=jnp.float32,
     )
-    if ak_d is not None:
-        q_ak = (
-            jnp.einsum(
-                "bhnck,bhnjk->bhncj",
-                q_d,
-                ak_d,
-                precision=precision,
-                preferred_element_type=jnp.float32,
-            )
-            * decay
-        )
-        out = out + jnp.einsum(
-            "bhncj,bhnjv->bhncv",
-            q_ak.astype(dot_dtype),
-            av_d,
-            precision=precision,
-            preferred_element_type=jnp.float32,
-        )
     out = out.reshape(batch, heads, num_chunks * chunk, value_dim)[:, :, :steps]
-    out = jnp.moveaxis(out, 1, 2).astype(out_dtype)
-
-    if not return_pred:
-        return out
-
-    pred = jnp.einsum(
-        "bhnck,bhnkv->bhncv",
-        (k_f * carry_decay[..., None]).astype(dot_dtype),
-        states_d,
-        precision=precision,
-        preferred_element_type=jnp.float32,
-    ) + jnp.einsum(
-        "bhncj,bhnjv->bhncv",
-        l_unscaled.astype(dot_dtype),
-        vnew_d,
-        precision=precision,
-        preferred_element_type=jnp.float32,
-    )
-    if pred_add is not None:
-        pred = pred + pred_add
-    pred = pred.reshape(batch, heads, num_chunks * chunk, value_dim)[:, :, :steps]
-    return out, jnp.moveaxis(pred, 1, 2).astype(out_dtype)
+    return jnp.moveaxis(out, 1, 2).astype(out_dtype)
 
 
 def chunkwise(
@@ -891,88 +618,31 @@ def chunkwise(
     done: Array,
     init: Array,
     chunk_size: int = 64,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
-    return_pred: bool = False,
-):
+) -> tuple[Array, Array]:
     batch, steps, heads, key_dim = q.shape
     *_, value_dim = v.shape
     if steps == 1:
-        return _step_one(
-            q,
-            k,
-            v,
-            beta,
-            log_alpha,
-            done,
-            init,
-            add_k=add_k,
-            add_v=add_v,
-            return_pred=return_pred,
-        )
+        return _step_one(q, k, v, beta, log_alpha, done, init)
 
     chunk = min(chunk_size, steps)
-    (
-        q_f,
-        k_f,
-        write_key,
-        u_c,
-        w_c,
-        write_dec,
-        decay,
-        carry_decay,
-        total_decay,
-        l_unscaled,
-        ak_d,
-        av_d,
-        pred_add,
-        delta_h_add,
-    ) = _prepare_chunks(
-        q,
-        k,
-        v,
-        beta,
-        log_alpha,
-        done,
-        chunk,
-        add_k=add_k,
-        add_v=add_v,
-        use_pallas_tril=False,
+    q_f, k_f, u_c, w_c, k_dec, decay, carry_decay, total_decay = _prepare_chunks(
+        q, k, v, beta, log_alpha, done, chunk, use_pallas_tril=False
     )
     _, _, num_chunks, *_ = q_f.shape
     batch_heads = batch * heads
-    add_h_flat = (
-        None
-        if delta_h_add is None
-        else delta_h_add.reshape(batch_heads, num_chunks, key_dim, value_dim)
-    )
     states, v_new, h_final = _stage_b_xla(
         w_c.reshape(batch_heads, num_chunks, chunk, key_dim),
         u_c.reshape(batch_heads, num_chunks, chunk, value_dim),
-        write_dec.reshape(batch_heads, num_chunks, chunk, key_dim),
+        k_dec.reshape(batch_heads, num_chunks, chunk, key_dim),
         total_decay.reshape(batch_heads, num_chunks),
         init.astype(jnp.float32).reshape(batch_heads, key_dim, value_dim),
-        add_h=add_h_flat,
         precision=_precision_for(q.dtype),
     )
     states = states.reshape(batch, heads, num_chunks, key_dim, value_dim)
     v_new = v_new.reshape(batch, heads, num_chunks, chunk, value_dim)
     h_final = h_final.reshape(batch, heads, key_dim, value_dim).astype(init.dtype)
     out = _finish_chunks(
-        q_f,
-        k_f,
-        write_key,
-        states,
-        v_new,
-        decay,
-        carry_decay,
-        l_unscaled,
-        ak_d,
-        av_d,
-        pred_add,
-        steps,
-        q.dtype,
-        return_pred=return_pred,
+        q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype
     )
     return h_final, out
 
@@ -986,25 +656,11 @@ def pallas(
     done: Array,
     init: Array,
     chunk_size: int = 64,
-    add_k: Array | None = None,
-    add_v: Array | None = None,
-    return_pred: bool = False,
-):
+) -> tuple[Array, Array]:
     batch, steps, heads, key_dim = q.shape
     *_, value_dim = v.shape
     if steps == 1:
-        return _step_one(
-            q,
-            k,
-            v,
-            beta,
-            log_alpha,
-            done,
-            init,
-            add_k=add_k,
-            add_v=add_v,
-            return_pred=return_pred,
-        )
+        return _step_one(q, k, v, beta, log_alpha, done, init)
 
     chunk = chunk_size
     if (
@@ -1020,90 +676,29 @@ def pallas(
         or value_dim > 128
     ):
         return chunkwise(
-            q,
-            k,
-            v,
-            beta,
-            log_alpha,
-            done,
-            init,
-            chunk_size=chunk_size,
-            add_k=add_k,
-            add_v=add_v,
-            return_pred=return_pred,
+            q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
         )
 
     while chunk > 16 and chunk >= 2 * steps:
         chunk //= 2
 
-    (
-        q_f,
-        k_f,
-        write_key,
-        u_c,
-        w_c,
-        write_dec,
-        decay,
-        carry_decay,
-        total_decay,
-        l_unscaled,
-        ak_d,
-        av_d,
-        pred_add,
-        delta_h_add,
-    ) = _prepare_chunks(
-        q,
-        k,
-        v,
-        beta,
-        log_alpha,
-        done,
-        chunk,
-        add_k=add_k,
-        add_v=add_v,
-        use_pallas_tril=True,
+    q_f, k_f, u_c, w_c, k_dec, decay, carry_decay, total_decay = _prepare_chunks(
+        q, k, v, beta, log_alpha, done, chunk, use_pallas_tril=True
     )
     _, _, num_chunks, *_ = q_f.shape
     batch_heads = batch * heads
     dot_dtype = _dot_dtype_for(q.dtype)
-    if delta_h_add is None:
-        states, v_new, h_final = _stage_b_pallas(
-            w_c.reshape(batch_heads, num_chunks, chunk, key_dim).astype(dot_dtype),
-            u_c.reshape(batch_heads, num_chunks, chunk, value_dim).astype(dot_dtype),
-            write_dec.reshape(batch_heads, num_chunks, chunk, key_dim).astype(
-                dot_dtype
-            ),
-            total_decay.reshape(batch_heads, num_chunks),
-            init.astype(jnp.float32).reshape(batch_heads, key_dim, value_dim),
-        )
-    else:
-        states, v_new, h_final = _stage_b_pallas_add(
-            w_c.reshape(batch_heads, num_chunks, chunk, key_dim).astype(dot_dtype),
-            u_c.reshape(batch_heads, num_chunks, chunk, value_dim).astype(dot_dtype),
-            write_dec.reshape(batch_heads, num_chunks, chunk, key_dim).astype(
-                dot_dtype
-            ),
-            total_decay.reshape(batch_heads, num_chunks),
-            init.astype(jnp.float32).reshape(batch_heads, key_dim, value_dim),
-            delta_h_add.reshape(batch_heads, num_chunks, key_dim, value_dim),
-        )
+    states, v_new, h_final = _stage_b_pallas(
+        w_c.reshape(batch_heads, num_chunks, chunk, key_dim).astype(dot_dtype),
+        u_c.reshape(batch_heads, num_chunks, chunk, value_dim).astype(dot_dtype),
+        k_dec.reshape(batch_heads, num_chunks, chunk, key_dim).astype(dot_dtype),
+        total_decay.reshape(batch_heads, num_chunks),
+        init.astype(jnp.float32).reshape(batch_heads, key_dim, value_dim),
+    )
     states = states.reshape(batch, heads, num_chunks, key_dim, value_dim)
     v_new = v_new.reshape(batch, heads, num_chunks, chunk, value_dim)
     h_final = h_final.reshape(batch, heads, key_dim, value_dim).astype(init.dtype)
     out = _finish_chunks(
-        q_f,
-        k_f,
-        write_key,
-        states,
-        v_new,
-        decay,
-        carry_decay,
-        l_unscaled,
-        ak_d,
-        av_d,
-        pred_add,
-        steps,
-        q.dtype,
-        return_pred=return_pred,
+        q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype
     )
     return h_final, out

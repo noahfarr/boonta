@@ -879,64 +879,6 @@ def test_gated_delta_net_stacks_own_separate_weights():
         assert two - one == three - two > 0
 
 
-@pytest.mark.parametrize("name", delta_rule_implementations())
-def test_delta_rule_additive_predict_and_prior_pred_match_recurrent(name):
-    batch, steps, heads, dim = 2, 36, 2, 16
-    keys = jax.random.split(jax.random.key(29), 8)
-    q = jax.random.normal(keys[0], (batch, steps, heads, dim))
-    k = jax.random.normal(keys[1], (batch, steps, heads, dim))
-    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
-    v = jax.random.normal(keys[2], (batch, steps, heads, dim))
-    beta = 0.7 * jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads)))
-    log_alpha = -0.15 * jax.nn.softplus(
-        jax.random.normal(keys[4], (batch, steps, heads))
-    )
-    add_k = jax.random.normal(keys[5], (batch, steps, heads, dim))
-    add_k = add_k / jnp.linalg.norm(add_k, axis=-1, keepdims=True)
-    add_v = 0.25 * jax.random.normal(keys[6], (batch, steps, heads, dim))
-    done = jnp.zeros((batch, steps), bool).at[:, 0].set(True).at[0, 13].set(True)
-    done = done.at[1, 21].set(True)
-    add_v = jnp.where(done[:, :, None, None], 0.0, add_v)
-    init = jax.random.normal(keys[7], (batch, heads, dim, dim)) * 0.2
-
-    ref_fn = get_delta_rule_implementation("recurrent")
-    impl_fn = get_delta_rule_implementation(name)
-
-    def run(fn, q, k, v, beta, log_alpha, init, add_k, add_v):
-        return fn(
-            q,
-            k,
-            v,
-            beta,
-            log_alpha,
-            done,
-            init,
-            chunk_size=16,
-            add_k=add_k,
-            add_v=add_v,
-            return_pred=True,
-        )
-
-    args = (q, k, v, beta, log_alpha, init, add_k, add_v)
-    ref_state, (ref_out, ref_pred) = run(ref_fn, *args)
-    got_state, (got_out, got_pred) = run(impl_fn, *args)
-    np.testing.assert_allclose(got_state, ref_state, atol=1e-4, rtol=1e-4)
-    np.testing.assert_allclose(got_out, ref_out, atol=1e-4, rtol=1e-4)
-    np.testing.assert_allclose(got_pred, ref_pred, atol=1e-4, rtol=1e-4)
-
-    def scalar_loss(fn, *xs):
-        state, (out, pred) = run(fn, *xs)
-        return jnp.sum(state**2) + jnp.sum(out**2) + jnp.sum(pred**2)
-
-    diff_args = (0, 1, 2, 3, 4, 5, 6, 7)
-    ref_grads = jax.grad(lambda *xs: scalar_loss(ref_fn, *xs), argnums=diff_args)(*args)
-    got_grads = jax.grad(lambda *xs: scalar_loss(impl_fn, *xs), argnums=diff_args)(
-        *args
-    )
-    for ref_g, got_g in zip(ref_grads, got_grads):
-        np.testing.assert_allclose(got_g, ref_g, atol=2e-3, rtol=2e-3)
-
-
 def test_llama_default_ratio_matches_eight_thirds_multiple_of_32():
     stack = llama(zoo.gru(), num_layers=2, features=128)
     assert stack.blocks[1].blocks.blocks[1].hidden_dim == 352
