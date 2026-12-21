@@ -12,6 +12,7 @@ from flax import struct
 
 from boonta import Timestep
 from boonta.utils import Array, Key
+from boonta.utils.typing import Dtype
 
 from .. import build, load, register_targets
 from ..environment import Environment
@@ -80,14 +81,27 @@ class PufferLibState:
 
 class PufferLib(Environment):
     def __init__(
-        self, name: str, num_envs: int, num_threads: int | None = None, **settings
+        self,
+        name: str,
+        num_envs: int,
+        num_threads: int | None = None,
+        dtype: Dtype | None = None,
+        **settings,
     ):
         self.name = name
         self.num_envs = num_envs
         self.game = _register(name)
+        self.dtype = jnp.dtype(dtype or self.game.dtype)
+        half = self.dtype != self.game.dtype
+        if half and (self.game.dtype, self.dtype) != (jnp.float32, jnp.bfloat16):
+            raise ValueError(
+                f"{name} writes {jnp.dtype(self.game.dtype)} observations, which "
+                f"cannot be sent as {self.dtype}"
+            )
         self._attributes = dict(
             num_envs=np.int64(num_envs),
             num_threads=np.int64(num_threads or os.cpu_count()),
+            half=half,
             settings=_settings(name, settings),
         )
 
@@ -108,7 +122,7 @@ class PufferLib(Environment):
         seed = jax.random.randint(key, (), 0, 2**30, jnp.int32)
         handle, obs, mask = self._call(
             "init",
-            self._leaf(game.dtype, game.observation_size),
+            self._leaf(self.dtype, game.observation_size),
             self._leaf(jnp.uint8, game.num_actions),
         )(seed, **self._attributes)
         return PufferLibState(handle, mask.astype(bool)), Timestep(
@@ -127,7 +141,7 @@ class PufferLib(Environment):
         game = self.game
         handle, obs, reward, terminal, mask, logs = self._call(
             "step",
-            self._leaf(game.dtype, game.observation_size),
+            self._leaf(self.dtype, game.observation_size),
             self._leaf(jnp.float32),
             self._leaf(jnp.float32),
             self._leaf(jnp.uint8, game.num_actions),
@@ -149,10 +163,10 @@ class PufferLib(Environment):
 
     def observation_space(self) -> Space:
         low, high = -jnp.inf, jnp.inf
-        if jnp.issubdtype(self.game.dtype, jnp.integer):
-            limits = jnp.iinfo(self.game.dtype)
+        if jnp.issubdtype(self.dtype, jnp.integer):
+            limits = jnp.iinfo(self.dtype)
             low, high = limits.min, limits.max
-        return Space((self.game.observation_size,), self.game.dtype, low, high)
+        return Space((self.game.observation_size,), self.dtype, low, high)
 
     def action_space(self) -> Space:
         return Space((), jnp.int32, 0, self.game.num_actions - 1)

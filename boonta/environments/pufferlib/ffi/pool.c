@@ -23,6 +23,8 @@ struct Pool {
     int num_envs;
     int num_threads;
     int num_logs;
+    int half;
+    obs_t* observations;
     char error[256];
     Buffers buffers;
 };
@@ -99,7 +101,19 @@ static Env* create_envs(int num_envs, int seed, Dict* settings, int* created) {
     return envs;
 }
 
-Pool* pool_create(int num_envs, int num_threads, int seed, const char* settings) {
+static void pack(const Pool* pool, int i) {
+    if (pool->observations == pool->buffers.observations) return;
+    const float* restrict from = (const float*)pool->observations + (size_t)i * OBS_SIZE;
+    uint16_t* restrict to = (uint16_t*)pool->buffers.observations + (size_t)i * OBS_SIZE;
+    for (int j = 0; j < OBS_SIZE; j++) {
+        uint32_t bits;
+        memcpy(&bits, &from[j], sizeof(bits));
+        uint32_t rounded = (bits + 0x7fff + ((bits >> 16) & 1)) >> 16;
+        to[j] = (bits & 0x7fffffff) > 0x7f800000 ? 0x7fc0 : rounded;
+    }
+}
+
+Pool* pool_create(int num_envs, int num_threads, int seed, int half, const char* settings) {
     Pool* pool = (Pool*)calloc(1, sizeof(Pool));
     Dict dict = {0};
     parse(settings, &dict);
@@ -115,9 +129,12 @@ Pool* pool_create(int num_envs, int num_threads, int seed, const char* settings)
     }
 
     pool->num_logs = describe_logs(NULL, 0);
+    pool->half = half;
     Sizes sizes = pool_sizes(pool);
     Buffers* buffers = &pool->buffers;
     buffers->observations = calloc(1, sizes.observations);
+    pool->observations = half ? (obs_t*)calloc((size_t)num_envs * OBS_SIZE, sizeof(obs_t))
+                              : (obs_t*)buffers->observations;
     buffers->actions = (float*)calloc(1, sizes.actions);
     buffers->rewards = (float*)calloc(1, sizes.rewards);
     buffers->terminals = (float*)calloc(1, sizes.terminals);
@@ -126,7 +143,7 @@ Pool* pool_create(int num_envs, int num_threads, int seed, const char* settings)
     memset(buffers->masks, 1, sizes.masks);
     for (int i = 0; i < num_envs; i++) {
         Agent* agent = &pool->envs[i].agents[0];
-        agent->observations = (obs_t*)buffers->observations + (size_t)i * OBS_SIZE;
+        agent->observations = pool->observations + (size_t)i * OBS_SIZE;
         agent->actions = buffers->actions + i;
         agent->rewards = buffers->rewards + i;
         agent->terminals = buffers->terminals + i;
@@ -138,7 +155,7 @@ Pool* pool_create(int num_envs, int num_threads, int seed, const char* settings)
 Sizes pool_sizes(const Pool* pool) {
     size_t n = pool->num_envs;
     Sizes sizes = {
-        .observations = n * OBS_SIZE * sizeof(obs_t),
+        .observations = n * OBS_SIZE * (pool->half ? sizeof(uint16_t) : sizeof(obs_t)),
         .actions = n * sizeof(float),
         .rewards = n * sizeof(float),
         .terminals = n * sizeof(float),
@@ -175,7 +192,10 @@ static void read_log(Pool* pool, int i) {
 
 void pool_reset(Pool* pool) {
 #pragma omp parallel for schedule(static) num_threads(pool->num_threads)
-    for (int i = 0; i < pool->num_envs; i++) puf_reset(&pool->envs[i]);
+    for (int i = 0; i < pool->num_envs; i++) {
+        puf_reset(&pool->envs[i]);
+        pack(pool, i);
+    }
 }
 
 void pool_step(Pool* pool) {
@@ -184,6 +204,7 @@ void pool_step(Pool* pool) {
 #pragma omp parallel for schedule(static) num_threads(pool->num_threads)
     for (int i = 0; i < pool->num_envs; i++) {
         puf_step(&pool->envs[i]);
+        pack(pool, i);
         read_log(pool, i);
     }
 }
@@ -194,6 +215,7 @@ void pool_close(Pool* pool) {
     my_vec_close(pool->envs);
 #endif
     free(pool->envs);
+    if (pool->observations != pool->buffers.observations) free(pool->observations);
     free(pool->buffers.observations);
     free(pool->buffers.actions);
     free(pool->buffers.rewards);

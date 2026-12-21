@@ -101,11 +101,11 @@ std::vector<std::pair<void*, size_t>> transfers(Pool* pool) {
 }
 
 ffi::Error init(Device device, ffi::AnyBuffer seed, int64_t num_envs, int64_t num_threads,
-                std::string_view settings, Output handle, Output observations, Output masks) {
+                bool half, std::string_view settings, Output handle, Output observations, Output masks) {
     if (auto e = device.ready(); e.failure()) return e;
     int32_t start = 0;
     if (auto e = device.fetch(&start, seed, sizeof(start)); e.failure()) return e;
-    Pool* pool = pool_create(num_envs, num_threads, start, std::string(settings).c_str());
+    Pool* pool = pool_create(num_envs, num_threads, start, half, std::string(settings).c_str());
     if (const char* reason = pool_error(pool)) {
         std::string message(reason);
         pool_close(pool);
@@ -189,8 +189,10 @@ ffi::Error close(Device device, ffi::AnyBuffer handle, Output next) {
 #define IN .Arg<ffi::AnyBuffer>()
 #define OUT .Ret<ffi::AnyBuffer>()
 
-HANDLERS(init, IN.Attr<int64_t>("num_envs").Attr<int64_t>("num_threads").Attr<std::string_view>(
-                   "settings") OUT OUT OUT)
+HANDLERS(init, IN.Attr<int64_t>("num_envs")
+                   .Attr<int64_t>("num_threads")
+                   .Attr<bool>("half")
+                   .Attr<std::string_view>("settings") OUT OUT OUT)
 HANDLERS(step, IN IN OUT OUT OUT OUT OUT OUT)
 HANDLERS(close, IN OUT)
 
