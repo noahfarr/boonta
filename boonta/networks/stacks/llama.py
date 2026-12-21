@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from boonta.utils.typing import Dtype
 
-from ..blocks import GLU, Block, Delay, Residual, Select, Stack, Stateless
+from ..blocks import GLU, Block, Residual, Select, Stack, Stateless
 
 
 def llama(
@@ -21,12 +21,16 @@ def llama(
 ) -> Stack:
     hidden_dim = hidden_dim or math.ceil(features * expansion_factor / 32) * 32
 
-    def layer(block: Block, index: int) -> tuple[Residual, Residual]:
-        pre = (Stateless(nn.RMSNorm(dtype=dtype, param_dtype=param_dtype)),)
-        if index > 0:
-            pre = (*pre, Delay(features))
+    def layer(block: Block) -> tuple[Residual, Residual]:
         return (
-            Residual(Stack((*pre, block))),
+            Residual(
+                Stack(
+                    (
+                        Stateless(nn.RMSNorm(dtype=dtype, param_dtype=param_dtype)),
+                        block,
+                    )
+                )
+            ),
             Residual(
                 Stack(
                     (
@@ -42,9 +46,7 @@ def llama(
             ),
         )
 
-    layers = chain.from_iterable(
-        layer(copy.deepcopy(block), index) for index in range(num_layers)
-    )
+    layers = chain.from_iterable(layer(copy.deepcopy(block)) for _ in range(num_layers))
     return Stack(
         (
             *layers,

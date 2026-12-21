@@ -1,7 +1,6 @@
 from .adaptive_rms_norm import AdaptiveRMSNorm
 from .block import Block, broadcast_carry
 from .chunked import Chunk, Chunked
-from .delay import Delay
 from .delta_net import DeltaNetCell, GatedDeltaNetCell
 from .ffn import FFN
 from .glu import GLU
@@ -46,7 +45,6 @@ __all__ = [
     "Block",
     "Chunk",
     "Chunked",
-    "Delay",
     "DeltaNetCell",
     "GatedDeltaNetCell",
     "Identity",
