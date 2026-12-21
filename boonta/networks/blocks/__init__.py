@@ -22,7 +22,6 @@ from .residual import Residual
 from .rnn import GRU, LSTM, RNN, reset_carry
 from .rtrl import RTRL, RTRLCarry
 from .rtu import RTU, RTUCarry
-from .select import Select
 from .self_attention import (
     SelfAttention,
     SelfAttentionCarry,
@@ -63,7 +62,6 @@ __all__ = [
     "Microbatched",
     "Tower",
     "Residual",
-    "Select",
     "SelfAttention",
     "SelfAttentionCarry",
     "TensorParallelSelfAttentionCarry",

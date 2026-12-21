@@ -63,7 +63,7 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze torso=min_gru stack=highway stack.num_layers=2
 ```
 
-Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other. When a feature extractor (such as `FeatureExtractor(..., concatenate=False)`) returns `{"obs": h, "action": c}`, [`llama`](stacks/llama.py) composes dict-aware `Stateless`, `Residual`, and `GLU` to keep the action lane isolated across layers before returning a plain `Array` after the final norm.
+Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
 
 ### Real-time recurrent learning
 

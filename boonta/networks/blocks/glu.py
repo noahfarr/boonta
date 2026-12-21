@@ -20,11 +20,7 @@ class GLU(Block):
     out_kernel_init: nn.initializers.Initializer | None = None
 
     @nn.compact
-    def __call__(
-        self, carry: Carry, x: Array | dict[str, Array], done: Array
-    ) -> tuple[Carry, Array]:
-        if isinstance(x, dict):
-            x = x["obs"]
+    def __call__(self, carry: Carry, x: Array, done: Array) -> tuple[Carry, Array]:
         dense = partial(
             nn.Dense,
             use_bias=False,

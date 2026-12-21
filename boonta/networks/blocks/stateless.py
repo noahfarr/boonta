@@ -11,11 +11,7 @@ class Stateless(Block):
     layer: Callable
 
     @nn.compact
-    def __call__(
-        self, carry: Carry, x: Array | dict[str, Array], done: Array
-    ) -> tuple[Carry, Array | dict[str, Array]]:
-        if isinstance(x, dict):
-            return None, {**x, "obs": self.layer(x["obs"])}
+    def __call__(self, carry: Carry, x: Array, done: Array) -> tuple[Carry, Array]:
         return None, self.layer(x)
 
     @nn.nowrap

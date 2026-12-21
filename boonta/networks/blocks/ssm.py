@@ -26,10 +26,8 @@ class SSM(Block):
 
     @nn.compact
     def __call__(
-        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
+        self, carry: Carry, inputs: Array, done: Array
     ) -> tuple[Carry, Array]:
-        if isinstance(inputs, dict):
-            inputs = jnp.concatenate([inputs["obs"], inputs["action"]], axis=-1)
         batch_size, _, *features = inputs.shape
         initial_carry = self.initialize_carry(
             jax.random.key(0), (batch_size, *features)

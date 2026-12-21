@@ -71,7 +71,6 @@ def make(
             action_extractor=Embed(
                 num_actions, action_embed_dim, dtype=dtype, param_dtype=param_dtype
             ),
-            concatenate=False,
         )
     else:
         extractor = FeatureExtractor(observation_extractor=encoder)

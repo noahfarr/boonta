@@ -7,7 +7,7 @@ import jax.numpy as jnp
 
 from boonta.utils.typing import Dtype
 
-from ..blocks import GLU, Block, Residual, Select, Stack, Stateless
+from ..blocks import GLU, Block, Residual, Stack, Stateless
 
 
 def llama(
@@ -47,10 +47,4 @@ def llama(
         )
 
     layers = chain.from_iterable(layer(copy.deepcopy(block)) for _ in range(num_layers))
-    return Stack(
-        (
-            *layers,
-            Stateless(nn.RMSNorm(dtype=dtype, param_dtype=param_dtype)),
-            Select(),
-        )
-    )
+    return Stack((*layers, Stateless(nn.RMSNorm(dtype=dtype, param_dtype=param_dtype))))

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from typing import Callable
 
 import flax.linen as nn
 import jax.numpy as jnp
@@ -9,30 +9,19 @@ from boonta.utils.typing import Array
 class FeatureExtractor(nn.Module):
     observation_extractor: Callable
     action_extractor: Callable | None = None
-    concatenate: bool = True
 
     @nn.compact
     def __call__(
         self,
-        obs: Array,
+        obs: Array | dict[str, Array],
         action: Array | None = None,
         **kwargs: Array,
-    ) -> Array | dict[str, Array]:
+    ) -> Array:
         if self.action_extractor is None:
             return self.observation_extractor(obs)
-
         if action is None and isinstance(obs, dict):
-            features = {
-                "obs": self.observation_extractor(obs["obs"]),
-                "action": self.action_extractor(obs["action"]),
-            }
-        else:
-            features = {
-                "obs": self.observation_extractor(obs),
-                "action": self.action_extractor(action),
-            }
-
-        if self.concatenate:
-            return jnp.concatenate(list(features.values()), axis=-1)
-
-        return features
+            obs, action = obs["obs"], obs["action"]
+        return jnp.concatenate(
+            [self.observation_extractor(obs), self.action_extractor(action)],
+            axis=-1,
+        )

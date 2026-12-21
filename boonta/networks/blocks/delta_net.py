@@ -78,11 +78,7 @@ class DeltaNet(Block):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def project(
-        self, x: Array | dict[str, Array]
-    ) -> tuple[Array, Array, Array, Array, Array]:
-        if isinstance(x, dict):
-            x = jnp.concatenate([x["obs"], x["action"]], axis=-1)
+    def project(self, x: Array) -> tuple[Array, Array, Array, Array, Array]:
         qkv = nn.silu(self.projections(x))
         q = _l2_normalize(qkv[..., 0, :, :], self.eps)
         k = _l2_normalize(qkv[..., 1, :, :], self.eps)
@@ -92,11 +88,8 @@ class DeltaNet(Block):
             beta = 2.0 * beta
         return q, k, v, beta, jnp.zeros_like(beta)
 
-    def __call__(
-        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
-    ) -> tuple[Array, Array]:
-        obs = inputs["obs"] if isinstance(inputs, dict) else inputs
-        batch_size, _, *features = obs.shape
+    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Array, Array]:
+        batch_size, _, *features = inputs.shape
         if carry is None:
             carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
         q, k, v, beta, log_alpha = nn.remat(lambda module, x: module.project(x))(
@@ -127,7 +120,6 @@ class GatedDeltaNet(Block):
     implementation: str | None = None
     use_bias: bool = False
     allow_negative_eigenvalues: bool = False
-    isolate_control: bool = False
     eps: float = 1e-6
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
@@ -177,34 +169,22 @@ class GatedDeltaNet(Block):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def project(
-        self, x: Array | dict[str, Array]
-    ) -> tuple[Array, Array, Array, Array, Array, Array]:
-        if isinstance(x, dict):
-            if self.isolate_control:
-                obs_x, ctrl_x = x["obs"], x["action"]
-            else:
-                obs_x = ctrl_x = jnp.concatenate([x["obs"], x["action"]], axis=-1)
-        else:
-            obs_x = ctrl_x = x
-        qkvg = self.projections(obs_x)
+    def project(self, x: Array) -> tuple[Array, Array, Array, Array, Array, Array]:
+        qkvg = self.projections(x)
         q = _l2_normalize(nn.silu(qkvg[..., 0, :, :]), self.eps)
         k = _l2_normalize(nn.silu(qkvg[..., 1, :, :]), self.eps)
         v = nn.silu(qkvg[..., 2, :, :])
         gate = qkvg[..., 3, :, :]
-        beta = nn.sigmoid(self.beta(obs_x).astype(jnp.float32))
+        beta = nn.sigmoid(self.beta(x).astype(jnp.float32))
         if self.allow_negative_eigenvalues:
             beta = 2.0 * beta
         log_alpha = -jnp.exp(self.a_log.astype(jnp.float32)) * nn.softplus(
-            self.alpha(ctrl_x).astype(jnp.float32) + self.dt_bias.astype(jnp.float32)
+            self.alpha(x).astype(jnp.float32) + self.dt_bias.astype(jnp.float32)
         )
         return q, k, v, beta, log_alpha, gate
 
-    def __call__(
-        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
-    ) -> tuple[Array, Array]:
-        obs = inputs["obs"] if isinstance(inputs, dict) else inputs
-        batch_size, _, *features = obs.shape
+    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Array, Array]:
+        batch_size, _, *features = inputs.shape
         if carry is None:
             carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
         q, k, v, beta, log_alpha, gate = nn.remat(lambda module, x: module.project(x))(
