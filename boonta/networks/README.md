@@ -124,9 +124,9 @@ Every value is a tuple with one entry per call, `(batch, time, ...)` each. A `To
 | --- | --- | --- |
 | `state` | the memory after each step | `gru`, `lstm`, `rtu`, `min_gru` |
 | `readout` | what was read from a matrix memory or from attention | `delta_net`, `gated_delta_net`, `self_attention` |
-| `retention` | the factor the old memory is scaled by before anything is written | `rtu`, `min_gru`, `gated_delta_net` |
+| `a`, `b` | the linear scan coefficients $h_t = a_t h_{t-1} + b_t$ | `min_gru` |
+| `retention` | the factor the old memory is scaled by before anything is written | `rtu`, `gated_delta_net` |
 | `gain` | how strongly the new measurement is written | `delta_net`, `gated_delta_net` |
-| `write` | the gated candidate the minGRU adds | `min_gru` |
 | `output_gate` | the factor on the readout | `gated_delta_net` |
 
 The GRU and the LSTM are Flax's own, so only their state is sown. Pass `capture_intermediates=True` to `apply` to also get the output of every layer, their gates before the sigmoid included. `Microbatched` drops everything sown inside it.

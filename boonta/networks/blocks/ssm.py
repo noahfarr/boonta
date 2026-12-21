@@ -38,8 +38,8 @@ class SSM(Block):
         a, b = nn.remat(lambda module, x: module.lift(x))(self, inputs)
         scan_dtype = jnp.result_type(a, b)
         a, b = a.astype(scan_dtype), b.astype(scan_dtype)
-        self.sow("intermediates", "retention", a)
-        self.sow("intermediates", "write", b)
+        self.sow("intermediates", "a", a)
+        self.sow("intermediates", "b", b)
         mask = broadcast(done, b)
         b = b + mask * a * jnp.expand_dims(initial_carry, 1).astype(scan_dtype)
         a = (1 - mask) * a
