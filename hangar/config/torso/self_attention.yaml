@@ -1,6 +1,6 @@
 # @package _global_
 
-cell:
+torso:
   _target_: boonta.networks.SelfAttention
   features: 128
   num_heads: 4
@@ -13,5 +13,3 @@ cell:
   positional_embedding:
     _target_: boonta.networks.rotary_positional_embedding
     _partial_: true
-
-torso: ${cell}

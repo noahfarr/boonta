@@ -9,8 +9,8 @@ import zoo
 from jax.flatten_util import ravel_pytree
 
 from boonta.networks import (
-    RNN,
     RTRL,
+    RTU,
     ActorCritic,
     Categorical,
     Chunk,
@@ -23,7 +23,6 @@ from boonta.networks import (
     Highway,
     Network,
     Qwen3,
-    RTUCell,
     RunningNorm,
     SquashedGaussian,
     Tower,
@@ -274,25 +273,26 @@ def test_rtrl_refuses_inputs_of_another_width_than_its_state():
 
 
 def test_an_rtu_remembers_an_impulse_for_many_steps():
-    rnn = RNN(cell=RTUCell(features=8, r_min=0.9, r_max=0.999))
+    rtu = RTU(features=8, r_min=0.9, r_max=0.999)
     impulse = jnp.zeros((1, 64, 3)).at[:, 0].set(1.0)
     done = jnp.zeros((1, 64), bool)
-    params = rnn.init(jax.random.key(1), None, impulse, done)
-    _, outputs = rnn.apply(params, None, impulse, done)
+    params = rtu.init(jax.random.key(1), None, impulse, done)
+    _, outputs = rtu.apply(params, None, impulse, done)
     assert float(jnp.abs(outputs[:, -1]).max()) > 1e-3
 
 
 @pytest.mark.parametrize("nu", [-20.0, -40.0])
 def test_an_rtu_keeps_finite_gradients_when_its_retention_rounds_to_one(nu):
-    cell = RTUCell(features=8)
-    x = jnp.ones((BATCH, zoo.WIDTH))
-    carry = cell.initialize_carry(KEY, x.shape)
-    params = cell.init(KEY, carry, x)["params"]
+    rtu = RTU(features=8)
+    x = jnp.ones((BATCH, 1, zoo.WIDTH))
+    done = jnp.zeros((BATCH, 1), bool)
+    carry = rtu.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    params = rtu.init(KEY, carry, x, done)["params"]
     params = {**params, "nu_log": jnp.full_like(params["nu_log"], nu)}
     assert (jnp.exp(-jnp.exp(params["nu_log"])) == 1.0).all()
 
     gradients = jax.grad(
-        lambda params: cell.apply({"params": params}, carry, x)[1].sum()
+        lambda params: rtu.apply({"params": params}, carry, x, done)[1].sum()
     )(params)
 
     for gradient in jax.tree.leaves(gradients):

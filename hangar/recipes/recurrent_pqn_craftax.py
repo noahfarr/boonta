@@ -17,7 +17,7 @@ def make(
     algorithm,
     curriculum,
     podracer,
-    cell,
+    torso,
     stack,
     num_steps,
     dtype,
@@ -30,7 +30,7 @@ def make(
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    hidden_dim = cell.features
+    hidden_dim = torso.features
     env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = log_schedule(
@@ -96,7 +96,7 @@ recipe(
     "recurrent_pqn",
     "craftax",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -166,17 +166,17 @@ recipe(
             "max": 0.5,
             "center": "${recipe.exploration_fraction}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 128,
             "max": 1024,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
         "": {
             "num_steps": 1_000_000_000,
-            "cell": {
+            "torso": {
                 "features": 512,
             },
             "algorithm": {

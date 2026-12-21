@@ -264,7 +264,7 @@ recipe(
     "kinetix",
     podracer="quadinaros",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
         "dataset": "kinetix/offline_m",
     },

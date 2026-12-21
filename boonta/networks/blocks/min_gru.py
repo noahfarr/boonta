@@ -5,17 +5,16 @@ import jax.numpy as jnp
 
 from boonta.utils.typing import Array, Dtype, Key
 
-from .ssm import SSMCellBase
+from .ssm import SSM
 
 
-class MinGRUCell(SSMCellBase):
+class MinGRU(SSM):
     features: int
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
 
-    @nn.compact
-    def __call__(self, x: Array) -> tuple[Array, Array]:
+    def project(self, x: Array) -> tuple[Array, Array]:
         dense = partial(
             nn.Dense,
             self.features,

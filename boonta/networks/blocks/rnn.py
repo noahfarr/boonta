@@ -3,7 +3,7 @@ import jax.numpy as jnp
 from flax import linen as nn
 
 from boonta.utils import broadcast
-from boonta.utils.typing import Array, Carry, Key
+from boonta.utils.typing import Array, Carry, Dtype, Key
 
 from .block import Block
 
@@ -16,20 +16,12 @@ def reset_carry(done: Array, carry: Carry, initial_carry: Carry) -> Carry:
     )
 
 
-class RNNCellBase(nn.Module):
-    features: int
-
-    def __call__(self, carry: Carry, x: Array) -> tuple[Carry, Array]:
-        raise NotImplementedError
-
-    @nn.nowrap
-    def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
-        raise NotImplementedError
-
-
 class RNN(Block):
-    cell: RNNCellBase
+    features: int
     unroll: int = 8
+
+    def step(self, carry: Carry, x: Array) -> tuple[Carry, Array]:
+        raise NotImplementedError
 
     @nn.compact
     def __call__(
@@ -38,17 +30,17 @@ class RNN(Block):
         if isinstance(inputs, dict):
             inputs = jnp.concatenate([inputs["obs"], inputs["action"]], axis=-1)
         batch_size, _sequence_length, *features = inputs.shape
-        initial_carry = self.cell.initialize_carry(
+        initial_carry = self.initialize_carry(
             jax.random.key(0), (batch_size, *features)
         )
         if carry is None:
             carry = initial_carry
 
-        def scan_fn(cell, carry, inputs):
+        def scan_fn(module, carry, inputs):
             features, done = inputs
             carry = reset_carry(done, carry, initial_carry)
-            carry, y = cell(carry, features)
-            cell.sow("intermediates", "state", carry)
+            carry, y = module.step(carry, features)
+            module.sow("intermediates", "state", carry)
             return carry, y
 
         scan = nn.scan(
@@ -60,9 +52,44 @@ class RNN(Block):
             out_axes=1,
             unroll=self.unroll,
         )
-        return scan(self.cell, carry, (inputs, done))
+        return scan(self, carry, (inputs, done))
+
+
+class GRU(RNN):
+    dtype: Dtype | None = None
+    param_dtype: Dtype = jnp.float32
+
+    def step(self, carry: Carry, x: Array) -> tuple[Carry, Array]:
+        return nn.GRUCell(
+            features=self.features,
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+            name="cell",
+        )(carry, x)
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
         *batch_size, _ = input_shape
-        return self.cell.initialize_carry(key, (*batch_size, self.cell.features))
+        return nn.GRUCell(features=self.features).initialize_carry(
+            key, (*batch_size, self.features)
+        )
+
+
+class LSTM(RNN):
+    dtype: Dtype | None = None
+    param_dtype: Dtype = jnp.float32
+
+    def step(self, carry: Carry, x: Array) -> tuple[Carry, Array]:
+        return nn.OptimizedLSTMCell(
+            features=self.features,
+            dtype=self.dtype,
+            param_dtype=self.param_dtype,
+            name="cell",
+        )(carry, x)
+
+    @nn.nowrap
+    def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
+        *batch_size, _ = input_shape
+        return nn.OptimizedLSTMCell(features=self.features).initialize_carry(
+            key, (*batch_size, self.features)
+        )

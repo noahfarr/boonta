@@ -68,7 +68,7 @@ def make(
     algorithm,
     curriculum,
     buffer,
-    cell,
+    torso,
     stack,
     num_steps,
     dtype,
@@ -81,7 +81,7 @@ def make(
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    hidden_dim = cell.features
+    hidden_dim = torso.features
     env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = log_schedule(
@@ -125,7 +125,7 @@ recipe(
     "recurrent_dqn",
     "xland_minigrid",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -195,16 +195,16 @@ recipe(
             "max": 64,
             "center": "${buffer.sample_sequence_length}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 64,
             "max": 512,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
         "": {
-            "cell": {
+            "torso": {
                 "features": 256,
             },
             "algorithm": {

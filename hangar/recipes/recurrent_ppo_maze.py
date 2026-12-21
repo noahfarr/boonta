@@ -44,7 +44,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    cell,
+    torso,
     stack,
     dtype,
     param_dtype,
@@ -65,7 +65,7 @@ def make(
             observation_extractor=nn.Sequential(
                 [
                     encoder,
-                    nn.Dense(cell.features, dtype=dtype, param_dtype=param_dtype),
+                    nn.Dense(torso.features, dtype=dtype, param_dtype=param_dtype),
                 ]
             ),
             action_extractor=Embed(
@@ -137,7 +137,7 @@ recipe(
     "recurrent_ppo",
     "dune_sea/maze",
     groups={
-        "cell": "lstm",
+        "torso": "lstm",
         "stack": "default",
     },
     search_space={
@@ -213,11 +213,11 @@ recipe(
             "max": 5.0,
             "center": "${algorithm.value_coefficient}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 64,
             "max": 512,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
@@ -237,7 +237,7 @@ recipe(
             "podracer": {
                 "rollout_length": 64,
             },
-            "cell": {
+            "torso": {
                 "features": 256,
             },
             "algorithm": {

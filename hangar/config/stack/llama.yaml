@@ -6,5 +6,5 @@ stack:
   num_layers: 2
   dtype: ${dtype}
   param_dtype: ${param_dtype}
-  features: ${cell.features}
+  features: ${torso.features}
   expansion_factor: 2.6666666666666665

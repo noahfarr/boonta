@@ -4,10 +4,10 @@ import flax.linen as nn
 import jax
 import jax.numpy as jnp
 
-from boonta.utils.typing import Array, Dtype, Key
+from boonta.utils.typing import Array, Carry, Dtype, Key
 
 from ..kernels import get_delta_rule_implementation
-from .linear_attention import LinearAttentionCellBase
+from .block import Block
 
 
 def _l2_normalize(x: Array, eps: float) -> Array:
@@ -34,10 +34,12 @@ def _init_dt_bias(
     return dt + jnp.log(-jnp.expm1(-dt))
 
 
-class DeltaNetCell(LinearAttentionCellBase):
+class DeltaNet(Block):
     features: int
     num_heads: int = 4
     head_dim: int | None = None
+    chunk_size: int = 64
+    implementation: str | None = None
     use_bias: bool = False
     allow_negative_eigenvalues: bool = False
     eps: float = 1e-6
@@ -76,7 +78,7 @@ class DeltaNetCell(LinearAttentionCellBase):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def __call__(
+    def project(
         self, x: Array | dict[str, Array]
     ) -> tuple[Array, Array, Array, Array, Array]:
         if isinstance(x, dict):
@@ -90,30 +92,23 @@ class DeltaNetCell(LinearAttentionCellBase):
             beta = 2.0 * beta
         return q, k, v, beta, jnp.zeros_like(beta)
 
-    def attend(
-        self,
-        carry: Array,
-        inputs: tuple[Array, Array, Array, Array, Array],
-        done: Array,
-        chunk_size: int = 64,
-        implementation: str | None = None,
+    def __call__(
+        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
     ) -> tuple[Array, Array]:
-        q, k, v, beta, log_alpha = inputs
-        delta_rule = get_delta_rule_implementation(implementation)
+        obs = inputs["obs"] if isinstance(inputs, dict) else inputs
+        batch_size, _, *features = obs.shape
+        if carry is None:
+            carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
+        q, k, v, beta, log_alpha = nn.remat(lambda module, x: module.project(x))(
+            self, inputs
+        )
+        delta_rule = get_delta_rule_implementation(self.implementation)
         self.sow("intermediates", "gain", beta)
         carry, readout = delta_rule(
-            q, k, v, beta, log_alpha, done, carry, chunk_size=chunk_size
+            q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size
         )
         self.sow("intermediates", "readout", readout)
-        return carry, readout
-
-    def output(
-        self,
-        attended: Array,
-        inputs: tuple[Array, Array, Array, Array, Array],
-        x: Array,
-    ) -> Array:
-        return self.output_projection(self.norm(attended))
+        return carry, self.output_projection(self.norm(readout))
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:
@@ -124,10 +119,12 @@ class DeltaNetCell(LinearAttentionCellBase):
         )
 
 
-class GatedDeltaNetCell(LinearAttentionCellBase):
+class GatedDeltaNet(Block):
     features: int
     num_heads: int = 4
     head_dim: int | None = None
+    chunk_size: int = 64
+    implementation: str | None = None
     use_bias: bool = False
     allow_negative_eigenvalues: bool = False
     isolate_control: bool = False
@@ -180,7 +177,7 @@ class GatedDeltaNetCell(LinearAttentionCellBase):
             kernel_init=self.out_kernel_init or self.kernel_init,
         )
 
-    def __call__(
+    def project(
         self, x: Array | dict[str, Array]
     ) -> tuple[Array, Array, Array, Array, Array, Array]:
         if isinstance(x, dict):
@@ -203,33 +200,25 @@ class GatedDeltaNetCell(LinearAttentionCellBase):
         )
         return q, k, v, beta, log_alpha, gate
 
-    def attend(
-        self,
-        carry: Array,
-        inputs: tuple[Array, Array, Array, Array, Array, Array],
-        done: Array,
-        chunk_size: int = 64,
-        implementation: str | None = None,
+    def __call__(
+        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
     ) -> tuple[Array, Array]:
-        q, k, v, beta, log_alpha, gate = inputs
-        delta_rule = get_delta_rule_implementation(implementation)
+        obs = inputs["obs"] if isinstance(inputs, dict) else inputs
+        batch_size, _, *features = obs.shape
+        if carry is None:
+            carry = self.initialize_carry(jax.random.key(0), (batch_size, *features))
+        q, k, v, beta, log_alpha, gate = nn.remat(lambda module, x: module.project(x))(
+            self, inputs
+        )
+        delta_rule = get_delta_rule_implementation(self.implementation)
         self.sow("intermediates", "gain", beta)
         self.sow("intermediates", "retention", jnp.exp(log_alpha))
         self.sow("intermediates", "output_gate", nn.silu(gate))
         carry, readout = delta_rule(
-            q, k, v, beta, log_alpha, done, carry, chunk_size=chunk_size
+            q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size
         )
         self.sow("intermediates", "readout", readout)
-        return carry, readout
-
-    def output(
-        self,
-        attended: Array,
-        inputs: tuple[Array, Array, Array, Array, Array, Array],
-        x: Array,
-    ) -> Array:
-        *_, gate = inputs
-        return self.output_projection(self.norm(attended) * nn.silu(gate))
+        return carry, self.output_projection(self.norm(readout) * nn.silu(gate))
 
     @nn.nowrap
     def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:

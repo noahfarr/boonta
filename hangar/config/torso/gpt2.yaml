@@ -1,6 +1,6 @@
 # @package _global_
 
-cell:
+torso:
   _target_: boonta.networks.GPT2
   features: 768
   num_layers: 12
@@ -8,5 +8,3 @@ cell:
   context_length: 1024
   dtype: ${dtype}
   param_dtype: ${param_dtype}
-
-torso: ${cell}

@@ -1,7 +1,0 @@
-# @package _global_
-
-cell:
-  features: 128
-
-torso:
-  _target_: boonta.networks.blocks.Identity

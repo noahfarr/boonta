@@ -3,7 +3,7 @@ import jax.numpy as jnp
 from flax import linen as nn
 
 from boonta.utils import broadcast
-from boonta.utils.typing import Array, Carry, Key
+from boonta.utils.typing import Array, Carry
 
 from ..kernels import get_scan_implementation
 from .block import Block
@@ -17,20 +17,12 @@ def binary_operator(
     return a_j * a_i, a_j * b_i + b_j
 
 
-class SSMCellBase(nn.Module):
-    def __call__(self, x: Array) -> tuple[Array, Array]:
+class SSM(Block):
+    def project(self, x: Array) -> tuple[Array, Array]:
         raise NotImplementedError
 
     def output(self, carries: Array, x: Array) -> Array:
         raise NotImplementedError
-
-    @nn.nowrap
-    def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Array:
-        raise NotImplementedError
-
-
-class SSM(Block):
-    cell: SSMCellBase
 
     @nn.compact
     def __call__(
@@ -39,13 +31,13 @@ class SSM(Block):
         if isinstance(inputs, dict):
             inputs = jnp.concatenate([inputs["obs"], inputs["action"]], axis=-1)
         batch_size, _, *features = inputs.shape
-        initial_carry = self.cell.initialize_carry(
+        initial_carry = self.initialize_carry(
             jax.random.key(0), (batch_size, *features)
         )
         if carry is None:
             carry = initial_carry
 
-        a, b = nn.remat(lambda cell, x: cell(x))(self.cell, inputs)
+        a, b = nn.remat(lambda module, x: module.project(x))(self, inputs)
         scan_dtype = jnp.result_type(a, b)
         a, b = a.astype(scan_dtype), b.astype(scan_dtype)
         self.sow("intermediates", "retention", a)
@@ -59,9 +51,5 @@ class SSM(Block):
         self.sow("intermediates", "state", carries)
         return (
             jnp.take(carries, -1, axis=1).astype(carry.dtype),
-            self.cell.output(carries, inputs),
+            self.output(carries, inputs),
         )
-
-    @nn.nowrap
-    def initialize_carry(self, key: Key, input_shape: tuple[int, ...]) -> Carry:
-        return self.cell.initialize_carry(key, input_shape)

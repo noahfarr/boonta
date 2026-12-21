@@ -48,19 +48,19 @@ Load-bearing details:
 - **`dist.logits` is normalised.** It is the `log_softmax` of the head output. The raw output is `dist.preferences`. DQN and PQN read their Q-values from `preferences`.
 - **Distribution parameters are fp32.** The constructors in [`distributions.py`](distributions.py) cast the head output before building the distribution, whatever the network's dtype.
 
-## Torsos, cells and stacks
+## Torsos and stacks
 
 A recurrent model is built from two config groups in [`hangar/config/`](../../hangar/config), which a recipe that builds a stack offers:
 
 | Group | Is | Choices |
 | --- | --- | --- |
-| `cell` | one recurrent step | `gru`, `lstm`, `min_gru`, `rtu`, `delta_net`, `gated_delta_net`, `identity`, `self_attention`, `gpt2` |
+| `torso` | a sequence block | `gru`, `lstm`, `min_gru`, `rtu`, `delta_net`, `gated_delta_net`, `identity`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat`, `rtrl` |
 
-Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru`, `lstm`, and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, `delta_net` and `gated_delta_net` run in [`LinearAttention`](blocks/linear_attention.py), a chunkwise parallel delta-rule scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
+`gru`, `lstm`, and `rtu` subclass [`RNN`](blocks/rnn.py) (a sequential scan that XLA unrolls `unroll` steps at a time, 8 by default, `torso.unroll`), `min_gru` subclasses [`SSM`](blocks/ssm.py) (a parallel scan), `delta_net` and `gated_delta_net` run the chunkwise parallel delta-rule scan, and `self_attention` and `gpt2` run attention. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
-uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min_gru stack=highway stack.num_layers=2
+uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze torso=min_gru stack=highway stack.num_layers=2
 ```
 
 Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other. When a feature extractor (such as `FeatureExtractor(..., concatenate=False)`) returns `{"obs": h, "action": c}`, [`llama`](stacks/llama.py) composes dict-aware `Stateless`, `Residual`, and `GLU` to keep the action lane isolated across layers before returning a plain `Array` after the final norm.
@@ -70,11 +70,11 @@ Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)
 [`RTRL(block)`](blocks/rtrl.py) carries credit past the start of a rollout. Without it, the gradient stops at the carry a rollout starts from. With it, the carry also holds the influence, the derivative of the state with respect to the block's parameters. The gradient within a rollout is unchanged, and the influence adds the part from before it. With fixed parameters, the gradients of consecutive rollouts add up to the one through the whole episode. During training the influence mixes parameters from different updates, so it is an approximation.
 
 ```bash
-uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=rtu stack=rtrl cell.features=64
+uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze torso=rtu stack=rtrl torso.features=64
 ```
 
-- **Only for elementwise blocks.** A unit's next state may depend only on its own state, and the last axis of every parameter must index the units. `RNN(RTUCell)` and `SSM(MinGRUCell)` qualify. `nn.GRUCell` mixes units through its recurrent kernels, and its gradients would be wrong with no error. Add a new block to `test_rtrl_chunks_add_up_to_the_gradient_through_the_whole_sequence` before using it.
-- **Inputs must be as wide as the state.** The carry is built before the input is seen, so a recipe's features must match `cell.features`. Another width raises.
+- **Only for elementwise blocks.** A unit's next state may depend only on its own state, and the last axis of every parameter must index the units. `RTU` and `MinGRU` qualify. `GRU` mixes units through its recurrent kernels, and its gradients would be wrong with no error. Add a new block to `test_rtrl_chunks_add_up_to_the_gradient_through_the_whole_sequence` before using it.
+- **Inputs must be as wide as the state.** The carry is built before the input is seen, so a recipe's features must match `torso.features`. Another width raises.
 - **Wrap each recurrent block, not the stack.** Put `RTRL` inside `Highway` or `Tower`. Layers below still get their gradient within the rollout, but none from before it.
 - **The carry grows.** Every environment holds one copy of the block's parameters per state array: one for the minGRU and two for the RTU.
 
@@ -91,7 +91,7 @@ Count the parameters when you build a stack. Every run prints them before traini
 
 `dtype` sets the compute dtype and `param_dtype` stays fp32. Use bf16 for anything that enters a matrix multiply and fp32 for anything accumulated or reduced.
 
-Every block that owns an `nn.Dense` must take `dtype` and `param_dtype` and pass them to it, as [`Highway`](blocks/highway.py) and [`MinGRUCell`](blocks/min_gru.py) do. Flax defaults to `dtype=None`, which runs in the fp32 parameter dtype. A block that forgets runs fp32 among bf16 blocks, with no error and no wrong numbers, only lost speed. Stack configs pass on the run's top-level `dtype` as `dtype: ${dtype}`.
+Every block that owns an `nn.Dense` must take `dtype` and `param_dtype` and pass them to it, as [`Highway`](blocks/highway.py) and [`MinGRU`](blocks/min_gru.py) do. Flax defaults to `dtype=None`, which runs in the fp32 parameter dtype. A block that forgets runs fp32 among bf16 blocks, with no error and no wrong numbers, only lost speed. Stack configs pass on the run's top-level `dtype` as `dtype: ${dtype}`.
 
 Embeddings use boonta's [`Embed`](embed.py), never `nn.Embed`. With `dtype=bf16`, `nn.Embed` casts its table before the lookup, so the gradient adds up every occurrence of a row in bf16: on XLand-MiniGrid's 13 tile types that gradient was 99% wrong and took a second per step. `Embed` looks up in the parameter dtype and casts the result, so its gradient accumulates in fp32. `attend` still multiplies in `dtype`.
 
@@ -107,9 +107,9 @@ self.sow("intermediates", "features", x, reduce_fn=lambda _, value: value)
 
 An algorithm's update applies the network with `mutable=True` and hands everything it returns to its auxiliary losses as `variables`, so a loss reads `variables["intermediates"]["features"]`. Acting calls the network without `mutable`, so sowing costs nothing there, and nothing sown reaches the parameters or a checkpoint. Any module can sow more values the same way.
 
-### Looking inside a cell
+### Looking inside a torso
 
-Cells sow their internals into Flax's `intermediates` collection. They are only computed when something reads them, so training costs the same.
+Torsos sow their internals into Flax's `intermediates` collection. They are only computed when something reads them, so training costs the same.
 
 ```python
 _, variables = network.apply(
@@ -118,7 +118,7 @@ _, variables = network.apply(
 variables["intermediates"]["torso"]
 ```
 
-Every value is a tuple with one entry per call, `(batch, time, ...)` each. A `Tower` adds a leading layer axis. The names mean the same in every cell that has them:
+Every value is a tuple with one entry per call, `(batch, time, ...)` each. A `Tower` adds a leading layer axis. The names mean the same in every torso that has them:
 
 | Name | Is | Sown by |
 | --- | --- | --- |
@@ -142,8 +142,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. A cell for `LinearAttention` subclasses `LinearAttentionCellBase`: `__call__(x)` projects inputs, `attend(carry, inputs, done, chunk_size, implementation)` runs the recurrence, and `output(attended, inputs, x)` projects the readout. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
-- **A torso or stack** subclasses `Block`. Export it in [`__init__.py`](__init__.py).
+- **A torso or stack** subclasses `Block` (or `RNN` / `SSM` for sequential / parallel scans). Export it in [`__init__.py`](__init__.py) and add a config file to `hangar/config/torso/`.
 
 Then test it.
 

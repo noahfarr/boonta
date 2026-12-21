@@ -155,7 +155,7 @@ recipe(
     "recurrent_ppo",
     "dune_sea/t_maze",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -231,11 +231,11 @@ recipe(
             "max": 5.0,
             "center": "${algorithm.value_coefficient}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 32,
             "max": 256,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
