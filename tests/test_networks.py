@@ -33,7 +33,8 @@ from boonta.networks import (
     llama,
     repeat,
 )
-from boonta.networks.kernels import binary_operator, get_scan_implementation
+from boonta.networks.blocks.ssm import binary_operator
+from boonta.networks.kernels import get_scan_implementation
 
 BATCH, LENGTH, CHUNK = 3, 8, 4
 KEY = jax.random.key(0)

@@ -5,9 +5,9 @@ import jax
 import jax.numpy as jnp
 from flax import struct
 
-from boonta.utils.typing import Array, Carry, Dtype, Key
+from boonta.utils.typing import Array, Dtype, Key
 
-from .block import Block, rnn_scan
+from .rnn import RNN
 
 
 @struct.dataclass
@@ -26,9 +26,7 @@ def _init_theta(key, shape, dtype=jnp.float32, max_phase=6.28):
     return jnp.log(max_phase * u)
 
 
-class RTU(Block):
-    features: int
-    unroll: int = 8
+class RTU(RNN):
     r_min: float = 0.0
     r_max: float = 1.0
     max_phase: float = 6.28
@@ -77,22 +75,6 @@ class RTU(Block):
             ),
         )
         return carry, self.output(carry)
-
-    @nn.compact
-    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Carry, Array]:
-        batch_size, _, *features = inputs.shape
-        initial_carry = self.initialize_carry(
-            jax.random.key(0), (batch_size, *features)
-        )
-        return rnn_scan(
-            self,
-            lambda module, c, x: module.step(c, x),
-            carry,
-            inputs,
-            done,
-            initial_carry,
-            unroll=self.unroll,
-        )
 
     def output(self, carry: RTUCarry) -> Array:
         return jnp.concatenate([carry.real, carry.imaginary], axis=-1)
