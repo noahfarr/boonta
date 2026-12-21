@@ -22,9 +22,14 @@ from .blocks import (
     Block,
     Chunk,
     Chunked,
+    Delay,
+    DeltaNetCell,
+    GatedDeltaNetCell,
     Highway,
     Identity,
     LearnedPositionalEmbedding,
+    LinearAttention,
+    LinearAttentionCellBase,
     LoRA,
     Microbatched,
     MinGRUCell,
@@ -36,6 +41,7 @@ from .blocks import (
     RTRLCarry,
     RTUCarry,
     RTUCell,
+    Select,
     SelfAttention,
     SelfAttentionCarry,
     SinusoidalPositionalEmbedding,
@@ -59,7 +65,11 @@ from .heads import (
     Gaussian,
     SquashedGaussian,
 )
-from .kernels import get_attention_implementation, get_scan_implementation
+from .kernels import (
+    get_attention_implementation,
+    get_delta_rule_implementation,
+    get_scan_implementation,
+)
 from .layers import RunningNorm
 from .network import Network
 from .pretrained import Pretrained
@@ -87,9 +97,12 @@ __all__ = [
     "ChunkedCategorical",
     "Chunk",
     "Chunked",
+    "Delay",
+    "DeltaNetCell",
     "EpsilonGreedy",
     "Expert",
     "FeatureExtractor",
+    "GatedDeltaNetCell",
     "Gaussian",
     "GPT2",
     "GPT2Layer",
@@ -97,6 +110,8 @@ __all__ = [
     "GemmaLayer",
     "Identity",
     "LearnedPositionalEmbedding",
+    "LinearAttention",
+    "LinearAttentionCellBase",
     "LoRA",
     "MinGRUCell",
     "Network",
@@ -116,6 +131,7 @@ __all__ = [
     "Residual",
     "RunningNorm",
     "SSMCellBase",
+    "Select",
     "SelfAttention",
     "SelfAttentionCarry",
     "TensorParallelSelfAttentionCarry",
@@ -134,6 +150,7 @@ __all__ = [
     "dequantize",
     "distributions",
     "get_attention_implementation",
+    "get_delta_rule_implementation",
     "get_scan_implementation",
     "joint_attention_mask",
     "llama",

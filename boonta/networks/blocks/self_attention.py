@@ -75,10 +75,12 @@ class SelfAttention(Block):
     def __call__(
         self,
         carry: SelfAttentionCarry | None,
-        x: Array,
+        x: Array | dict[str, Array],
         done: Array,
         segments: Array | None = None,
     ) -> tuple[SelfAttentionCarry, Array]:
+        if isinstance(x, dict):
+            x = jnp.concatenate([x["obs"], x["action"]], axis=-1)
         batch_size, sequence_length, *_ = x.shape
         context_length = self.context_length or sequence_length
         assert segments is not None or sequence_length <= context_length, (
@@ -174,6 +176,7 @@ class SelfAttention(Block):
             mask=mask,
             implementation=implementation,
         ).astype(query.dtype)
+        self.sow("intermediates", "readout", attention)
 
         y = nn.DenseGeneral(
             self.features,

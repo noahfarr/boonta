@@ -33,7 +33,11 @@ class SSM(Block):
     cell: SSMCellBase
 
     @nn.compact
-    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Carry, Array]:
+    def __call__(
+        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
+    ) -> tuple[Carry, Array]:
+        if isinstance(inputs, dict):
+            inputs = jnp.concatenate([inputs["obs"], inputs["action"]], axis=-1)
         batch_size, _, *features = inputs.shape
         initial_carry = self.cell.initialize_carry(
             jax.random.key(0), (batch_size, *features)
@@ -44,12 +48,15 @@ class SSM(Block):
         a, b = nn.remat(lambda cell, x: cell(x))(self.cell, inputs)
         scan_dtype = jnp.result_type(a, b)
         a, b = a.astype(scan_dtype), b.astype(scan_dtype)
+        self.sow("intermediates", "retention", a)
+        self.sow("intermediates", "write", b)
         mask = broadcast(done, b)
         b = b + mask * a * jnp.expand_dims(initial_carry, 1).astype(scan_dtype)
         a = (1 - mask) * a
 
         scan = get_scan_implementation()
         carries = scan(a, b, carry.astype(scan_dtype))
+        self.sow("intermediates", "state", carries)
         return (
             jnp.take(carries, -1, axis=1).astype(carry.dtype),
             self.cell.output(carries, inputs),

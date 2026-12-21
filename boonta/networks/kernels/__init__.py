@@ -3,12 +3,19 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 
+from . import delta_rule
 from .scan import associative, pallas, sequential
 
 IMPLEMENTATIONS = {
     "associative": associative,
     "pallas": pallas,
     "sequential": sequential,
+}
+
+DELTA_RULE_IMPLEMENTATIONS = {
+    "chunkwise": delta_rule.chunkwise,
+    "pallas": delta_rule.pallas,
+    "recurrent": delta_rule.recurrent,
 }
 
 
@@ -44,6 +51,17 @@ def get_scan_implementation(name: str | None = None):
     return IMPLEMENTATIONS[name]
 
 
+def get_delta_rule_implementation(name: str | None = None):
+    if name is None:
+        return delta_rule.pallas if _triton_accelerated() else delta_rule.chunkwise
+    if name not in DELTA_RULE_IMPLEMENTATIONS:
+        raise KeyError(
+            f"Unknown delta_rule implementation {name!r}, "
+            f"expected one of {sorted(DELTA_RULE_IMPLEMENTATIONS)}."
+        )
+    return DELTA_RULE_IMPLEMENTATIONS[name]
+
+
 def _accelerated() -> bool:
     return jax.default_backend() == "gpu" and any(
         "nvidia" in device.device_kind.lower()
@@ -52,10 +70,20 @@ def _accelerated() -> bool:
     )
 
 
+def _triton_accelerated() -> bool:
+    return jax.default_backend() == "gpu" and any(
+        "nvidia" in device.device_kind.lower()
+        and float(device.compute_capability) >= 8.0
+        for device in jax.local_devices()
+    )
+
+
 __all__ = [
     "get_attention_implementation",
+    "get_delta_rule_implementation",
     "get_scan_implementation",
     "associative",
+    "delta_rule",
     "pallas",
     "sequential",
 ]

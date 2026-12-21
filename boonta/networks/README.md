@@ -54,16 +54,16 @@ A recurrent model is built from two config groups in [`hangar/config/`](../../ha
 
 | Group | Is | Choices |
 | --- | --- | --- |
-| `cell` | one recurrent step | `gru`, `min_gru`, `rtu`, `self_attention`, `gpt2` |
+| `cell` | one recurrent step | `gru`, `lstm`, `min_gru`, `rtu`, `delta_net`, `gated_delta_net`, `identity`, `self_attention`, `gpt2` |
 | `stack` | layers of torsos | `default` (one layer), `highway`, `llama`, `repeat`, `rtrl` |
 
-Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru` and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
+Each cell file also sets the `torso` that runs it over a sequence, which the stack files build on: `gru`, `lstm`, and `rtu` run in an [`RNN`](blocks/rnn.py), a sequential scan that XLA unrolls `unroll` steps at a time (8 by default, `torso.unroll`), `min_gru` runs in an [`SSM`](blocks/ssm.py), a parallel scan, `delta_net` and `gated_delta_net` run in [`LinearAttention`](blocks/linear_attention.py), a chunkwise parallel delta-rule scan, and `self_attention` and `gpt2` are their own torso. The stacks that repeat a block take `stack.num_layers`. For example:
 
 ```bash
 uv run boonta train algorithm=recurrent_ppo environment=dune_sea/t_maze cell=min_gru stack=highway stack.num_layers=2
 ```
 
-Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other.
+Every torso and stack is a [`Block`](blocks/block.py): `__call__(carry, x, done)` returns `(carry, x)`, and `initialize_carry(key, input_shape)` returns a blank carry. Where `done` is set the block starts again from the blank carry, so episodes never leak into each other. When a feature extractor (such as `FeatureExtractor(..., concatenate=False)`) returns `{"obs": h, "action": c}`, [`llama`](stacks/llama.py) composes dict-aware `Stateless`, `Residual`, `GLU` and [`Delay`](blocks/delay.py) to keep the action lane isolated across layers before returning a plain `Array` after the final norm.
 
 ### Real-time recurrent learning
 
@@ -107,6 +107,30 @@ self.sow("intermediates", "features", x, reduce_fn=lambda _, value: value)
 
 An algorithm's update applies the network with `mutable=True` and hands everything it returns to its auxiliary losses as `variables`, so a loss reads `variables["intermediates"]["features"]`. Acting calls the network without `mutable`, so sowing costs nothing there, and nothing sown reaches the parameters or a checkpoint. Any module can sow more values the same way.
 
+### Looking inside a cell
+
+Cells sow their internals into Flax's `intermediates` collection. They are only computed when something reads them, so training costs the same.
+
+```python
+_, variables = network.apply(
+    params, obs, done=done, carry=carry, temperature=1.0, mutable=["intermediates"]
+)
+variables["intermediates"]["torso"]
+```
+
+Every value is a tuple with one entry per call, `(batch, time, ...)` each. A `Tower` adds a leading layer axis. The names mean the same in every cell that has them:
+
+| Name | Is | Sown by |
+| --- | --- | --- |
+| `state` | the memory after each step | `gru`, `lstm`, `rtu`, `min_gru` |
+| `readout` | what was read from a matrix memory or from attention | `delta_net`, `gated_delta_net`, `self_attention` |
+| `retention` | the factor the old memory is scaled by before anything is written | `rtu`, `min_gru`, `gated_delta_net` |
+| `gain` | how strongly the new measurement is written | `delta_net`, `gated_delta_net` |
+| `write` | the gated candidate the minGRU adds | `min_gru` |
+| `output_gate` | the factor on the readout | `gated_delta_net` |
+
+The GRU and the LSTM are Flax's own, so only their state is sown. Pass `capture_intermediates=True` to `apply` to also get the output of every layer, their gates before the sigmoid included. `Microbatched` drops everything sown inside it.
+
 ## Stateful layers
 
 After each step the update stores back the collections the network had at init, such as BatchNorm's `batch_stats`, with the values the forward pass wrote. Collections that appear only during the pass, such as sown values, are dropped. Only `params` reaches the optimizer. Acting and evaluation apply the network without `mutable`, so a layer that checks `self.is_mutable_collection(...)` sees training only in the update.
@@ -118,7 +142,7 @@ After each step the update stores back the collections the network had at init, 
 ## Add a network part
 
 - **A feature extractor or head** is a plain Flax module. Build it in the recipe. A head should wrap its output layer in one of the heads above.
-- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
+- **A cell** for `RNN` subclasses `RNNCellBase`: `__call__(carry, x)` returns `(carry, y)`, plus `initialize_carry`. Flax's own `nn.GRUCell` fits as is. A cell for `SSM` subclasses `SSMCellBase`: `__call__(x)` returns the scan's `(a, b)` and `output(carries, x)` reads the result. A cell for `LinearAttention` subclasses `LinearAttentionCellBase`: `__call__(x)` projects inputs, `attend(carry, inputs, done, chunk_size, implementation)` runs the recurrence, and `output(attended, inputs, x)` projects the readout. Add a config file to `hangar/config/cell/` that sets the `torso` it runs in.
 - **A torso or stack** subclasses `Block`. Export it in [`__init__.py`](__init__.py).
 
 Then test it.

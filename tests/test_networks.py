@@ -30,6 +30,7 @@ from boonta.networks import (
     Unembed,
     distributions,
     get_attention_implementation,
+    get_delta_rule_implementation,
     llama,
     repeat,
 )
@@ -89,6 +90,21 @@ def test_an_episode_start_forgets_everything_before_it(name):
     _, outputs = run(torso, params, x, starts(5), 1)
     _, fresh = run(torso, params, x[:, 5:], starts()[:, : LENGTH - 5], 1)
     np.testing.assert_allclose(outputs[:, 5:], fresh, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", zoo.TORSOS)
+def test_every_torso_sows_its_internals_without_changing_its_outputs(name):
+    torso, params = build(name)
+    x, done = sequence()[:, :CHUNK], starts()[:, :CHUNK]
+    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    expected = torso.apply(params, carry, x, done)
+    actual, variables = torso.apply(params, carry, x, done, mutable=["intermediates"])
+    jax.tree.map(np.testing.assert_array_equal, actual, expected)
+    sown = jax.tree.leaves(variables["intermediates"])
+    assert sown or name == "microbatched"
+    for leaf in sown:
+        assert (BATCH, CHUNK) in (leaf.shape[:2], leaf.shape[1:3])
+        assert jnp.isfinite(leaf).all()
 
 
 def dense_dtypes(torso, params, *inputs):
@@ -803,3 +819,190 @@ def test_a_quantized_lora_qwen3_carries_its_labels_and_shards_its_forward_exactl
         8,
     )
     np.testing.assert_allclose(sharded, replicated, rtol=1e-5, atol=1e-5)
+
+
+def delta_rule_implementations():
+    names = ["chunkwise"]
+    if jax.default_backend() == "gpu":
+        names.append("pallas")
+    return names
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+@pytest.mark.parametrize("steps", [1, 7, 16, 20])
+def test_every_delta_rule_matches_the_recurrent_reference(name, steps):
+    batch, heads, key_dim, value_dim = 2, 2, 16, 16
+    keys = jax.random.split(jax.random.key(11 + steps), 7)
+    q = jax.random.normal(keys[0], (batch, steps, heads, key_dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, key_dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    v = jax.random.normal(keys[2], (batch, steps, heads, value_dim))
+    beta = jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads))) * 1.5
+    log_alpha = (
+        -jax.nn.softplus(jax.random.normal(keys[4], (batch, steps, heads))) * 0.2
+    )
+    done = jnp.zeros((batch, steps), bool)
+    if steps > 3:
+        done = done.at[0, 3].set(True)
+    if steps > 9:
+        done = done.at[1, 9].set(True)
+    init = jax.random.normal(keys[5], (batch, heads, key_dim, value_dim)) * 0.1
+
+    impl = get_delta_rule_implementation(name)
+    ref = get_delta_rule_implementation("recurrent")
+
+    got_state, got_out = impl(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    want_state, want_out = ref(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+    np.testing.assert_allclose(got_out, want_out, rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(got_state, want_state, rtol=1e-4, atol=1e-4)
+
+    w_out = jax.random.normal(keys[6], want_out.shape)
+    w_state = jax.random.normal(jax.random.key(99), want_state.shape)
+
+    def objective(fn, q, k, v, beta, log_alpha, init):
+        state, out = fn(q, k, v, beta, log_alpha, done, init, chunk_size=16)
+        return (out * w_out).sum() + (state * w_state).sum()
+
+    mine = jax.grad(lambda *args: objective(impl, *args), argnums=(0, 1, 2, 3, 4, 5))(
+        q, k, v, beta, log_alpha, init
+    )
+    want = jax.grad(lambda *args: objective(ref, *args), argnums=(0, 1, 2, 3, 4, 5))(
+        q, k, v, beta, log_alpha, init
+    )
+    for g_got, g_want in zip(mine, want):
+        np.testing.assert_allclose(g_got, g_want, rtol=1e-3, atol=1e-3)
+
+
+def test_gated_delta_net_stacks_own_separate_weights():
+    for stack in (lambda n: repeat(zoo.gated_delta_net(), n),):
+        one, two, three = (count(stack(num_layers)) for num_layers in (1, 2, 3))
+        assert two - one == three - two > 0
+
+
+@pytest.mark.parametrize("name", delta_rule_implementations())
+def test_delta_rule_additive_predict_and_prior_pred_match_recurrent(name):
+    batch, steps, heads, dim = 2, 36, 2, 16
+    keys = jax.random.split(jax.random.key(29), 8)
+    q = jax.random.normal(keys[0], (batch, steps, heads, dim))
+    k = jax.random.normal(keys[1], (batch, steps, heads, dim))
+    k = k / jnp.linalg.norm(k, axis=-1, keepdims=True)
+    v = jax.random.normal(keys[2], (batch, steps, heads, dim))
+    beta = 0.7 * jax.nn.sigmoid(jax.random.normal(keys[3], (batch, steps, heads)))
+    log_alpha = -0.15 * jax.nn.softplus(
+        jax.random.normal(keys[4], (batch, steps, heads))
+    )
+    add_k = jax.random.normal(keys[5], (batch, steps, heads, dim))
+    add_k = add_k / jnp.linalg.norm(add_k, axis=-1, keepdims=True)
+    add_v = 0.25 * jax.random.normal(keys[6], (batch, steps, heads, dim))
+    done = jnp.zeros((batch, steps), bool).at[:, 0].set(True).at[0, 13].set(True)
+    done = done.at[1, 21].set(True)
+    add_v = jnp.where(done[:, :, None, None], 0.0, add_v)
+    init = jax.random.normal(keys[7], (batch, heads, dim, dim)) * 0.2
+
+    ref_fn = get_delta_rule_implementation("recurrent")
+    impl_fn = get_delta_rule_implementation(name)
+
+    def run(fn, q, k, v, beta, log_alpha, init, add_k, add_v):
+        return fn(
+            q,
+            k,
+            v,
+            beta,
+            log_alpha,
+            done,
+            init,
+            chunk_size=16,
+            add_k=add_k,
+            add_v=add_v,
+            return_pred=True,
+        )
+
+    args = (q, k, v, beta, log_alpha, init, add_k, add_v)
+    ref_state, (ref_out, ref_pred) = run(ref_fn, *args)
+    got_state, (got_out, got_pred) = run(impl_fn, *args)
+    np.testing.assert_allclose(got_state, ref_state, atol=1e-4, rtol=1e-4)
+    np.testing.assert_allclose(got_out, ref_out, atol=1e-4, rtol=1e-4)
+    np.testing.assert_allclose(got_pred, ref_pred, atol=1e-4, rtol=1e-4)
+
+    def scalar_loss(fn, *xs):
+        state, (out, pred) = run(fn, *xs)
+        return jnp.sum(state**2) + jnp.sum(out**2) + jnp.sum(pred**2)
+
+    diff_args = (0, 1, 2, 3, 4, 5, 6, 7)
+    ref_grads = jax.grad(lambda *xs: scalar_loss(ref_fn, *xs), argnums=diff_args)(*args)
+    got_grads = jax.grad(lambda *xs: scalar_loss(impl_fn, *xs), argnums=diff_args)(
+        *args
+    )
+    for ref_g, got_g in zip(ref_grads, got_grads):
+        np.testing.assert_allclose(got_g, ref_g, atol=2e-3, rtol=2e-3)
+
+
+def _run_dict(torso, params, obs, action, done, size):
+    _, length, *_ = obs.shape
+    carry = torso.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    step = jax.jit(lambda carry, x, done: torso.apply(params, carry, x, done))
+    outputs = []
+    for start in range(0, length, size):
+        chunk_x = {
+            "obs": obs[:, start : start + size],
+            "action": action[:, start : start + size],
+        }
+        carry, output = step(carry, chunk_x, done[:, start : start + size])
+        outputs.append(output)
+    return carry, jnp.concatenate(outputs, axis=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "gru",
+        "attention-one-rollout",
+        "gated_delta_net",
+    ],
+)
+def test_controlled_llama_dict_matches_across_chunks_resets_and_bf16(name):
+    act_dim = 6
+    obs = sequence()
+    action = jax.random.normal(jax.random.key(61), (BATCH, LENGTH, act_dim))
+    done = starts(5)
+
+    stack = llama(zoo.TORSOS[name](), num_layers=2, features=zoo.WIDTH)
+    carry = stack.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    x_init = {"obs": obs[:, :CHUNK], "action": action[:, :CHUNK]}
+    params = stack.init(jax.random.key(62), carry, x_init, done[:, :CHUNK])
+
+    _, chunked = _run_dict(stack, params, obs, action, done, CHUNK)
+    _, stepped = _run_dict(stack, params, obs, action, done, 1)
+    assert chunked.shape == (BATCH, LENGTH, zoo.WIDTH)
+    np.testing.assert_allclose(chunked, stepped, rtol=1e-4, atol=1e-4)
+
+    _, fresh = _run_dict(
+        stack, params, obs[:, 5:], action[:, 5:], starts()[:, : LENGTH - 5], 1
+    )
+    np.testing.assert_allclose(chunked[:, 5:], fresh, rtol=1e-4, atol=1e-4)
+
+    stack_bf16 = llama(
+        zoo.TORSOS[name](dtype=jnp.bfloat16),
+        num_layers=2,
+        features=zoo.WIDTH,
+        dtype=jnp.bfloat16,
+    )
+    carry_bf16 = stack_bf16.initialize_carry(KEY, (BATCH, zoo.WIDTH))
+    obs_bf16 = obs.astype(jnp.bfloat16)
+    act_bf16 = action.astype(jnp.bfloat16)
+    x_bf16 = {"obs": obs_bf16[:, :CHUNK], "action": act_bf16[:, :CHUNK]}
+    params_bf16 = stack_bf16.init(
+        jax.random.key(63), carry_bf16, x_bf16, done[:, :CHUNK]
+    )
+    dtypes = dense_dtypes(stack_bf16, params_bf16, carry_bf16, x_bf16, done[:, :CHUNK])
+    assert dtypes and all(dtype == jnp.bfloat16 for dtype in dtypes)
+    next_carry, _ = stack_bf16.apply(params_bf16, carry_bf16, x_bf16, done[:, :CHUNK])
+    assert jax.tree.map(lambda leaf: leaf.dtype, next_carry) == jax.tree.map(
+        lambda leaf: leaf.dtype, carry_bf16
+    )
+
+
+def test_llama_default_ratio_matches_eight_thirds_multiple_of_32():
+    stack = llama(zoo.gru(), num_layers=2, features=128)
+    assert stack.blocks[1].blocks.blocks[1].hidden_dim == 352
+    assert stack.blocks[3].blocks.blocks[1].hidden_dim == 352

@@ -7,4 +7,4 @@ stack:
   dtype: ${dtype}
   param_dtype: ${param_dtype}
   features: ${cell.features}
-  expansion_factor: 4
+  expansion_factor: 2.6666666666666665

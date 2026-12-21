@@ -32,7 +32,11 @@ class RNN(Block):
     unroll: int = 8
 
     @nn.compact
-    def __call__(self, carry: Carry, inputs: Array, done: Array) -> tuple[Carry, Array]:
+    def __call__(
+        self, carry: Carry, inputs: Array | dict[str, Array], done: Array
+    ) -> tuple[Carry, Array]:
+        if isinstance(inputs, dict):
+            inputs = jnp.concatenate([inputs["obs"], inputs["action"]], axis=-1)
         batch_size, _sequence_length, *features = inputs.shape
         initial_carry = self.cell.initialize_carry(
             jax.random.key(0), (batch_size, *features)
@@ -43,10 +47,13 @@ class RNN(Block):
         def scan_fn(cell, carry, inputs):
             features, done = inputs
             carry = reset_carry(done, carry, initial_carry)
-            return cell(carry, features)
+            carry, y = cell(carry, features)
+            cell.sow("intermediates", "state", carry)
+            return carry, y
 
         scan = nn.scan(
             scan_fn,
+            variable_axes={"intermediates": 1},
             variable_broadcast="params",
             split_rngs={"params": False},
             in_axes=1,

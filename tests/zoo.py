@@ -36,10 +36,13 @@ from boonta.networks import (
     SSM,
     ActorCritic,
     Categorical,
+    DeltaNetCell,
     EpsilonGreedy,
     FeatureExtractor,
+    GatedDeltaNetCell,
     Gaussian,
     Highway,
+    LinearAttention,
     Microbatched,
     MinGRUCell,
     Network,
@@ -117,6 +120,20 @@ def rtu(dtype=None):
     return RNN(cell=RTUCell(features=WIDTH, dtype=dtype))
 
 
+def delta_net(dtype=None):
+    return LinearAttention(
+        cell=DeltaNetCell(features=WIDTH, num_heads=4, dtype=dtype),
+        chunk_size=4,
+    )
+
+
+def gated_delta_net(dtype=None):
+    return LinearAttention(
+        cell=GatedDeltaNetCell(features=WIDTH, num_heads=4, dtype=dtype),
+        chunk_size=4,
+    )
+
+
 def attention(context_length=4, dtype=None):
     return SelfAttention(
         features=WIDTH,
@@ -159,6 +176,8 @@ TORSOS = {
     "gru": gru,
     "min_gru": min_gru,
     "rtu": rtu,
+    "delta_net": delta_net,
+    "gated_delta_net": gated_delta_net,
     "attention-one-rollout": partial(attention, 4),
     "attention-longer-than-a-rollout": partial(attention, 6),
     "highway": highway,

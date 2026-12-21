@@ -1,10 +1,13 @@
 from .adaptive_rms_norm import AdaptiveRMSNorm
 from .block import Block, broadcast_carry
 from .chunked import Chunk, Chunked
+from .delay import Delay
+from .delta_net import DeltaNetCell, GatedDeltaNetCell
 from .ffn import FFN
 from .glu import GLU
 from .highway import Highway
 from .identity import Identity
+from .linear_attention import LinearAttention, LinearAttentionCellBase
 from .lora import LoRA
 from .microbatched import Microbatched
 from .min_gru import MinGRUCell
@@ -21,6 +24,7 @@ from .residual import Residual
 from .rnn import RNN, RNNCellBase, reset_carry
 from .rtrl import RTRL, RTRLCarry
 from .rtu import RTUCarry, RTUCell
+from .select import Select
 from .self_attention import (
     SelfAttention,
     SelfAttentionCarry,
@@ -42,8 +46,13 @@ __all__ = [
     "Block",
     "Chunk",
     "Chunked",
+    "Delay",
+    "DeltaNetCell",
+    "GatedDeltaNetCell",
     "Identity",
     "LearnedPositionalEmbedding",
+    "LinearAttention",
+    "LinearAttentionCellBase",
     "LoRA",
     "MinGRUCell",
     "PatchEmbedding",
@@ -59,6 +68,7 @@ __all__ = [
     "Tower",
     "Residual",
     "SSMCellBase",
+    "Select",
     "SelfAttention",
     "SelfAttentionCarry",
     "TensorParallelSelfAttentionCarry",

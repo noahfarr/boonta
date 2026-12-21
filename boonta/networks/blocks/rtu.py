@@ -62,6 +62,7 @@ class RTUCell(RNNCellBase):
         g, phi = r * jnp.cos(jnp.exp(theta)), r * jnp.sin(jnp.exp(theta))
         norm = jnp.sqrt(-jnp.expm1(-2 * jnp.exp(nu))) + self.eps
 
+        self.sow("intermediates", "retention", jnp.broadcast_to(r, carry.real.shape))
         carry = RTUCarry(
             real=jnp.tanh(
                 g * carry.real
