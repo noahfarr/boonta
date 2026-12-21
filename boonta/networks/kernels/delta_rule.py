@@ -18,9 +18,7 @@ def _dot_dtype_for(dtype):
     return jnp.bfloat16 if dtype == jnp.bfloat16 else jnp.float32
 
 
-def chunk_decay(
-    log_alpha: Array, done: Array
-) -> tuple[Array, Array, Array, Array]:
+def chunk_decay(log_alpha: Array, done: Array) -> tuple[Array, Array, Array, Array]:
     *_, chunk = log_alpha.shape
     done = done.astype(bool)
     safe_log_alpha = jnp.where(done, 0.0, log_alpha)
@@ -67,6 +65,7 @@ def _inv_tril_pallas(lower: Array) -> Array:
         rows16 = jnp.arange(16)
         cols16 = jnp.arange(16)
         eye16 = (rows16[:, None] == cols16[None, :]).astype(jnp.float32)
+        zeros16 = jnp.zeros((16, 16), jnp.float32)
 
         def inv16(off):
             def body(i, acc):
@@ -85,53 +84,20 @@ def _inv_tril_pallas(lower: Array) -> Array:
         def dot16(x, y):
             return pltriton.dot(x, y, allow_tf32=False)
 
-        a00 = inv16(0)
-        if size == 16:
-            a_ref[0:16, 0:16] = a00
-            return
+        n_blocks = size // 16
+        blocks = [[zeros16] * n_blocks for _ in range(n_blocks)]
+        for i in range(n_blocks):
+            blocks[i][i] = inv16(i * 16)
+            for j in range(i):
+                acc = zeros16
+                for k in range(j, i):
+                    m_ik = l_ref[pl.ds(i * 16, 16), pl.ds(k * 16, 16)]
+                    acc = acc + dot16(m_ik, blocks[k][j])
+                blocks[i][j] = -dot16(blocks[i][i], acc)
 
-        a11 = inv16(16)
-        m10 = l_ref[16:32, 0:16]
-        a10 = -dot16(dot16(a11, m10), a00)
-        zeros16 = jnp.zeros((16, 16), jnp.float32)
-        a_ref[0:16, 0:16] = a00
-        a_ref[0:16, 16:32] = zeros16
-        a_ref[16:32, 0:16] = a10
-        a_ref[16:32, 16:32] = a11
-        if size == 32:
-            return
-
-        a22 = inv16(32)
-        a33 = inv16(48)
-        m20 = l_ref[32:48, 0:16]
-        m21 = l_ref[32:48, 16:32]
-        m30 = l_ref[48:64, 0:16]
-        m31 = l_ref[48:64, 16:32]
-        m32 = l_ref[48:64, 32:48]
-
-        a32 = -dot16(dot16(a33, m32), a22)
-        b20 = dot16(a22, m20)
-        b21 = dot16(a22, m21)
-        b30 = dot16(a32, m20) + dot16(a33, m30)
-        b31 = dot16(a32, m21) + dot16(a33, m31)
-
-        a20 = -(dot16(b20, a00) + dot16(b21, a10))
-        a21 = -dot16(b21, a11)
-        a30 = -(dot16(b30, a00) + dot16(b31, a10))
-        a31 = -dot16(b31, a11)
-
-        a_ref[0:16, 32:48] = zeros16
-        a_ref[0:16, 48:64] = zeros16
-        a_ref[16:32, 32:48] = zeros16
-        a_ref[16:32, 48:64] = zeros16
-        a_ref[32:48, 0:16] = a20
-        a_ref[32:48, 16:32] = a21
-        a_ref[32:48, 32:48] = a22
-        a_ref[32:48, 48:64] = zeros16
-        a_ref[48:64, 0:16] = a30
-        a_ref[48:64, 16:32] = a31
-        a_ref[48:64, 32:48] = a32
-        a_ref[48:64, 48:64] = a33
+        for i in range(n_blocks):
+            for j in range(n_blocks):
+                a_ref[pl.ds(i * 16, 16), pl.ds(j * 16, 16)] = blocks[i][j]
 
     out = pl.pallas_call(
         kernel,
@@ -178,7 +144,13 @@ _solve_tril_pallas.defvjp(_solve_tril_fwd, _solve_tril_bwd)
 
 def _solve_unit_lower(lower: Array, rhs: Array, use_pallas: bool) -> Array:
     *_, size = lower.shape
-    if use_pallas and jax.default_backend() == "gpu" and size in (16, 32, 64):
+    if (
+        use_pallas
+        and jax.default_backend() == "gpu"
+        and size >= 16
+        and size % 16 == 0
+        and size <= 64
+    ):
         return _solve_tril_pallas(lower, rhs)
     matrix = jnp.eye(size, dtype=jnp.float32) + lower
     return jax.lax.linalg.triangular_solve(
@@ -388,7 +360,7 @@ def _stage_b_pallas_fwd(
 ) -> tuple[Array, Array, Array]:
     batch_heads, num_chunks, chunk, key_dim = w.shape
     *_, value_dim = u.shape
-    block_v = min(value_dim, 32)
+    block_v = min(value_dim, 32 if key_dim > 64 else 64)
     num_v = value_dim // block_v
     dot_dtype = w.dtype
 
@@ -448,7 +420,7 @@ def _stage_b_pallas_bwd(
 ):
     batch_heads, num_chunks, chunk, key_dim = w.shape
     *_, value_dim = v_new.shape
-    block_v = min(value_dim, 32)
+    block_v = min(value_dim, 32 if key_dim > 64 else 64)
     num_v = value_dim // block_v
     dot_dtype = w.dtype
 
@@ -484,8 +456,10 @@ def _stage_b_pallas_bwd(
             du_ref[c] = dv.astype(du_ref.dtype)
             dv_d = dv.astype(dot_dtype)
             dw_ref[c] = -_dot(dv_d, hc.astype(dot_dtype), trans_b=True)
-            return dstates_ref[c].astype(jnp.float32) + dc * dh - _dot(
-                wc, dv_d, trans_a=True
+            return (
+                dstates_ref[c].astype(jnp.float32)
+                + dc * dh
+                - _dot(wc, dv_d, trans_a=True)
             )
 
         dh0 = jax.lax.fori_loop(0, num_chunks, body, dh)
@@ -534,9 +508,11 @@ def _stage_b_pallas_bwd(
         ),
         compiler_params=pltriton.CompilerParams(num_warps=4, num_stages=1),
     )(w, k_dec, total_decay, states, v_new, d_states, d_vnew, d_final)
-    dw = jnp.sum(dw_parts, axis=0).astype(w.dtype)
-    dk = jnp.sum(dk_parts, axis=0).astype(k_dec.dtype)
-    dd = jnp.sum(dd_parts, axis=0).astype(total_decay.dtype)
+    dw = (dw_parts[0] if num_v == 1 else jnp.sum(dw_parts, axis=0)).astype(w.dtype)
+    dk = (dk_parts[0] if num_v == 1 else jnp.sum(dk_parts, axis=0)).astype(k_dec.dtype)
+    dd = (dd_parts[0] if num_v == 1 else jnp.sum(dd_parts, axis=0)).astype(
+        total_decay.dtype
+    )
     return dw, du, dk, dd, dinit
 
 
@@ -641,9 +617,7 @@ def chunkwise(
     states = states.reshape(batch, heads, num_chunks, key_dim, value_dim)
     v_new = v_new.reshape(batch, heads, num_chunks, chunk, value_dim)
     h_final = h_final.reshape(batch, heads, key_dim, value_dim).astype(init.dtype)
-    out = _finish_chunks(
-        q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype
-    )
+    out = _finish_chunks(q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype)
     return h_final, out
 
 
@@ -675,9 +649,7 @@ def pallas(
         or key_dim > 128
         or value_dim > 128
     ):
-        return chunkwise(
-            q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size
-        )
+        return chunkwise(q, k, v, beta, log_alpha, done, init, chunk_size=chunk_size)
 
     while chunk > 16 and chunk >= 2 * steps:
         chunk //= 2
@@ -698,7 +670,5 @@ def pallas(
     states = states.reshape(batch, heads, num_chunks, key_dim, value_dim)
     v_new = v_new.reshape(batch, heads, num_chunks, chunk, value_dim)
     h_final = h_final.reshape(batch, heads, key_dim, value_dim).astype(init.dtype)
-    out = _finish_chunks(
-        q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype
-    )
+    out = _finish_chunks(q_f, k_f, states, v_new, decay, carry_decay, steps, q.dtype)
     return h_final, out
