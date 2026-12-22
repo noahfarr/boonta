@@ -23,6 +23,7 @@ from .checkpoint import (
     save_checkpoint,
 )
 from .ema import EMA
+from .gradient_noise import LogGradientNoiseState, log_gradient_noise
 from .huggingface import (
     load_config,
     load_gemma,
@@ -39,6 +40,7 @@ from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
+    "LogGradientNoiseState",
     "PyTree",
     "add_batch_axis",
     "add_feature_axis",
@@ -62,6 +64,7 @@ __all__ = [
     "load_tokenizer",
     "load_vocab",
     "load_weights",
+    "log_gradient_noise",
     "log_schedule",
     "mesh",
     "get_partition_spec",
