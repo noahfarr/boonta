@@ -9,7 +9,9 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import lox
 import numpy as np
+import optax
 import pytest
 import zoo
 from dummies import corridor
@@ -22,8 +24,10 @@ from boonta.artifacts import Checkpoint
 from boonta.loggers import OrbaxLogger
 from boonta.utils import (
     EMA,
+    GradientNoiseState,
     get_partition_spec,
     load_checkpoint,
+    log_gradient_noise,
     permute,
     resolve_checkpoint,
     resolve_checkpoints,
@@ -541,3 +545,124 @@ def test_ema_whitens_and_scales_arrays():
     np.testing.assert_allclose(
         ema.scale(batch), batch / ema.spread(), rtol=1e-6, atol=1e-6
     )
+
+
+def test_log_gradient_noise_is_a_passthrough_and_preserves_dtypes():
+    params = {
+        "w": jnp.ones((4, 3), jnp.bfloat16),
+        "b": jnp.zeros((3,), jnp.float32),
+    }
+    grads = {
+        "w": jnp.full((4, 3), 0.25, jnp.bfloat16),
+        "b": jnp.full((3,), -0.5, jnp.float32),
+    }
+    plain = optax.adam(1e-3)
+    logged = optax.chain(log_gradient_noise(batch_size=32), optax.adam(1e-3))
+
+    plain_state = plain.init(params)
+    logged_state = logged.init(params)
+    assert isinstance(logged_state[0], GradientNoiseState)
+
+    for _ in range(3):
+        plain_updates, plain_state = plain.update(grads, plain_state, params)
+        (logged_updates, logged_state), _ = lox.spool(logged.update)(
+            grads, logged_state, params
+        )
+        for left, right in zip(
+            jax.tree.leaves(plain_updates), jax.tree.leaves(logged_updates)
+        ):
+            assert left.dtype == right.dtype
+            np.testing.assert_array_equal(np.asarray(left), np.asarray(right))
+
+
+def test_log_gradient_noise_recovers_b_noise_snr_and_cosine():
+    dim = 200
+    batch_size = 128
+    true_b_noise = 500.0
+    mean = jnp.ones((dim,), jnp.float32) / jnp.sqrt(float(dim))
+    sigma = jnp.sqrt(true_b_noise / (batch_size * dim))
+    transform = log_gradient_noise(batch_size=batch_size, prefix="grad", decay=0.95)
+    params = {"w": jnp.zeros((dim,), jnp.float32)}
+
+    def run(key):
+        state = transform.init(params)
+
+        def step(carry, step_key):
+            grad = {"w": mean + sigma * jax.random.normal(step_key, (dim,))}
+            _, carry = transform.update(grad, carry, params)
+            return carry, None
+
+        return jax.lax.scan(step, state, jax.random.split(key, 300))[0]
+
+    _, logs = jax.jit(lox.spool(run))(jax.random.key(0))
+    b_noise = np.asarray(logs["grad/b_noise"])
+    snr = np.asarray(logs["grad/gradient_snr"])
+    cosine = np.asarray(logs["grad/gradient_cosine"])
+
+    assert np.isnan(b_noise[0])
+    assert np.isnan(snr[0])
+    assert np.isnan(cosine[0])
+    expected_snr = batch_size / true_b_noise
+    expected_cosine = 1.0 / np.sqrt(1.0 + true_b_noise / batch_size)
+    np.testing.assert_allclose(b_noise[-1], true_b_noise, rtol=0.15)
+    np.testing.assert_allclose(snr[-1], expected_snr, rtol=0.15)
+    np.testing.assert_allclose(cosine[-1], expected_cosine, rtol=0.08)
+
+
+def test_log_gradient_noise_handles_noiseless_and_zero_signal_limits():
+    params = {"w": jnp.zeros((16,), jnp.float32)}
+    transform = log_gradient_noise(batch_size=64, decay=0.5)
+    constant = {"w": jnp.ones((16,), jnp.float32)}
+
+    def run_clean():
+        state = transform.init(params)
+        for _ in range(4):
+            _, state = transform.update(constant, state, params)
+        return state
+
+    _, clean_logs = lox.spool(run_clean)()
+    np.testing.assert_allclose(
+        np.asarray(clean_logs["optimizer/b_noise"])[-1], 0.0, atol=1e-6
+    )
+    np.testing.assert_allclose(
+        np.asarray(clean_logs["optimizer/gradient_cosine"])[-1], 1.0, atol=1e-6
+    )
+
+    def run_zero_signal(key):
+        state = transform.init(params)
+
+        def step(carry, step_key):
+            grad = {"w": jax.random.normal(step_key, (16,))}
+            _, carry = transform.update(grad, carry, params)
+            return carry, None
+
+        return jax.lax.scan(step, state, jax.random.split(key, 20))[0]
+
+    _, noise_logs = jax.jit(lox.spool(run_zero_signal))(jax.random.key(1))
+    for metric in (
+        "optimizer/b_noise",
+        "optimizer/gradient_snr",
+        "optimizer/gradient_cosine",
+    ):
+        assert not np.any(np.isinf(np.asarray(noise_logs[metric])))
+
+
+def test_log_gradient_noise_trains_and_checkpoints_with_ppo(tmp_path):
+    podracer = build_podracer(zoo.ppo)
+    minibatch_size = podracer.batch_size // podracer.algorithm.num_minibatches
+    podracer.algorithm.optimizer = optax.chain(
+        log_gradient_noise(batch_size=minibatch_size),
+        podracer.algorithm.optimizer,
+    )
+    fresh = podracer.init(jax.random.key(0))
+    trained, logs = podracer.train(fresh, jax.random.key(1), 2 * podracer.batch_size)
+    jax.set_mesh(None)
+
+    assert "optimizer/b_noise" in logs
+    assert "optimizer/gradient_snr" in logs
+    assert "optimizer/gradient_cosine" in logs
+    assert np.isfinite(np.asarray(logs["optimizer/gradient_snr"])).any()
+
+    save(tmp_path, trained)
+    restored = load_checkpoint(tmp_path, fresh)
+    assert_restored(trained.algorithm_state, restored.algorithm_state)
