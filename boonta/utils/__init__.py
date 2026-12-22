@@ -23,7 +23,7 @@ from .checkpoint import (
     save_checkpoint,
 )
 from .ema import EMA
-from .gradient_noise import GradientNoiseState, log_gradient_noise
+from .gradient_noise import LogGradientNoiseState, log_gradient_noise
 from .huggingface import (
     load_config,
     load_gemma,
@@ -40,7 +40,7 @@ from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
-    "GradientNoiseState",
+    "LogGradientNoiseState",
     "PyTree",
     "add_batch_axis",
     "add_feature_axis",

@@ -24,7 +24,7 @@ from boonta.artifacts import Checkpoint
 from boonta.loggers import OrbaxLogger
 from boonta.utils import (
     EMA,
-    GradientNoiseState,
+    LogGradientNoiseState,
     get_partition_spec,
     load_checkpoint,
     log_gradient_noise,
@@ -561,7 +561,7 @@ def test_log_gradient_noise_is_a_passthrough_and_preserves_dtypes():
 
     plain_state = plain.init(params)
     logged_state = logged.init(params)
-    assert isinstance(logged_state[0], GradientNoiseState)
+    assert isinstance(logged_state[0], LogGradientNoiseState)
 
     for _ in range(3):
         plain_updates, plain_state = plain.update(grads, plain_state, params)
