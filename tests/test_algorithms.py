@@ -923,7 +923,7 @@ def rnd_build(record, coefficient=1.0, proportion=1.0, epochs=1, num_minibatches
         optimizer=optax.sgd(1e-2),
         intrinsic_coefficient=coefficient,
         update_proportion=proportion,
-        update_epochs=epochs,
+        num_epochs=epochs,
         num_minibatches=num_minibatches,
     )
 
@@ -1181,7 +1181,7 @@ def exploring(algorithm, environment, num_envs, num_steps):
         critic_network=Scalar(),
         optimizer=optax.adam(1e-3),
         intrinsic_coefficient=0.5,
-        update_epochs=2,
+        num_epochs=2,
         num_minibatches=2,
     )
     return zoo.online(explorer, environment, num_envs, num_steps)

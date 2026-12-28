@@ -154,7 +154,7 @@ def rate(h):
     if "anneal" not in h:
         return h["learning_rate"]
     batch = h["num_envs"] * h["num_steps"]
-    count = h["anneal"] // batch * h["num_minibatches"] * h["update_epochs"]
+    count = h["anneal"] // batch * h["num_minibatches"] * h["num_epochs"]
     return optax.linear_schedule(h["learning_rate"], h["learning_rate"] * 0.1, count)
 
 
@@ -162,7 +162,7 @@ def ppo(track, h):
     return PPO(
         cfg=PPOConfig(
             num_minibatches=h["num_minibatches"],
-            update_epochs=h["update_epochs"],
+            num_epochs=h["num_epochs"],
             clip_coefficient=0.2,
             clip_value_loss=True,
             entropy_coefficient=h.get("entropy", 0.01),
@@ -189,7 +189,7 @@ def pqn(track, h):
     return PQN(
         cfg=PQNConfig(
             num_minibatches=h["num_minibatches"],
-            update_epochs=h["update_epochs"],
+            num_epochs=h["num_epochs"],
             gamma=h.get("gamma", 0.99),
             q_lambda=h.get("q_lambda", 0.65),
         ),

@@ -4,7 +4,7 @@ algorithm:
   _target_: boonta.algorithms.ppo.PPO
   _partial_: true
   num_minibatches: 16
-  update_epochs: 2
+  num_epochs: 2
   clip_coefficient: 0.2
   clip_value_loss: True
   entropy_coefficient: 0.01

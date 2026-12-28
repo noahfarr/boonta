@@ -25,35 +25,20 @@ def generalized_advantage_estimator(
     rho = jnp.broadcast_to(jnp.asarray(rho, dtype), values.shape)
     c = jnp.broadcast_to(jnp.asarray(c, dtype), values.shape)
 
-    def scan_fn(carry: tuple, x: tuple) -> tuple:
-        advantage, next_value = carry
-        reward, terminated, truncated, value, rho, c = x
-        delta = rho * (reward + gamma * (1.0 - terminated) * next_value - value)
-        delta *= 1.0 - truncated
-        advantage = (
-            delta
-            + gamma
-            * gae_lambda
-            * c
-            * (1.0 - terminated)
-            * (1.0 - truncated)
-            * advantage
-        )
-        return (advantage, value), advantage
-
-    _, advantages = jax.lax.scan(
-        scan_fn,
-        (jnp.zeros_like(bootstrap), bootstrap),
-        (
-            rewards,
-            trajectory.terminations,
-            trajectory.truncations,
-            values,
-            rho,
-            c,
-        ),
-        reverse=True,
+    next_values = jnp.concatenate([values[1:], bootstrap[None]], axis=0)
+    not_terminated = (1.0 - trajectory.terminations).astype(dtype)
+    not_truncated = (1.0 - trajectory.truncations).astype(dtype)
+    deltas = (
+        rho * (rewards + gamma * not_terminated * next_values - values) * not_truncated
     )
+    discounts = gamma * gae_lambda * c * not_terminated * not_truncated
+
+    _, advantages = jax.lax.associative_scan(
+        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        (discounts[::-1], deltas[::-1]),
+        axis=0,
+    )
+    advantages = advantages[::-1]
     return advantages, advantages + values
 
 
@@ -85,27 +70,22 @@ def q_lambda(
     reward = trajectory.rewards.astype(dtype)
     aux_q_values = trajectory.aux["q_values"].astype(dtype)
     q_values = q_values.astype(dtype)
-    terminated = trajectory.terminations
+    alive = (1.0 - trajectory.terminations).astype(dtype)
     truncated = trajectory.truncations
 
-    def scan_fn(carry: tuple, x: tuple) -> tuple:
-        lambda_returns, next_q_value = carry
-        reward, terminated, truncated, q_values = x
-        td_target = reward + gamma * (1.0 - terminated) * next_q_value
-        delta = lambda_returns - next_q_value
-        lambda_returns = td_target + gamma * lam * (1.0 - terminated) * delta
-        q_value = jnp.max(q_values, axis=-1)
-        lambda_returns = jnp.where(truncated, q_value, lambda_returns)
-        return (lambda_returns, q_value), lambda_returns
+    step_q = jnp.max(aux_q_values, axis=-1)
+    bootstrap = jnp.max(q_values, axis=-1)
+    next_q = jnp.concatenate([step_q[1:], bootstrap[None]], axis=0)
+    discounts = jnp.where(truncated, jnp.asarray(0.0, dtype), gamma * lam * alive)
+    terms = jnp.where(truncated, step_q, reward + gamma * (1.0 - lam) * alive * next_q)
+    terms = terms.at[-1].add(discounts[-1] * bootstrap)
 
-    next_q_value = jnp.max(q_values, axis=-1)
-    _, target_q_value = jax.lax.scan(
-        scan_fn,
-        (next_q_value, next_q_value),
-        (reward, terminated, truncated, aux_q_values),
-        reverse=True,
+    _, target_q_value = jax.lax.associative_scan(
+        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        (discounts[::-1], terms[::-1]),
+        axis=0,
     )
-    return target_q_value
+    return target_q_value[::-1]
 
 
 def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
@@ -114,23 +94,23 @@ def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Ar
     )
     soft_reward = trajectory.aux["soft_reward"].astype(dtype)
     value = trajectory.aux["value"].astype(dtype)
-    terminated = trajectory.terminations
+    alive = (1.0 - trajectory.terminations).astype(dtype)
     truncated = trajectory.truncations
 
-    def scan_fn(carry: tuple, x: tuple) -> tuple[tuple, Array]:
-        lambda_return, cut = carry
-        soft_reward, value, terminated, truncated = x
-        bootstrap = jnp.where(
-            cut, value, td_lambda * lambda_return + (1.0 - td_lambda) * value
-        )
-        lambda_return = soft_reward + gamma * (1.0 - terminated) * bootstrap
-        return (lambda_return, truncated), lambda_return
-
-    last_value = jnp.take(value, -1, axis=0)
-    _, target_values = jax.lax.scan(
-        scan_fn,
-        (last_value, jnp.zeros_like(last_value, bool)),
-        (soft_reward, value, terminated, truncated),
-        reverse=True,
+    next_truncated = jnp.concatenate(
+        [truncated[1:], jnp.zeros_like(truncated[-1:])], axis=0
     )
-    return target_values
+    discounts = jnp.where(
+        next_truncated, jnp.asarray(0.0, dtype), gamma * td_lambda * alive
+    )
+    terms = soft_reward + gamma * alive * jnp.where(
+        next_truncated, value, (1.0 - td_lambda) * value
+    )
+    terms = terms.at[-1].add(discounts[-1] * value[-1])
+
+    _, target_values = jax.lax.associative_scan(
+        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        (discounts[::-1], terms[::-1]),
+        axis=0,
+    )
+    return target_values[::-1]

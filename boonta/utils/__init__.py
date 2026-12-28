@@ -1,3 +1,5 @@
+import math
+
 import jax
 import jax.numpy as jnp
 import lox
@@ -93,7 +95,7 @@ def log_schedule(schedule, prefix):
     return wrapped
 
 
-def permute(key: Key, num_blocks: int, num_minibatches: int) -> Array:
+def _permute_epoch(key: Key, num_blocks: int, num_minibatches: int) -> Array:
     indices = jnp.broadcast_to(
         jnp.arange(num_minibatches, dtype=jnp.int32), (num_blocks, num_minibatches)
     )
@@ -109,3 +111,21 @@ def permute(key: Key, num_blocks: int, num_minibatches: int) -> Array:
             positions == i, picked, jnp.where(positions == j, current, indices)
         )
     return indices.T
+
+
+def permute(
+    key: Key,
+    num_blocks: int,
+    num_minibatches: int,
+    num_epochs: float | int | None = None,
+) -> Array:
+    if num_epochs is None:
+        return _permute_epoch(key, num_blocks, num_minibatches)
+    if num_epochs <= 0:
+        raise ValueError(f"Expected num_epochs > 0, got {num_epochs}.")
+    num_updates = max(int(num_epochs * num_minibatches), 1)
+    num_passes = math.ceil(num_updates / num_minibatches)
+    keys = jax.random.split(key, num_passes)
+    return jax.vmap(lambda k: _permute_epoch(k, num_blocks, num_minibatches))(
+        keys
+    ).reshape(num_passes * num_minibatches, num_blocks)[:num_updates]

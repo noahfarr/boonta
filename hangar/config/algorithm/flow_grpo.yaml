@@ -5,7 +5,7 @@ algorithm:
   _partial_: true
   group_size: 24
   num_minibatches: 4
-  update_epochs: 1
+  num_epochs: 1
   clip_coefficient: 0.0001
   gamma: 1.0
   num_denoising_steps: 10

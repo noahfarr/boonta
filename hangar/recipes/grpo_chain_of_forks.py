@@ -88,11 +88,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -119,7 +119,7 @@ recipe(
             "algorithm": {
                 "group_size": 8,
                 "num_minibatches": 16,
-                "update_epochs": 4,
+                "num_epochs": 4,
                 "gamma": 0.995,
             },
             "podracer": {

@@ -173,11 +173,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.features": {
             "distribution": "uniform_pow2",
@@ -282,7 +282,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 32,
-                "update_epochs": 4,
+                "num_epochs": 4,
                 "gamma": 0.996,
                 "gae_lambda": 0.925,
                 "clip_coefficient": 0.175,
@@ -306,7 +306,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 16,
-                "update_epochs": 6,
+                "num_epochs": 6,
                 "gamma": 0.979,
                 "gae_lambda": 0.63,
                 "clip_coefficient": 0.111,
@@ -343,7 +343,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 16,
-                "update_epochs": 2,
+                "num_epochs": 2,
                 "gamma": 0.991,
                 "gae_lambda": 0.747,
                 "clip_coefficient": 0.33,
@@ -367,7 +367,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 8,
-                "update_epochs": 3,
+                "num_epochs": 3,
                 "gamma": 0.994,
                 "gae_lambda": 0.958,
                 "clip_coefficient": 0.0694,

@@ -93,7 +93,7 @@ class Anakin:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def train(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+    def train(self, state: AnakinState, key: Key, num_steps: int) -> AnakinState:
         num_updates = num_steps // self.batch_size
         if num_updates < 1:
             raise ValueError(
@@ -106,15 +106,31 @@ class Anakin:
 
             rollout_keys = jax.random.split(rollout_key, self.rollout_length)
             initial_carry = state.carry
-            state, (timesteps, actions, aux) = jax.lax.scan(
-                partial(self.rollout, temperature=1.0), state, rollout_keys
+            timesteps_buf = jax.tree.map(
+                lambda leaf: (
+                    jnp.empty((self.rollout_length + 1, *leaf.shape), leaf.dtype)
+                    .at[0]
+                    .set(leaf)
+                ),
+                state.timestep,
+            )
+
+            def collect(carry, xs):
+                state, buf = carry
+                index, step_key = xs
+                state, (_, action, aux) = self.rollout(state, step_key, temperature=1.0)
+                buf = jax.tree.map(
+                    lambda b, x: b.at[index + 1].set(x), buf, state.timestep
+                )
+                return (state, buf), (action, aux)
+
+            (state, timesteps), (actions, aux) = jax.lax.scan(
+                collect,
+                (state, timesteps_buf),
+                (jnp.arange(self.rollout_length), rollout_keys),
             )
             trajectory = Trajectory(
-                timesteps=jax.tree.map(
-                    lambda steps, last: jnp.concatenate([steps, last[None]]),
-                    timesteps,
-                    state.timestep,
-                ),
+                timesteps=timesteps,
                 actions=actions,
                 aux=aux,
                 initial_carry=initial_carry,

@@ -114,11 +114,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -178,7 +178,7 @@ recipe(
                 "gamma": 0.99,
                 "gae_lambda": 0.95,
                 "num_minibatches": 8,
-                "update_epochs": 4,
+                "num_epochs": 4,
                 "normalize_advantage": True,
                 "clip_coefficient": 0.2,
                 "clip_value_loss": True,
@@ -208,7 +208,7 @@ recipe(
                 "gamma": 0.99,
                 "gae_lambda": 0.95,
                 "num_minibatches": 4,
-                "update_epochs": 4,
+                "num_epochs": 4,
                 "normalize_advantage": True,
                 "entropy_coefficient": 0.01,
             },

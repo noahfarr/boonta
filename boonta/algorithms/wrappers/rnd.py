@@ -1,4 +1,5 @@
 import dataclasses
+import math
 from dataclasses import dataclass
 
 import flax.linen as nn
@@ -38,7 +39,7 @@ class RND(Wrapper):
     intrinsic_lambda: float = 0.95
     statistics_decay: float = 0.99
     update_proportion: float = 1.0
-    update_epochs: int = 1
+    num_epochs: float | int = 1
     num_minibatches: int = 1
     observation_clip: float = 5.0
 
@@ -77,11 +78,18 @@ class RND(Wrapper):
         )
 
     def accumulate(self, state: RNDState, errors: Array) -> tuple[Array, Array]:
-        def scan_fn(running_return: Array, step_error: Array) -> tuple[Array, Array]:
-            running_return = running_return * self.intrinsic_gamma + step_error
-            return running_return, running_return
-
-        return jax.lax.scan(scan_fn, state.intrinsic_returns, errors)
+        dtype = jnp.result_type(errors, state.intrinsic_returns, jnp.float32)
+        errors = errors.astype(dtype)
+        discounts = jnp.full_like(errors, self.intrinsic_gamma)
+        values = errors.at[0].add(
+            self.intrinsic_gamma * state.intrinsic_returns.astype(dtype)
+        )
+        _, running_returns = jax.lax.associative_scan(
+            lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+            (discounts, values),
+            axis=0,
+        )
+        return running_returns[-1], running_returns
 
     def intrinsic_reward(
         self, state: RNDState, trajectory: Trajectory, errors: Array
@@ -222,18 +230,21 @@ class RND(Wrapper):
             curiosity_params = optax.apply_updates(curiosity_params, curiosity_updates)
             return (curiosity_params, curiosity_state), None
 
-        def epoch_fn(carry: tuple, key: Key) -> tuple[tuple, None]:
-            permute_key, mask_key = jax.random.split(key)
-            indices = jax.random.permutation(permute_key, num_envs).reshape(
+        if self.num_epochs <= 0:
+            raise ValueError(f"Expected num_epochs > 0, got {self.num_epochs}.")
+        key, permute_key, mask_key = jax.random.split(key, 3)
+        num_updates = max(int(self.num_epochs * self.num_minibatches), 1)
+        num_passes = math.ceil(num_updates / self.num_minibatches)
+        indices = jax.vmap(
+            lambda pass_key: jax.random.permutation(pass_key, num_envs).reshape(
                 self.num_minibatches, -1
             )
-            mask_keys = jax.random.split(mask_key, self.num_minibatches)
-            carry, _ = jax.lax.scan(minibatch_fn, carry, (indices, mask_keys))
-            return carry, None
-
-        key, epoch_key = jax.random.split(key)
+        )(jax.random.split(permute_key, num_passes)).reshape(
+            num_passes * self.num_minibatches, -1
+        )[:num_updates]
+        mask_keys = jax.random.split(mask_key, num_updates)
         (curiosity_params, curiosity_state), _ = jax.lax.scan(
-            epoch_fn,
+            minibatch_fn,
             (
                 {
                     "predictor": state.predictor_params,
@@ -241,7 +252,7 @@ class RND(Wrapper):
                 },
                 state.curiosity_state,
             ),
-            jax.random.split(epoch_key, self.update_epochs),
+            (indices, mask_keys),
         )
 
         lox.log(

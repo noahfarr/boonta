@@ -245,7 +245,7 @@ def plr_ppo():
     environment = Dial()
     return PPO(
         num_minibatches=2,
-        update_epochs=1,
+        num_epochs=1,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,
@@ -1121,7 +1121,7 @@ def build_neupl(num_envs=128, groups=16, devices=1, **kwargs):
     jax.set_mesh(mesh(devices))
     algorithm = PPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,

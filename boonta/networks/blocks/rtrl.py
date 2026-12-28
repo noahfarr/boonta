@@ -91,13 +91,16 @@ class RTRL(Block):
                 for decay, previous in zip(
                     jax.tree.leaves(decays), carry.influence, strict=True
                 ):
-                    influence = jax.tree.map(
-                        lambda new, old, decay=decay: (
-                            new + decay.astype(old.dtype) * old
-                        ),
-                        influence,
-                        previous,
-                    )
+                    *_, features = decay.shape
+
+                    def combine(new, old, decay=decay, features=features):
+                        *leading, _ = old.shape
+                        scaled = decay.astype(old.dtype) * old.reshape(
+                            *leading, -1, features
+                        )
+                        return new + scaled.reshape(old.shape)
+
+                    influence = jax.tree.map(combine, influence, previous)
                 return influence
 
             return tuple(differentiate(component) for component in range(len(leaves)))
@@ -121,7 +124,7 @@ class RTRL(Block):
 
         def initialize_influence(param: Array) -> Array:
             *_, units = param.shape
-            if units != features:
+            if units % features:
                 raise ValueError(
                     f"RTRL needs the last axis of every parameter to index the "
                     f"{features} units of its block, but got a shape of {param.shape}."

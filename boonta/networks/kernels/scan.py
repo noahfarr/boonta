@@ -1,4 +1,5 @@
 import functools
+import math
 
 import jax
 import jax.numpy as jnp
@@ -35,19 +36,40 @@ def _forward(a: Array, b: Array, init: Array) -> Array:
     return kernel(a, b, init)
 
 
-def _backward(a: Array, cotangent: Array) -> Array:
+def _backward(
+    a: Array, h: Array, init: Array, cotangent: Array
+) -> tuple[Array, Array, Array]:
     cotangent = cotangent.astype(a.dtype)
     batch, steps, features = a.shape
 
     @functools.partial(
         plgpu.kernel,
-        out_type=jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
+        out_type=(
+            jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
+            jax.ShapeDtypeStruct((batch, steps, features), a.dtype),
+            jax.ShapeDtypeStruct((batch, features), init.dtype),
+        ),
         grid=(batch, features // BLOCK),
         grid_names=("batch", "group"),
     )
-    def kernel(a_ref, cotangent_ref, db_ref):
+    def kernel(a_ref, h_ref, init_ref, cotangent_ref, da_ref, db_ref, dinit_ref):
         row = jax.lax.axis_index("batch")
         lanes = pl.ds(jax.lax.axis_index("group") * BLOCK, BLOCK)
+
+        last = cotangent_ref[row, steps - 1, lanes].astype(jnp.float32)
+        db_ref[row, steps - 1, lanes] = last.astype(db_ref.dtype)
+        if steps == 1:
+            da_ref[row, 0, lanes] = (
+                last * init_ref[row, lanes].astype(jnp.float32)
+            ).astype(da_ref.dtype)
+            dinit_ref[row, lanes] = (
+                last * a_ref[row, 0, lanes].astype(jnp.float32)
+            ).astype(dinit_ref.dtype)
+            return
+
+        da_ref[row, steps - 1, lanes] = (
+            last * h_ref[row, steps - 2, lanes].astype(jnp.float32)
+        ).astype(da_ref.dtype)
 
         def body(i, carry):
             t = steps - 1 - i
@@ -56,13 +78,25 @@ def _backward(a: Array, cotangent: Array) -> Array:
                 + a_ref[row, t + 1, lanes].astype(jnp.float32) * carry
             )
             db_ref[row, t, lanes] = carry.astype(db_ref.dtype)
+            da_ref[row, t, lanes] = (
+                carry * h_ref[row, t - 1, lanes].astype(jnp.float32)
+            ).astype(da_ref.dtype)
             return carry
 
-        last = cotangent_ref[row, steps - 1, lanes].astype(jnp.float32)
-        db_ref[row, steps - 1, lanes] = last.astype(db_ref.dtype)
-        jax.lax.fori_loop(1, steps, body, last)
+        carry = jax.lax.fori_loop(1, steps - 1, body, last)
+        first = (
+            cotangent_ref[row, 0, lanes].astype(jnp.float32)
+            + a_ref[row, 1, lanes].astype(jnp.float32) * carry
+        )
+        db_ref[row, 0, lanes] = first.astype(db_ref.dtype)
+        da_ref[row, 0, lanes] = (
+            first * init_ref[row, lanes].astype(jnp.float32)
+        ).astype(da_ref.dtype)
+        dinit_ref[row, lanes] = (
+            first * a_ref[row, 0, lanes].astype(jnp.float32)
+        ).astype(dinit_ref.dtype)
 
-    return kernel(a, cotangent)
+    return kernel(a, h, init, cotangent)
 
 
 @jax.custom_vjp
@@ -77,14 +111,7 @@ def _scan_fwd(a, b, init):
 
 def _scan_bwd(residual, cotangent):
     a, h, init = residual
-    db = _backward(a, cotangent)
-    shifted = jnp.concatenate([init[:, None], h[:, :-1]], axis=1)
-    da = db * shifted
-    return (
-        da.astype(a.dtype),
-        db.astype(a.dtype),
-        (db[:, 0] * a[:, 0]).astype(init.dtype),
-    )
+    return _backward(a, h, init, cotangent)
 
 
 scan.defvjp(_scan_fwd, _scan_bwd)
@@ -92,6 +119,30 @@ scan.defvjp(_scan_fwd, _scan_bwd)
 
 def pallas(a: Array, b: Array, init: Array) -> Array:
     batch, steps, *extra, features = a.shape
+    if steps == 1:
+        return (
+            a.astype(jnp.float32) * jnp.expand_dims(init.astype(jnp.float32), 1)
+            + b.astype(jnp.float32)
+        ).astype(a.dtype)
+
+    rows = batch * math.prod(extra)
+    if features < BLOCK and BLOCK % features == 0:
+        pack = BLOCK // features
+        if rows % pack:
+            return associative(a, b, init).astype(a.dtype)
+
+        def pack_seq(x):
+            x = jnp.moveaxis(x, 1, -2) if x.ndim > 3 else x
+            return jnp.moveaxis(
+                x.reshape(rows // pack, pack, steps, features), 1, 2
+            ).reshape(rows // pack, steps, BLOCK)
+
+        out = scan(pack_seq(a), pack_seq(b), init.reshape(rows // pack, BLOCK))
+        out = jnp.moveaxis(
+            out.reshape(rows // pack, steps, pack, features), 2, 1
+        ).reshape(batch, *extra, steps, features)
+        return jnp.moveaxis(out, -2, 1) if a.ndim > 3 else out
+
     if features % BLOCK:
         return associative(a, b, init).astype(a.dtype)
     if a.ndim == 3:

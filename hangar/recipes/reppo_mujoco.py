@@ -124,11 +124,11 @@ recipe(
             "max": 256,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.features": {
             "distribution": "uniform_pow2",
@@ -213,7 +213,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 64,
-                "update_epochs": 6,
+                "num_epochs": 6,
                 "gamma": 0.976,
                 "td_lambda": 0.983,
                 "target_kl": 0.0608,
