@@ -115,12 +115,12 @@ class Anakin:
                 state.timestep,
             )
 
-            def collect(carry, xs):
+            def collect(carry, inputs):
                 state, timesteps = carry
-                index, step_key = xs
-                state, (_, action, aux) = self.rollout(state, step_key, temperature=1.0)
+                index, key = inputs
+                state, (_, action, aux) = self.rollout(state, key, temperature=1.0)
                 timesteps = jax.tree.map(
-                    lambda history, current: history.at[index + 1].set(current),
+                    lambda leaves, leaf: leaves.at[index].set(leaf),
                     timesteps,
                     state.timestep,
                 )
@@ -129,7 +129,7 @@ class Anakin:
             (state, timesteps), (actions, aux) = jax.lax.scan(
                 collect,
                 (state, timesteps),
-                (jnp.arange(self.rollout_length), rollout_keys),
+                (jnp.arange(1, self.rollout_length + 1), rollout_keys),
             )
             trajectory = Trajectory(
                 timesteps=timesteps,
