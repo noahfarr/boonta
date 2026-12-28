@@ -81,15 +81,16 @@ class RND(Wrapper):
         dtype = jnp.result_type(errors, state.intrinsic_returns, jnp.float32)
         errors = errors.astype(dtype)
         discounts = jnp.full_like(errors, self.intrinsic_gamma)
-        values = errors.at[0].add(
-            self.intrinsic_gamma * state.intrinsic_returns.astype(dtype)
-        )
-        _, running_returns = jax.lax.associative_scan(
+        cumulative_discounts, cumulative_errors = jax.lax.associative_scan(
             lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
-            (discounts, values),
+            (discounts, errors),
             axis=0,
         )
-        return running_returns[-1], running_returns
+        returns = (
+            cumulative_errors
+            + cumulative_discounts * state.intrinsic_returns.astype(dtype)
+        )
+        return returns[-1], returns
 
     def intrinsic_reward(
         self, state: RNDState, trajectory: Trajectory, errors: Array

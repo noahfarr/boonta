@@ -117,10 +117,8 @@ def permute(
     key: Key,
     num_blocks: int,
     num_minibatches: int,
-    num_epochs: float | int | None = None,
+    num_epochs: float | int = 1,
 ) -> Array:
-    if num_epochs is None:
-        return _permute_epoch(key, num_blocks, num_minibatches)
     if num_epochs <= 0:
         raise ValueError(f"Expected num_epochs > 0, got {num_epochs}.")
     num_updates = max(int(num_epochs * num_minibatches), 1)

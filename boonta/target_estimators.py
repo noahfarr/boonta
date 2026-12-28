@@ -73,19 +73,20 @@ def q_lambda(
     alive = (1.0 - trajectory.terminations).astype(dtype)
     truncated = trajectory.truncations
 
-    step_q = jnp.max(aux_q_values, axis=-1)
+    q_value = jnp.max(aux_q_values, axis=-1)
     bootstrap = jnp.max(q_values, axis=-1)
-    next_q = jnp.concatenate([step_q[1:], bootstrap[None]], axis=0)
+    next_q_value = jnp.concatenate([q_value[1:], bootstrap[None]], axis=0)
     discounts = jnp.where(truncated, jnp.asarray(0.0, dtype), gamma * lam * alive)
-    terms = jnp.where(truncated, step_q, reward + gamma * (1.0 - lam) * alive * next_q)
-    terms = terms.at[-1].add(discounts[-1] * bootstrap)
+    terms = jnp.where(
+        truncated, q_value, reward + gamma * (1.0 - lam) * alive * next_q_value
+    )
 
-    _, target_q_value = jax.lax.associative_scan(
+    cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
         lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
         (discounts[::-1], terms[::-1]),
         axis=0,
     )
-    return target_q_value[::-1]
+    return (cumulative_terms + cumulative_discounts * bootstrap)[::-1]
 
 
 def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
@@ -106,11 +107,10 @@ def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Ar
     terms = soft_reward + gamma * alive * jnp.where(
         next_truncated, value, (1.0 - td_lambda) * value
     )
-    terms = terms.at[-1].add(discounts[-1] * value[-1])
 
-    _, target_values = jax.lax.associative_scan(
+    cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
         lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
         (discounts[::-1], terms[::-1]),
         axis=0,
     )
-    return target_values[::-1]
+    return (cumulative_terms + cumulative_discounts * value[-1])[::-1]

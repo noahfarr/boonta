@@ -106,7 +106,7 @@ class Anakin:
 
             rollout_keys = jax.random.split(rollout_key, self.rollout_length)
             initial_carry = state.carry
-            timesteps_buf = jax.tree.map(
+            timesteps = jax.tree.map(
                 lambda leaf: (
                     jnp.empty((self.rollout_length + 1, *leaf.shape), leaf.dtype)
                     .at[0]
@@ -116,17 +116,19 @@ class Anakin:
             )
 
             def collect(carry, xs):
-                state, buf = carry
+                state, timesteps = carry
                 index, step_key = xs
                 state, (_, action, aux) = self.rollout(state, step_key, temperature=1.0)
-                buf = jax.tree.map(
-                    lambda b, x: b.at[index + 1].set(x), buf, state.timestep
+                timesteps = jax.tree.map(
+                    lambda history, current: history.at[index + 1].set(current),
+                    timesteps,
+                    state.timestep,
                 )
-                return (state, buf), (action, aux)
+                return (state, timesteps), (action, aux)
 
             (state, timesteps), (actions, aux) = jax.lax.scan(
                 collect,
-                (state, timesteps_buf),
+                (state, timesteps),
                 (jnp.arange(self.rollout_length), rollout_keys),
             )
             trajectory = Trajectory(

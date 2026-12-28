@@ -93,14 +93,14 @@ class RTRL(Block):
                 ):
                     *_, features = decay.shape
 
-                    def combine(new, old, decay=decay, features=features):
-                        *leading, _ = old.shape
-                        scaled = decay.astype(old.dtype) * old.reshape(
-                            *leading, -1, features
+                    def propagate_leaf(current, prior, decay=decay, features=features):
+                        *input_axes, _ = prior.shape
+                        decayed = decay.astype(prior.dtype) * prior.reshape(
+                            *input_axes, -1, features
                         )
-                        return new + scaled.reshape(old.shape)
+                        return current + decayed.reshape(prior.shape)
 
-                    influence = jax.tree.map(combine, influence, previous)
+                    influence = jax.tree.map(propagate_leaf, influence, previous)
                 return influence
 
             return tuple(differentiate(component) for component in range(len(leaves)))
