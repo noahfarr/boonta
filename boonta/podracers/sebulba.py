@@ -140,7 +140,7 @@ class Sebulba:
             state.timestep,
         )
 
-        def collect(carry, inputs):
+        def step(carry, inputs):
             state, timesteps = carry
             index, key = inputs
             state, (_, action, aux) = self.rollout(state, key, temperature=1.0)
@@ -152,7 +152,7 @@ class Sebulba:
             return (state, timesteps), (action, aux)
 
         (state, timesteps), (actions, aux) = jax.lax.scan(
-            collect,
+            step,
             (state, timesteps),
             (jnp.arange(1, self.rollout_length + 1), keys),
         )

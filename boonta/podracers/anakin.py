@@ -101,7 +101,7 @@ class Anakin:
                 f"({self.batch_size} steps)."
             )
 
-        def step(state: AnakinState, key):
+        def update(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
             rollout_keys = jax.random.split(rollout_key, self.rollout_length)
@@ -115,7 +115,7 @@ class Anakin:
                 state.timestep,
             )
 
-            def collect(carry, inputs):
+            def step(carry, inputs):
                 state, timesteps = carry
                 index, key = inputs
                 state, (_, action, aux) = self.rollout(state, key, temperature=1.0)
@@ -127,7 +127,7 @@ class Anakin:
                 return (state, timesteps), (action, aux)
 
             (state, timesteps), (actions, aux) = jax.lax.scan(
-                collect,
+                step,
                 (state, timesteps),
                 (jnp.arange(1, self.rollout_length + 1), rollout_keys),
             )
@@ -153,7 +153,7 @@ class Anakin:
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
-                auto_axes(step, out_sharding=partition_spec)(state, key),
+                auto_axes(update, out_sharding=partition_spec)(state, key),
                 None,
             ),
             state,
