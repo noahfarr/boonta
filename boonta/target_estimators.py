@@ -6,6 +6,14 @@ from boonta.utils.typing import Array
 from .trajectory import Trajectory
 
 
+def _compose(
+    previous: tuple[Array, Array], current: tuple[Array, Array]
+) -> tuple[Array, Array]:
+    previous_discount, previous_value = previous
+    discount, value = current
+    return discount * previous_discount, discount * previous_value + value
+
+
 def generalized_advantage_estimator(
     trajectory: Trajectory,
     values: Array,
@@ -34,7 +42,7 @@ def generalized_advantage_estimator(
     discounts = gamma * gae_lambda * c * not_terminated * not_truncated
 
     _, advantages = jax.lax.associative_scan(
-        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        _compose,
         (discounts[::-1], deltas[::-1]),
         axis=0,
     )
@@ -82,7 +90,7 @@ def q_lambda(
     )
 
     cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
-        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        _compose,
         (discounts[::-1], terms[::-1]),
         axis=0,
     )
@@ -109,7 +117,7 @@ def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Ar
     )
 
     cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
-        lambda prev, curr: (curr[0] * prev[0], curr[0] * prev[1] + curr[1]),
+        _compose,
         (discounts[::-1], terms[::-1]),
         axis=0,
     )
