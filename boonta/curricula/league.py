@@ -10,7 +10,7 @@ from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers.population import Population
 from boonta.algorithms.wrappers.versus import Opponent, Versus, VersusState
-from boonta.buffers import BufferState
+from boonta.buffer import BufferState
 from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree
 from boonta.utils.typing import Environment

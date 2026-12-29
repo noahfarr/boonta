@@ -24,7 +24,7 @@ from boonta.algorithms.recurrent_sac import RecurrentSAC
 from boonta.algorithms.reppo import REPPO
 from boonta.algorithms.sac import SAC
 from boonta.algorithms.wrappers import Magnet
-from boonta.buffers import ReplayBuffer
+from boonta.buffer import Buffer
 from boonta.environments.wrappers import (
     Group,
     RecordEpisodeStatistics,
@@ -220,7 +220,7 @@ def explore(num_steps):
 
 
 def transitions(capacity=4096, batch_size=64):
-    return ReplayBuffer(
+    return Buffer(
         max_size=capacity,
         batch_size=batch_size,
         sequence_length=1,
@@ -228,7 +228,7 @@ def transitions(capacity=4096, batch_size=64):
 
 
 def trajectories(length=8, capacity=4096, batch_size=32):
-    return ReplayBuffer(
+    return Buffer(
         max_size=capacity,
         batch_size=batch_size,
         sequence_length=length,

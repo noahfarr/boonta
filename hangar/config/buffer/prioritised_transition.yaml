@@ -1,8 +1,8 @@
 # @package _global_
 
 buffer:
-  _target_: boonta.buffers.ReplayBuffer
+  _target_: boonta.buffer.Buffer
   max_size: ???
   batch_size: 512
   sequence_length: 1
-  priority_exponent: 0.6
+  weight_exponent: 0.6

@@ -9,7 +9,7 @@ import lox
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers import Wrapper
-from boonta.buffers import ReplayBuffer
+from boonta.buffer import Buffer
 from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree, conditional_update, remove_feature_axis
 from boonta.utils.typing import Environment
@@ -88,9 +88,8 @@ class LER(Wrapper):
 
     def __post_init__(self):
         assert (
-            isinstance(self.algorithm.buffer, ReplayBuffer)
-            and self.algorithm.buffer.weighted
-        ), "LER requires an algorithm with a weighted buffer (set priority_exponent)."
+            isinstance(self.algorithm.buffer, Buffer) and self.algorithm.buffer.weighted
+        ), "LER requires an algorithm with a weighted buffer (set weight_exponent)."
         if self.num_batches is not None:
             assert self.num_batches >= 1, (
                 f"Expected num_batches to be at least 1, got {self.num_batches}."
@@ -134,7 +133,7 @@ class LER(Wrapper):
             priorities = self.priorities(scores)
             lox.log({"ler/score": scores.mean(), "ler/priority": priorities.mean()})
             return (
-                self.algorithm.buffer.set_priorities(
+                self.algorithm.buffer.set_weights(
                     buffer_state, batch_indices, priorities
                 ),
                 None,
