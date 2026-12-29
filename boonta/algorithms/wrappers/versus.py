@@ -134,7 +134,7 @@ class Versus(Wrapper):
 
     def update(
         self, state: VersusState, key: Key, trajectory: Trajectory
-    ) -> VersusState:
+    ) -> tuple[VersusState, PyTree]:
         learner_initial_carry, _ = (
             trajectory.initial_carry
             if trajectory.initial_carry is not None
@@ -152,10 +152,10 @@ class Versus(Wrapper):
             initial_carry=learner_initial_carry,
             carry=learner_carry,
         )
-        algorithm_state = self.algorithm.update(
+        algorithm_state, aux = self.algorithm.update(
             state.algorithm_state, key, seat_trajectory
         )
-        return state.replace(algorithm_state=algorithm_state)
+        return state.replace(algorithm_state=algorithm_state), aux
 
     def set_opponents(
         self,

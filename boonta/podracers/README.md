@@ -61,7 +61,7 @@ All three podracers take a hook, `pit`. It defaults to doing nothing, and `None`
 A `pit` is a [`Pit`](podracer.py) with three methods, like an algorithm that acts on the environment instead of the agent:
 
 - `init(key, state)` returns the pit's own state, built from the podracer's starting state. The podracer keeps it in `state.pit_state`, replicated. The default returns `None`.
-- `update(pit_state, key, trajectory, algorithm_state)` learns from the rollout and returns the new pit state. It fires after every `algorithm.update`, with the trajectory that update trained on and the updated algorithm state. It never touches the environment. On `quadinaros` the trajectory is the sampled batch.
+- `update(pit_state, key, trajectory, algorithm_state, aux)` learns from the rollout and returns the new pit state. It fires after every `algorithm.update`, with the trajectory that update trained on, the updated algorithm state, and the `aux` dict returned by `algorithm.update`. It never touches the environment. On `quadinaros` the trajectory is the sampled batch.
 - `pit(key, state)` acts: it reads `state.pit_state` and rewrites the environment, such as a curriculum choosing the next level or a league seating an opponent. It fires once per update, at `init`, after every `update`, and after `evaluate` restarts the environment. It never sees trajectories. It may also rewrite `state.algorithm_state`, as the league does to restart a learner it just admitted. Since `evaluate` fires it again without an update in between, the call must give the same result when repeated.
 
 The pit state is replicated unless its own dataclass fields carry a tag, so a pit that keeps one value per environment tags that field `metadata={"partition_spec": P("data")}`.

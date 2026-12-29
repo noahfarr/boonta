@@ -288,7 +288,12 @@ class NeuPL(Pit):
         return state.replace(evaluated=evaluated), scores, counts
 
     def update(
-        self, state: NeuPLState, key: Key, trajectory: Trajectory, algorithm_state
+        self,
+        state: NeuPLState,
+        key: Key,
+        trajectory: Trajectory,
+        algorithm_state,
+        aux=None,
     ) -> NeuPLState:
         evaluation_key, sample_key = jax.random.split(key)
 

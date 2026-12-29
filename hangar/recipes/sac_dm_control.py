@@ -1,9 +1,12 @@
+from functools import partial
+
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
 from boonta import environments
+from boonta.curricula import ler
 from boonta.environments.wrappers import RecordEpisodeStatistics, TransformAction
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter, RunningNorm
@@ -84,7 +87,20 @@ def make(
         alpha_optimizer=optax.adam(alpha_learning_rate),
     )
 
-    agent, env, pit = instantiate(curriculum)(agent, env)
+    curriculum = instantiate(curriculum)
+    if curriculum.func is ler.make:
+        curriculum = partial(
+            curriculum,
+            learnability=ler.continuous_learnability(
+                policy=lambda state, obs: actor.apply(
+                    state.params, obs, temperature=1.0
+                ),
+                critic=lambda state, obs, actions: critic.apply(
+                    state.target_critic_params, obs, actions
+                ),
+            ),
+        )
+    agent, env, pit = curriculum(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     return {"algorithm": agent, "environment": env, "pit": pit}
 
@@ -162,5 +178,9 @@ recipe(
                 "sample_batch_size": 256,
             },
         },
+    },
+    curricula={
+        "per": {"": {}},
+        "ler": {"": {}},
     },
 )

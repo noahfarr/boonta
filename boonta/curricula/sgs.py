@@ -142,6 +142,7 @@ class SGS(Pit):
         key: Key,
         trajectory: Trajectory,
         algorithm_state: PyTree,
+        aux: PyTree = None,
     ) -> SGSState:
         episode_returns, level_indices, successes = self.score_episodes(
             state, trajectory

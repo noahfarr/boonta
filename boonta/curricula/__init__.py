@@ -2,7 +2,7 @@ from boonta.algorithms import Algorithm
 from boonta.podracers.podracer import Pit
 from boonta.utils.typing import Environment
 
-from . import league, neupl, plr, sgs
+from . import league, ler, neupl, per, plr, sgs
 from .curriculum import Curriculum
 
 
@@ -16,7 +16,9 @@ __all__ = [
     "Curriculum",
     "default",
     "league",
+    "ler",
     "neupl",
+    "per",
     "plr",
     "sgs",
 ]

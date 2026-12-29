@@ -300,6 +300,7 @@ class League(Pit):
         key: Key,
         trajectory: Trajectory,
         algorithm_state: VersusState,
+        aux: PyTree = None,
     ) -> LeagueState:
         num_learners = len(self.learners)
         live = algorithm_state.params

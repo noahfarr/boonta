@@ -109,7 +109,9 @@ class REPPO:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: REPPOState, key: Key, trajectory: Trajectory) -> REPPOState:
+    def update(
+        self, state: REPPOState, key: Key, trajectory: Trajectory
+    ) -> tuple[REPPOState, PyTree]:
         def bootstrap(
             state: REPPOState, trajectory: Trajectory, key: Key
         ) -> tuple[Array, Array]:
@@ -394,4 +396,4 @@ class REPPO:
             minibatch_fn, state, (minibatch_indices, minibatch_keys)
         )
 
-        return state
+        return state, {"target_values": target_values, "values": value}

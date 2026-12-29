@@ -138,7 +138,7 @@ class NeuralPopulation(Wrapper):
 
     def update(
         self, state: NeuralPopulationState, key: Key, trajectory: Trajectory
-    ) -> NeuralPopulationState:
+    ) -> tuple[NeuralPopulationState, PyTree]:
         strategy, opponent = (
             state.strategies[state.members],
             state.strategies[state.opponents],
@@ -146,8 +146,10 @@ class NeuralPopulation(Wrapper):
         trajectory = trajectory.replace(
             timesteps=self.conditioned(strategy, opponent, trajectory.timesteps),
         )
-        algorithm_state = self.algorithm.update(state.algorithm_state, key, trajectory)
-        return state.replace(algorithm_state=algorithm_state)
+        algorithm_state, aux = self.algorithm.update(
+            state.algorithm_state, key, trajectory
+        )
+        return state.replace(algorithm_state=algorithm_state), aux
 
     def unwrap(self, state: NeuralPopulationState) -> dict[str, tuple[object, PyTree]]:
         return {

@@ -138,11 +138,11 @@ class Anakin:
                 initial_carry=initial_carry,
                 carry=state.carry,
             )
-            algorithm_state = self.algorithm.update(
+            algorithm_state, aux = self.algorithm.update(
                 state.algorithm_state, update_key, trajectory
             )
             pit_state = self.pit.update(
-                state.pit_state, pit_key, trajectory, algorithm_state
+                state.pit_state, pit_key, trajectory, algorithm_state, aux
             )
             state = state.replace(algorithm_state=algorithm_state, pit_state=pit_state)
             return self.pit(call_key, state)

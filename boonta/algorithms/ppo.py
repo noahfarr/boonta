@@ -66,7 +66,9 @@ class PPO:
             {"log_prob": log_prob, "value": remove_feature_axis(value)},
         )
 
-    def update(self, state: PPOState, key: Key, trajectory: Trajectory) -> PPOState:
+    def update(
+        self, state: PPOState, key: Key, trajectory: Trajectory
+    ) -> tuple[PPOState, PyTree]:
         def loss_fn(
             params: PyTree, observations: PyTree, actions: Array, aux: PyTree
         ) -> tuple[Array, tuple]:
@@ -206,6 +208,11 @@ class PPO:
             self.gamma,
             self.gae_lambda,
         )
+        aux = {
+            "advantages": advantages,
+            "returns": returns,
+            "values": trajectory.aux["value"],
+        }
         if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
@@ -228,4 +235,4 @@ class PPO:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state
+        return state, aux

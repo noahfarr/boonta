@@ -126,7 +126,7 @@ class EGGROLL:
 
     def update(
         self, state: EGGROLLState, key: Key, trajectory: Trajectory
-    ) -> EGGROLLState:
+    ) -> tuple[EGGROLLState, PyTree]:
         rewards = trajectory.rewards.astype(jnp.float32)
         done = trajectory.next_dones
         alive = jnp.concatenate(
@@ -149,8 +149,11 @@ class EGGROLL:
                 "eggroll/fitness_max": fitness.max(),
             }
         )
-        return state.replace(
-            generation=state.generation + 1,
-            params=optax.apply_updates(state.params, updates),
-            optimizer_state=optimizer_state,
+        return (
+            state.replace(
+                generation=state.generation + 1,
+                params=optax.apply_updates(state.params, updates),
+                optimizer_state=optimizer_state,
+            ),
+            {},
         )

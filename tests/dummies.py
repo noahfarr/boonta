@@ -269,7 +269,7 @@ class Probe:
             {"version": jnp.full((num_envs,), state.version)},
         )
 
-    def update(self, state, key, trajectory) -> ProbeState:
+    def update(self, state, key, trajectory) -> tuple[ProbeState, dict]:
         logs = {
             "probe/version": state.version,
             "probe/observed": jnp.mean(trajectory.observations),
@@ -282,7 +282,7 @@ class Probe:
                 "probe/width": jnp.float32(width),
             }
         lox.log(logs)
-        return state.replace(version=state.version + 1.0)
+        return state.replace(version=state.version + 1.0), {}
 
 
 def demonstrations(environment, key: jax.Array, num_episodes: int) -> Trajectory:

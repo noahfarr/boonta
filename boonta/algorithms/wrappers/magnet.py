@@ -43,7 +43,7 @@ class Magnet(Wrapper):
 
     def update(
         self, state: MagnetState, key: Key, trajectory: Trajectory
-    ) -> MagnetState:
+    ) -> tuple[MagnetState, PyTree]:
         magnet, _ = self.algorithm.network.apply(
             state.magnet_params, trajectory.observations, temperature=1.0
         )
@@ -56,7 +56,9 @@ class Magnet(Wrapper):
                 )
             )
         )
-        algorithm_state = self.algorithm.update(state.algorithm_state, key, trajectory)
+        algorithm_state, aux = self.algorithm.update(
+            state.algorithm_state, key, trajectory
+        )
         magnet_params = {
             **algorithm_state.params,
             "params": jax.tree.map(
@@ -65,6 +67,9 @@ class Magnet(Wrapper):
                 algorithm_state.params["params"],
             ),
         }
-        return state.replace(
-            algorithm_state=algorithm_state, magnet_params=magnet_params
+        return (
+            state.replace(
+                algorithm_state=algorithm_state, magnet_params=magnet_params
+            ),
+            aux,
         )

@@ -96,13 +96,13 @@ class RecurrentDQN:
 
     def update(
         self, state: RecurrentDQNState, key: Key, trajectory: Trajectory
-    ) -> RecurrentDQNState:
+    ) -> tuple[RecurrentDQNState, PyTree]:
         def loss_fn(
             params: PyTree,
             state: RecurrentDQNState,
             trajectory: Trajectory,
             key: Key,
-        ) -> tuple[Array, tuple[PyTree, Array]]:
+        ) -> tuple[Array, tuple[PyTree, Array, Array]]:
             (
                 observations,
                 next_observations,
@@ -181,7 +181,7 @@ class RecurrentDQN:
                     carry=carry,
                     variables=variables,
                 )
-            return loss, (variables, q_value)
+            return loss, (variables, q_value, td_error)
 
         state = state.replace(
             buffer_state=self.buffer.add(
@@ -200,8 +200,9 @@ class RecurrentDQN:
 
         def minibatch_fn(
             state: RecurrentDQNState, trajectory: Trajectory, key: Key
-        ) -> RecurrentDQNState:
-            (loss, (variables, q_value)), grads = jax.value_and_grad(
+        ) -> tuple[RecurrentDQNState, Array]:
+            _, batch_size, *_ = trajectory.rewards.shape
+            (loss, (variables, q_value, td_error)), grads = jax.value_and_grad(
                 loss_fn, has_aux=True, allow_int=True
             )(state.params, state, trajectory, key)
             updates, optimizer_state = self.optimizer.update(
@@ -232,7 +233,7 @@ class RecurrentDQN:
                 }
             )
 
-            return state
+            return state, jnp.abs(td_error).reshape(batch_size, -1).mean(axis=1)
 
         sample_key, update_key = jax.random.split(key)
         sample_keys = jax.random.split(sample_key, self.updates_per_step)
@@ -240,20 +241,26 @@ class RecurrentDQN:
 
         def draw(
             state: RecurrentDQNState, keys: tuple[Key, Key]
-        ) -> tuple[RecurrentDQNState, None]:
+        ) -> tuple[RecurrentDQNState, PyTree]:
             sample_key, update_key = keys
+            batch = self.buffer.sample(state.buffer_state, sample_key)
             timesteps, actions, aux = jax.tree.map(
                 lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                self.buffer.sample(state.buffer_state, sample_key).experience,
+                batch.experience,
             )
             trajectory = Trajectory(
                 timesteps=timesteps,
                 actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
                 aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
             )
-            return minibatch_fn(state, trajectory, update_key), None
+            state, td_error = minibatch_fn(state, trajectory, update_key)
+            aux = {"batch": batch, "td_error": td_error, "trajectory": trajectory}
+            return state, aux
 
-        updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
-        return conditional_update(
-            updated, state, self.buffer.can_sample(state.buffer_state)
+        updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
+        return (
+            conditional_update(
+                updated, state, self.buffer.can_sample(state.buffer_state)
+            ),
+            aux,
         )

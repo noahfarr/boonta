@@ -46,7 +46,9 @@ class BC:
         dist = self.network.apply(state.params, timestep.obs, temperature=temperature)
         return state, carry, dist.sample(seed=key), {}
 
-    def update(self, state: BCState, key: Key, trajectory: Trajectory) -> BCState:
+    def update(
+        self, state: BCState, key: Key, trajectory: Trajectory
+    ) -> tuple[BCState, PyTree]:
         del key
         observations, actions, aux = jax.tree.map(
             lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
@@ -100,4 +102,4 @@ class BC:
             **variables,
             "params": optax.apply_updates(state.params["params"], updates),
         }
-        return state.replace(params=params, optimizer_state=optimizer_state)
+        return state.replace(params=params, optimizer_state=optimizer_state), {}

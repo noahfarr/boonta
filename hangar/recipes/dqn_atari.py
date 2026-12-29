@@ -1,9 +1,12 @@
+from functools import partial
+
 import flax.linen as nn
 import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
 from boonta import environments
+from boonta.curricula import ler
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
@@ -34,14 +37,12 @@ def make(
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
 
-    epsilon_schedule = log_schedule(
-        optax.linear_schedule(
-            exploration_start,
-            exploration_end,
-            int(num_steps * exploration_fraction),
-        ),
-        "exploration/epsilon",
+    schedule = optax.linear_schedule(
+        exploration_start,
+        exploration_end,
+        int(num_steps * exploration_fraction),
     )
+    epsilon_schedule = log_schedule(schedule, "exploration/epsilon")
 
     network = Network(
         feature_extractor=FeatureExtractor(
@@ -102,7 +103,17 @@ def make(
         ),
     )
 
-    agent, env, pit = instantiate(curriculum)(agent, env)
+    curriculum = instantiate(curriculum)
+    if curriculum.func is ler.make:
+        curriculum = partial(
+            curriculum,
+            learnability=ler.discrete_learnability(
+                policy=lambda state, obs: network.apply(
+                    state.target_params, obs, temperature=schedule(state.step)
+                ),
+            ),
+        )
+    agent, env, pit = curriculum(agent, env)
     env = RecordEpisodeStatistics(env, gamma=algorithm.gamma)
     return {"algorithm": agent, "environment": env, "pit": pit}
 
@@ -192,5 +203,9 @@ recipe(
                 "sample_batch_size": 64,
             },
         },
+    },
+    curricula={
+        "per": {"": {}},
+        "ler": {"": {}},
     },
 )

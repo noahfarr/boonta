@@ -249,6 +249,7 @@ class PLR(Pit):
         key: Key,
         trajectory: Trajectory,
         algorithm_state: PyTree,
+        aux: PyTree = None,
     ) -> LevelBuffer:
         values = trajectory.aux["value"]
         advantages, _ = generalized_advantage_estimator(

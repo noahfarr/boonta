@@ -128,7 +128,7 @@ class FlowGRPO:
 
     def update(
         self, state: FlowGRPOState, key: Key, trajectory: Trajectory
-    ) -> FlowGRPOState:
+    ) -> tuple[FlowGRPOState, PyTree]:
         num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
         num_denoising_steps = self.num_denoising_steps
@@ -256,4 +256,4 @@ class FlowGRPO:
             self.num_epochs,
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
-        return state
+        return state, {"advantages": advantages}

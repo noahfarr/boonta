@@ -82,7 +82,9 @@ class SAC:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: SACState, key: Key, trajectory: Trajectory) -> SACState:
+    def update(
+        self, state: SACState, key: Key, trajectory: Trajectory
+    ) -> tuple[SACState, PyTree]:
         def critic_loss_fn(
             critic_params: PyTree,
             state: SACState,
@@ -93,7 +95,7 @@ class SAC:
             terminations: Array,
             truncations: Array,
             key: Key,
-        ) -> tuple[Array, tuple[PyTree, Array]]:
+        ) -> tuple[Array, tuple[PyTree, Array, Array]]:
             alpha = jnp.exp(self.alpha.apply(state.alpha_params))
 
             dist = self.actor.apply(state.params, next_observations, temperature=1.0)
@@ -117,7 +119,7 @@ class SAC:
             q_value = remove_feature_axis(q_value)
             td_error = (q_value - target_q_value) * (1.0 - truncations)
             loss = 0.5 * (td_error**2).mean()
-            return loss, (variables, q_value)
+            return loss, (variables, q_value, td_error)
 
         def actor_loss_fn(
             params: PyTree,
@@ -178,8 +180,11 @@ class SAC:
             )
         )
 
-        def minibatch_fn(state: SACState, trajectory: Trajectory, key: Key) -> SACState:
+        def minibatch_fn(
+            state: SACState, trajectory: Trajectory, key: Key
+        ) -> tuple[SACState, Array]:
             critic_key, actor_key = jax.random.split(key)
+            num_steps, batch_size, *_ = trajectory.rewards.shape
             (
                 observations,
                 next_observations,
@@ -201,7 +206,7 @@ class SAC:
                 ),
             )
 
-            (critic_loss, (variables, q_value)), grads = jax.value_and_grad(
+            (critic_loss, (variables, q_value, td_error)), grads = jax.value_and_grad(
                 critic_loss_fn, has_aux=True, allow_int=True
             )(
                 state.critic_params,
@@ -291,26 +296,37 @@ class SAC:
                 }
             )
 
-            return state
+            return state, (
+                jnp.abs(td_error)
+                .mean(axis=0)
+                .reshape(num_steps, batch_size, -1)
+                .mean(axis=(0, 2))
+            )
 
         sample_key, update_key = jax.random.split(key)
         sample_keys = jax.random.split(sample_key, self.updates_per_step)
         update_keys = jax.random.split(update_key, self.updates_per_step)
 
-        def draw(state: SACState, keys: tuple[Key, Key]) -> tuple[SACState, None]:
+        def draw(state: SACState, keys: tuple[Key, Key]) -> tuple[SACState, PyTree]:
             sample_key, update_key = keys
+            batch = self.buffer.sample(state.buffer_state, sample_key)
             timesteps, actions, aux = jax.tree.map(
                 lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                self.buffer.sample(state.buffer_state, sample_key).experience,
+                batch.experience,
             )
             trajectory = Trajectory(
                 timesteps=timesteps,
                 actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
                 aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
             )
-            return minibatch_fn(state, trajectory, update_key), None
+            state, td_error = minibatch_fn(state, trajectory, update_key)
+            aux = {"batch": batch, "td_error": td_error, "trajectory": trajectory}
+            return state, aux
 
-        updated, _ = jax.lax.scan(draw, state, (sample_keys, update_keys))
-        return conditional_update(
-            updated, state, self.buffer.can_sample(state.buffer_state)
+        updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
+        return (
+            conditional_update(
+                updated, state, self.buffer.can_sample(state.buffer_state)
+            ),
+            aux,
         )

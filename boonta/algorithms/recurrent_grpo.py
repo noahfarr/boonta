@@ -75,7 +75,7 @@ class RecurrentGRPO:
 
     def update(
         self, state: RecurrentGRPOState, key: Key, trajectory: Trajectory
-    ) -> RecurrentGRPOState:
+    ) -> tuple[RecurrentGRPOState, PyTree]:
         num_steps, num_envs = trajectory.rewards.shape
 
         def loss_fn(
@@ -244,4 +244,4 @@ class RecurrentGRPO:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state
+        return state, {"advantages": advantages}

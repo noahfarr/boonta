@@ -185,10 +185,12 @@ class Sebulba:
     ):
         def update_fn(algorithm_state, pit_state, key, trajectory):
             algorithm_key, pit_key = jax.random.split(key)
-            algorithm_state = self.algorithm.update(
+            algorithm_state, aux = self.algorithm.update(
                 algorithm_state, algorithm_key, trajectory
             )
-            pit_state = self.pit.update(pit_state, pit_key, trajectory, algorithm_state)
+            pit_state = self.pit.update(
+                pit_state, pit_key, trajectory, algorithm_state, aux
+            )
             return algorithm_state, pit_state
 
         partition_spec = jax.tree.map(

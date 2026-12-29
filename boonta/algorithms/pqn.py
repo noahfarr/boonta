@@ -66,7 +66,9 @@ class PQN:
         action = dist.sample(seed=key)
         return state, carry, action, {"q_values": dist.preferences}
 
-    def update(self, state: PQNState, key: Key, trajectory: Trajectory) -> PQNState:
+    def update(
+        self, state: PQNState, key: Key, trajectory: Trajectory
+    ) -> tuple[PQNState, PyTree]:
         def loss_fn(
             params: PyTree,
             observations: PyTree,
@@ -172,4 +174,7 @@ class PQN:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state.replace(step=state.step + trajectory.rewards.size)
+        return (
+            state.replace(step=state.step + trajectory.rewards.size),
+            {"target_q_value": target_q_value},
+        )
