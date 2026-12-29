@@ -137,15 +137,16 @@ class Population(Wrapper):
         target: PyTree,
         mask: Array,
     ) -> PopulationState:
-        def apply(new, old):
-            if isinstance(old, BufferState):
-                return old.clear(mask)
-            if new is None:
-                return old
+        def apply(target, current):
+            if isinstance(current, BufferState):
+                return current.clear(mask)
+            if target is None:
+                return current
+            count, *_ = mask.shape
             return jnp.where(
-                mask.reshape((mask.shape[0], *(1,) * (old.ndim - 1))),
-                new,
-                old,
+                mask.reshape((count, *(1,) * (current.ndim - 1))),
+                target,
+                current,
             )
 
         algorithm_states = jax.tree.map(

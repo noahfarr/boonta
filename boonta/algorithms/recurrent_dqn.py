@@ -235,10 +235,10 @@ class RecurrentDQN:
             state, td_error = minibatch_fn(state, batch.trajectory, update_key)
             return state, {"batch": batch, "td_error": td_error}
 
-        next_state, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
+        new_state, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
         return (
             conditional_update(
-                next_state, state, self.buffer.can_sample(state.buffer_state)
+                new_state, state, self.buffer.can_sample(state.buffer_state)
             ),
             aux,
         )
