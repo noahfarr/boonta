@@ -239,12 +239,20 @@ def test_weighted_buffer_falls_back_cleanly_when_empty_or_all_zero():
     assert (np.asarray(sampled_zero.probabilities) > 0.0).all()
 
 
-def test_clear_resets_only_masked_population_members():
+def test_clear_empties_a_buffer_and_respects_population_masks():
     buffer = Buffer(max_size=64, batch_size=8, sequence_length=1, weight_exponent=0.6)
     s0 = fill(buffer, 6, rows=4)
     s1 = buffer.set_weights(fill(buffer, 8, rows=4), jnp.array([2]), jnp.array([50.0]))
+
+    emptied = buffer.clear(s1)
+    assert int(emptied.index) == 0
+    assert int(emptied.size) == 0
+    assert float(emptied.weights.max_value) == 1.0
+    assert float(emptied.weights.values.max()) == 0.0
+    assert float(emptied.weights.block_sums.max()) == 0.0
+
     stacked = jax.tree.map(lambda a, b: jnp.stack([a, b]), s0, s1)
-    cleared = stacked.clear(jnp.array([False, True]))
+    cleared = Buffer.clear(stacked, jnp.array([False, True]))
 
     assert int(cleared.index[0]) == int(s0.index)
     assert int(cleared.size[0]) == int(s0.size)

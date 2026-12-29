@@ -1,6 +1,5 @@
 import math
 from dataclasses import dataclass
-from typing import Self
 
 import jax
 import jax.numpy as jnp
@@ -20,17 +19,6 @@ class Weights:
     block_sums: Array
     max_value: Array
 
-    def clear(self, mask: Array) -> Self:
-        count, *_ = mask.shape
-        row_mask = mask.reshape((count, *(1,) * (self.values.ndim - 1)))
-        return self.replace(
-            values=jnp.where(row_mask, jnp.zeros_like(self.values), self.values),
-            block_sums=jnp.where(
-                row_mask, jnp.zeros_like(self.block_sums), self.block_sums
-            ),
-            max_value=jnp.where(mask, jnp.ones_like(self.max_value), self.max_value),
-        )
-
 
 @struct.dataclass(frozen=True)
 class BufferState:
@@ -40,13 +28,6 @@ class BufferState:
     index: Array
     size: Array
     weights: Weights | None = None
-
-    def clear(self, mask: Array) -> Self:
-        return self.replace(
-            index=jnp.where(mask, jnp.zeros_like(self.index), self.index),
-            size=jnp.where(mask, jnp.zeros_like(self.size), self.size),
-            weights=None if self.weights is None else self.weights.clear(mask),
-        )
 
 
 @struct.dataclass(frozen=True)
@@ -444,6 +425,42 @@ class Buffer:
                 block_sums=row_major(sums),
                 max_value=jnp.maximum(state.weights.max_value, jnp.max(scaled)),
             ),
+        )
+
+    @staticmethod
+    def clear(state: BufferState, mask: Array | None = None) -> BufferState:
+        if mask is None:
+            mask = jnp.ones_like(state.index, dtype=bool)
+        weights = None
+        if state.weights is not None:
+            row_mask = mask.reshape(
+                (*mask.shape, *(1,) * (state.weights.values.ndim - mask.ndim))
+            )
+            weights = Weights(
+                values=row_major(
+                    jnp.where(
+                        row_mask,
+                        jnp.zeros_like(state.weights.values),
+                        state.weights.values,
+                    )
+                ),
+                block_sums=row_major(
+                    jnp.where(
+                        row_mask,
+                        jnp.zeros_like(state.weights.block_sums),
+                        state.weights.block_sums,
+                    )
+                ),
+                max_value=jnp.where(
+                    mask,
+                    jnp.ones_like(state.weights.max_value),
+                    state.weights.max_value,
+                ),
+            )
+        return state.replace(
+            index=jnp.where(mask, jnp.zeros_like(state.index), state.index),
+            size=jnp.where(mask, jnp.zeros_like(state.size), state.size),
+            weights=weights,
         )
 
     def sample(self, state: BufferState, key: Key) -> Sample:
