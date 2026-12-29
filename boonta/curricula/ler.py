@@ -5,11 +5,11 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import lox
-from flashbax.buffers.prioritised_trajectory_buffer import PrioritisedTrajectoryBuffer
 
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers import Wrapper
+from boonta.buffers import ReplayBuffer
 from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree, conditional_update, remove_feature_axis
 from boonta.utils.typing import Environment
@@ -87,9 +87,10 @@ class LER(Wrapper):
     floor: float = 0.15
 
     def __post_init__(self):
-        assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
-            "LER requires an algorithm with a prioritised buffer."
-        )
+        assert (
+            isinstance(self.algorithm.buffer, ReplayBuffer)
+            and self.algorithm.buffer.weighted
+        ), "LER requires an algorithm with a weighted buffer (set priority_exponent)."
         if self.num_batches is not None:
             assert self.num_batches >= 1, (
                 f"Expected num_batches to be at least 1, got {self.num_batches}."
@@ -117,7 +118,8 @@ class LER(Wrapper):
     def update(self, state, key: Key, trajectory: Trajectory):
         update_key, score_key = jax.random.split(key)
         state, aux = self.algorithm.update(state, update_key, trajectory)
-        indices, trajectories = aux["batch"].indices, aux["trajectory"]
+        batch = aux["batch"]
+        indices, trajectories = batch.indices, batch.trajectory
         if self.num_batches is not None:
             indices, trajectories = jax.tree.map(
                 lambda leaf: leaf[-self.num_batches :],

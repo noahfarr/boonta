@@ -1,10 +1,7 @@
 # @package _global_
 
 buffer:
-  _target_: boonta.buffers.make_blockwise_buffer
+  _target_: boonta.buffers.ReplayBuffer
   max_size: ???
-  min_length_time_axis: ${eval:'max(2, ${buffer.sample_batch_size} // ${buffer.add_batch_size})'}
-  sample_batch_size: 512
-  add_batch_size: ${environment.num_envs}
-  sample_sequence_length: 2
-  period: 1
+  batch_size: 512
+  sequence_length: 1

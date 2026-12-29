@@ -38,9 +38,7 @@ class Wrapper:
     ) -> tuple[Any, PyTree, Array, PyTree]:
         return self.algorithm.step(state, carry, key, timestep, temperature)
 
-    def update(
-        self, state, key: Key, trajectory: Trajectory
-    ) -> tuple[Any, PyTree]:
+    def update(self, state, key: Key, trajectory: Trajectory) -> tuple[Any, PyTree]:
         return self.algorithm.update(state, key, trajectory)
 
     @property

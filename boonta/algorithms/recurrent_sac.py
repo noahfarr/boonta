@@ -10,13 +10,13 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
+from boonta.buffers import Buffer, BufferState
 from boonta.utils import (
     conditional_update,
-    remove_batch_axis,
     remove_feature_axis,
     remove_time_axis,
 )
-from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
+from boonta.utils.typing import Array, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
@@ -87,11 +87,7 @@ class RecurrentSAC:
             actor_optimizer_state=self.actor_optimizer.init(actor_params["params"]),
             critic_optimizer_state=self.critic_optimizer.init(critic_params["params"]),
             alpha_optimizer_state=self.alpha_optimizer.init(alpha_params["params"]),
-            buffer_state=self.buffer.init(
-                jax.tree.map(
-                    remove_batch_axis, (timestep, remove_time_axis(action), {})
-                )
-            ),
+            buffer_state=self.buffer.init(timestep, remove_time_axis(action)),
         )
 
         return state, carry
@@ -269,17 +265,7 @@ class RecurrentSAC:
             return loss, variables
 
         state = state.replace(
-            buffer_state=self.buffer.add(
-                state.buffer_state,
-                jax.tree.map(
-                    lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                    (
-                        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
-                        trajectory.actions,
-                        trajectory.aux,
-                    ),
-                ),
-            )
+            buffer_state=self.buffer.add(state.buffer_state, trajectory)
         )
 
         def minibatch_fn(
@@ -381,18 +367,8 @@ class RecurrentSAC:
         ) -> tuple[RecurrentSACState, PyTree]:
             sample_key, update_key = keys
             batch = self.buffer.sample(state.buffer_state, sample_key)
-            timesteps, actions, aux = jax.tree.map(
-                lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                batch.experience,
-            )
-            trajectory = Trajectory(
-                timesteps=timesteps,
-                actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
-                aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
-            )
-            state, td_error = minibatch_fn(state, trajectory, update_key)
-            aux = {"batch": batch, "td_error": td_error, "trajectory": trajectory}
-            return state, aux
+            state, td_error = minibatch_fn(state, batch.trajectory, update_key)
+            return state, {"batch": batch, "td_error": td_error}
 
         updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return (

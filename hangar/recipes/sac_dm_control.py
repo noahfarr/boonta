@@ -128,11 +128,11 @@ recipe(
             "max": 128,
             "center": "${algorithm.updates_per_step}",
         },
-        "buffer.sample_batch_size": {
+        "buffer.batch_size": {
             "distribution": "uniform_pow2",
             "min": 64,
             "max": 1024,
-            "center": "${buffer.sample_batch_size}",
+            "center": "${buffer.batch_size}",
         },
         "recipe.actor_learning_rate": {
             "distribution": "log_normal",
@@ -175,7 +175,7 @@ recipe(
             },
             "buffer": {
                 "max_size": 1_048_576,
-                "sample_batch_size": 256,
+                "batch_size": 256,
             },
         },
     },

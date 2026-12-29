@@ -233,14 +233,36 @@ def configure(algorithm, environment, *overrides):
 
 
 @pytest.mark.parametrize("num_devices, num_actors", [(3, 1), (2, 2)])
-def test_sebulba_sizes_the_replay_buffer_for_every_actor(num_devices, num_actors):
+def test_sebulba_sizes_the_replay_buffer_for_every_actor(
+    num_devices, num_actors, monkeypatch
+):
+    from dummies import Cue
+
+    from boonta import environments
+    from boonta.environments.spaces import Space
+
+    monkeypatch.setattr(
+        environments,
+        "make",
+        lambda **kwargs: Cue(Space((2,), jax.numpy.float32, -1.0, 1.0)),
+    )
     cfg = configure(
-        "dqn",
-        "gymnasium/atari/breakout",
+        "sac",
+        "mujoco_playground/dm_control_suite/cartpole_balance",
         "podracer=sebulba",
+        "environment.num_envs=6",
+        "++buffer.max_size=192",
+        "buffer.batch_size=6",
+        "algorithm.updates_per_step=1",
         f"mesh.num_devices={num_devices}",
     )
-    assert cfg.buffer.add_batch_size == num_actors * cfg.environment.num_envs
+    HydraConfig.instance().set_config(cfg)
+    podracer = recipes.make(cfg)
+    with jax.set_mesh(instantiate(cfg.mesh)):
+        state = podracer.init(jax.random.key(0))
+        rows, *_ = state.algorithm_state.buffer_state.timesteps.reward.shape
+        assert rows == num_actors * cfg.environment.num_envs
+        podracer.close(state)
 
 
 def shrink(cfg):
@@ -344,8 +366,12 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
 
     for name in ("per", "ler"):
         dqn_cfg = configure("dqn", "gymnasium/atari/breakout", f"curriculum={name}")
-        assert dqn_cfg.hydra.runtime.choices.recipe == f"dqn/gymnasium/atari/breakout/{name}"
-        assert dqn_cfg.buffer._target_ == "flashbax.make_prioritised_trajectory_buffer"
+        assert (
+            dqn_cfg.hydra.runtime.choices.recipe
+            == f"dqn/gymnasium/atari/breakout/{name}"
+        )
+        assert dqn_cfg.buffer._target_ == "boonta.buffers.ReplayBuffer"
+        assert dqn_cfg.buffer.priority_exponent is not None
         sac_cfg = configure(
             "sac",
             "mujoco_playground/dm_control_suite/cartpole_balance",
@@ -355,7 +381,8 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
             sac_cfg.hydra.runtime.choices.recipe
             == f"sac/mujoco_playground/dm_control_suite/cartpole_balance/{name}"
         )
-        assert sac_cfg.buffer._target_ == "flashbax.make_prioritised_trajectory_buffer"
+        assert sac_cfg.buffer._target_ == "boonta.buffers.ReplayBuffer"
+        assert sac_cfg.buffer.priority_exponent is not None
 
 
 @pytest.mark.parametrize("curriculum", ["per", "ler"])
@@ -378,8 +405,7 @@ def test_prioritised_replay_curricula_build_and_train_sac_recipe(
         f"curriculum={curriculum}",
         "environment.num_envs=8",
         "++buffer.max_size=128",
-        "buffer.sample_batch_size=8",
-        "buffer.device=cpu",
+        "buffer.batch_size=8",
         "algorithm.updates_per_step=1",
         "mesh.num_devices=1",
     )
@@ -405,8 +431,7 @@ def test_prioritised_replay_curricula_build_and_train_dqn_atari(curriculum):
         f"curriculum={curriculum}",
         "environment.num_envs=4",
         "++buffer.max_size=64",
-        "buffer.sample_batch_size=4",
-        "buffer.device=cpu",
+        "buffer.batch_size=4",
         "algorithm.updates_per_step=1",
         "mesh.num_devices=1",
     )

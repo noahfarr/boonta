@@ -3,11 +3,11 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 import lox
-from flashbax.buffers.prioritised_trajectory_buffer import PrioritisedTrajectoryBuffer
 
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers import Wrapper
+from boonta.buffers import ReplayBuffer
 from boonta.podracers.podracer import Pit
 from boonta.utils import Key, conditional_update
 from boonta.utils.typing import Environment
@@ -18,9 +18,10 @@ class PER(Wrapper):
     epsilon: float = 1e-6
 
     def __post_init__(self):
-        assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
-            "PER requires an algorithm with a prioritised buffer."
-        )
+        assert (
+            isinstance(self.algorithm.buffer, ReplayBuffer)
+            and self.algorithm.buffer.weighted
+        ), "PER requires an algorithm with a weighted buffer (set priority_exponent)."
         assert self.epsilon >= 0.0, (
             f"Expected epsilon to be at least 0, got {self.epsilon}."
         )

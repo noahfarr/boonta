@@ -164,10 +164,11 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 12 * podracer.batch_size)
 
-    experience = state.algorithm_state.buffer_state.experience
-    for leaf in jax.tree.leaves(experience):
+    buffer_state = state.algorithm_state.buffer_state
+    storage = (buffer_state.timesteps, buffer_state.actions, buffer_state.aux)
+    for leaf in jax.tree.leaves(storage):
         assert zoo.shards_as(leaf, P("data"))
-    leaf, *_ = jax.tree.leaves(experience)
+    leaf, *_ = jax.tree.leaves(storage)
     _, time, *_ = leaf.shape
 
     text = (

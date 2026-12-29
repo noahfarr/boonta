@@ -42,7 +42,7 @@ It builds the run's podracer and measures its three programs: `init`, `train` fo
 | `artifact` | `checkpoint`, `video` (plays the first environment greedily at each artifact and draws it as an MP4; needs an environment with `render`), `transcript` | none |
 | `torso`, `stack` | recurrent network parts | picked by the recipes that build a stack |
 | `environment/auto_reset` | `same_step`, `optimistic` | picked by each JAX environment config; environments that reset themselves have none |
-| `buffer` | `transition`, `trajectory`, `episode`, `prioritised_episode` (the last two need `buffer.sample_sequence_length`) | set by the replay algorithms |
+| `buffer` | `transition`, `trajectory`, `prioritised_transition` | set by the replay algorithms |
 | `curriculum` | `default`, and `plr` where a recipe tunes it for the environment | `default` |
 | `intrinsic_reward` | `none`, `rnd`, on recipes that take it (PPO on MinAtar) | `none` |
 | `dataset` | offline datasets (`minari/mujoco/expert`, `kinetix/offline_m`, `kinetix/offline_s`, `fineweb`); `podracer.buffer_size` below the dataset's size streams it in buffers of that many samples | none |

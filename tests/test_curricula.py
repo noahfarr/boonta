@@ -3,8 +3,6 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from types import SimpleNamespace
-
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
@@ -921,7 +919,6 @@ def build_sac_league(num_envs: int):
         critic=zoo.critics(),
         alpha=Parameter(),
         buffer=zoo.transitions(
-            envs_per_learner,
             capacity=16 * envs_per_learner,
             batch_size=2 * envs_per_learner,
         ),
@@ -1013,8 +1010,8 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
     state = podracer.init(jax.random.key(0))
     state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
     before = state.algorithm_state.algorithm_states
-    assert int(before.buffer_state.current_index[0]) > 0
-    assert int(before.buffer_state.current_index[1]) > 0
+    assert int(before.buffer_state.index[0]) > 0
+    assert int(before.buffer_state.index[1]) > 0
 
     diverged = before.replace(
         critic_params=jax.tree.map(
@@ -1037,9 +1034,9 @@ def test_main_exploiter_reset_clones_full_target_state_and_empties_buffers():
         jax.tree.leaves(jax.tree.map(lambda x: x[1], after.critic_params)),
     ):
         np.testing.assert_allclose(np.asarray(exploiter), np.asarray(main), atol=1e-6)
-    assert int(after.buffer_state.current_index[1]) == 0
-    assert not bool(after.buffer_state.is_full[1])
-    assert bool(after.buffer_state.is_full[0])
+    assert int(after.buffer_state.index[1]) == 0
+    assert int(after.buffer_state.size[1]) == 0
+    assert int(after.buffer_state.size[0]) > 0
     podracer.close(state)
 
 
@@ -1317,8 +1314,7 @@ def test_neupl_config_instantiates_the_curriculum():
 
 
 def _prioritised_sac(num_envs=8, batch_size=8):
-    import flashbax
-
+    from boonta.buffers import ReplayBuffer
     from boonta.networks.layers import Identity
 
     actor = Network(
@@ -1338,15 +1334,12 @@ def _prioritised_sac(num_envs=8, batch_size=8):
             axis_size=2,
         )([nn.Dense(16), nn.relu, nn.Dense(1)]),
     )
-    buffer = flashbax.make_prioritised_trajectory_buffer(
-        max_length_time_axis=32,
-        min_length_time_axis=2,
-        sample_batch_size=batch_size,
-        add_batch_size=num_envs,
-        sample_sequence_length=2,
-        period=1,
+    buffer = ReplayBuffer(
+        max_size=32 * num_envs,
+        batch_size=batch_size,
+        sequence_length=1,
+        min_size=num_envs,
         priority_exponent=0.6,
-        device="cpu",
     )
     return SAC(
         actor=actor,
@@ -1364,23 +1357,19 @@ def _prioritised_sac(num_envs=8, batch_size=8):
 
 
 def _prioritised_dqn(num_envs=8, batch_size=8):
-    import flashbax
-
+    from boonta.buffers import ReplayBuffer
     from boonta.networks import EpsilonGreedy
 
     network = Network(
         feature_extractor=FeatureExtractor(observation_extractor=nn.Dense(16)),
         head=EpsilonGreedy(nn.Dense(2)),
     )
-    buffer = flashbax.make_prioritised_trajectory_buffer(
-        max_length_time_axis=32,
-        min_length_time_axis=2,
-        sample_batch_size=batch_size,
-        add_batch_size=num_envs,
-        sample_sequence_length=2,
-        period=1,
+    buffer = ReplayBuffer(
+        max_size=32 * num_envs,
+        batch_size=batch_size,
+        sequence_length=1,
+        min_size=num_envs,
         priority_exponent=0.6,
-        device="cpu",
     )
     return DQN(
         network=network,
@@ -1422,18 +1411,11 @@ def _dqn_learnability(algorithm):
     ],
 )
 def test_experience_replay_requires_a_prioritised_buffer(make, kwargs):
-    from boonta.buffers import make_blockwise_buffer
+    from boonta.buffers import ReplayBuffer
 
     sac = _prioritised_sac()
-    sac.buffer = make_blockwise_buffer(
-        max_length_time_axis=32,
-        min_length_time_axis=2,
-        sample_batch_size=8,
-        add_batch_size=8,
-        sample_sequence_length=2,
-        period=1,
-    )
-    with pytest.raises(AssertionError, match="prioritised buffer"):
+    sac.buffer = ReplayBuffer(max_size=256, batch_size=8, sequence_length=1)
+    with pytest.raises(AssertionError, match="weighted buffer"):
         make(sac, SameStepAutoReset(Dial(), 8), **kwargs)
 
 
@@ -1544,9 +1526,7 @@ def test_ler_slices_update_aux_to_num_batches(num_batches, expected):
     _, timestep = env.init(jax.random.key(0))
     state, _ = wrapped.init(jax.random.key(1), timestep)
     timesteps = jax.tree.map(lambda leaf: jnp.stack([leaf, leaf]), timestep)
-    trajectory = Trajectory(
-        timesteps=timesteps, actions=jnp.zeros((1, 8, 1)), aux={}
-    )
+    trajectory = Trajectory(timesteps=timesteps, actions=jnp.zeros((1, 8, 1)), aux={})
     jaxpr = jax.make_jaxpr(wrapped.update)(state, jax.random.key(2), trajectory)
     scan_lengths = [
         eqn.params["length"] for eqn in jaxpr.eqns if eqn.primitive.name == "scan"
