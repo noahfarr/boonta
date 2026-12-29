@@ -6,7 +6,7 @@ from boonta.utils.typing import Array
 from .trajectory import Trajectory
 
 
-def _compose(
+def _combine(
     previous: tuple[Array, Array], current: tuple[Array, Array]
 ) -> tuple[Array, Array]:
     previous_discount, previous_value = previous
@@ -42,11 +42,8 @@ def generalized_advantage_estimator(
     discounts = gamma * gae_lambda * c * not_terminated * not_truncated
 
     _, advantages = jax.lax.associative_scan(
-        _compose,
-        (discounts[::-1], deltas[::-1]),
-        axis=0,
+        _combine, (discounts, deltas), reverse=True, axis=0
     )
-    advantages = advantages[::-1]
     return advantages, advantages + values
 
 
@@ -90,11 +87,9 @@ def q_lambda(
     )
 
     cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
-        _compose,
-        (discounts[::-1], terms[::-1]),
-        axis=0,
+        _combine, (discounts, terms), reverse=True, axis=0
     )
-    return (cumulative_terms + cumulative_discounts * bootstrap)[::-1]
+    return cumulative_terms + cumulative_discounts * bootstrap
 
 
 def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Array:
@@ -117,8 +112,6 @@ def soft_td_lambda(trajectory: Trajectory, gamma: float, td_lambda: float) -> Ar
     )
 
     cumulative_discounts, cumulative_terms = jax.lax.associative_scan(
-        _compose,
-        (discounts[::-1], terms[::-1]),
-        axis=0,
+        _combine, (discounts, terms), reverse=True, axis=0
     )
-    return (cumulative_terms + cumulative_discounts * value[-1])[::-1]
+    return cumulative_terms + cumulative_discounts * value[-1]

@@ -82,7 +82,7 @@ class RND(Wrapper):
         errors = errors.astype(dtype)
         discounts = jnp.full_like(errors, self.intrinsic_gamma)
 
-        def compose(
+        def combine(
             previous: tuple[Array, Array], current: tuple[Array, Array]
         ) -> tuple[Array, Array]:
             previous_discount, previous_return = previous
@@ -90,7 +90,7 @@ class RND(Wrapper):
             return discount * previous_discount, discount * previous_return + error
 
         cumulative_discounts, cumulative_errors = jax.lax.associative_scan(
-            compose, (discounts, errors), axis=0
+            combine, (discounts, errors), axis=0
         )
         returns = (
             cumulative_errors
