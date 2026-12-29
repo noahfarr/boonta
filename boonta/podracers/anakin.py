@@ -91,7 +91,7 @@ class Anakin:
         )
 
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
-    @lox.spool
+    @partial(lox.spool, unify=True)
     @partial(lox.strip, tags=["evaluation"])
     def train(self, state: AnakinState, key: Key, num_steps: int) -> AnakinState:
         num_updates = num_steps // self.batch_size

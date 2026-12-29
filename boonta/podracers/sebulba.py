@@ -175,7 +175,7 @@ class Sebulba:
         self.threads, self.parameters, self.rollouts = [], [], []
 
     @partial(jax.jit, static_argnums=0)
-    @lox.spool
+    @partial(lox.spool, unify=True)
     def update(
         self,
         algorithm_state: PyTree,
@@ -326,6 +326,10 @@ class Sebulba:
                     (actor_state, trajectory), log = self.unroll(
                         actor_state, jax.random.fold_in(key, rollout)
                     )
+                    log, rollout_steps = jax.device_put(
+                        (log, actor_state.step - initial_step),
+                        NamedSharding(mesh, P()),
+                    )
                     rollouts.put(
                         (
                             version,
@@ -333,8 +337,8 @@ class Sebulba:
                                 algorithm_state=None, pit_state=None, step=None
                             ),
                             trajectory,
-                            jax.device_put(log, NamedSharding(mesh, P())),
-                            actor_state.step - initial_step,
+                            log,
+                            rollout_steps,
                         )
                     )
             except BaseException as error:
@@ -402,7 +406,7 @@ class Sebulba:
                     ]
                 )
                 trajectory = Trajectory(timesteps, actions, aux, initial_carry, carry)
-                step = step + sum(jax.device_get(rollout_steps))
+                step = sum(rollout_steps, step)
                 update_key = jax.device_put(
                     jax.random.fold_in(learner_key, update), NamedSharding(mesh, P())
                 )

@@ -11,7 +11,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers import Wrapper
 from boonta.buffer import Buffer
 from boonta.podracers.podracer import Pit
-from boonta.utils import Array, Key, PyTree, conditional_update, remove_feature_axis
+from boonta.utils import Array, Key, PyTree, remove_feature_axis
 from boonta.utils.typing import Environment
 
 
@@ -117,35 +117,40 @@ class LER(Wrapper):
     def update(self, state, key: Key, trajectory: Trajectory):
         update_key, score_key = jax.random.split(key)
         state, aux = self.algorithm.update(state, update_key, trajectory)
-        batch = aux["batch"]
-        indices, trajectories = batch.indices, batch.trajectory
-        if self.num_batches is not None:
-            indices, trajectories = jax.tree.map(
-                lambda leaf: leaf[-self.num_batches :],
-                (indices, trajectories),
-            )
-        num_batches, *_ = indices.shape
-        keys = jax.random.split(score_key, num_batches)
 
-        def refresh(buffer_state, step):
-            batch_indices, batch_trajectory, batch_key = step
-            scores = self.learnability(state, batch_trajectory, batch_key)
-            priorities = self.priorities(scores)
-            lox.log({"ler/score": scores.mean(), "ler/priority": priorities.mean()})
-            return (
-                self.algorithm.buffer.set_weights(
-                    buffer_state, batch_indices, priorities
-                ),
-                None,
-            )
+        def update_weights(buffer_state):
+            batch = aux["batch"]
+            indices, trajectories = batch.indices, batch.trajectory
+            if self.num_batches is not None:
+                indices, trajectories = jax.tree.map(
+                    lambda leaf: leaf[-self.num_batches :],
+                    (indices, trajectories),
+                )
+            num_batches, *_ = indices.shape
+            keys = jax.random.split(score_key, num_batches)
 
-        new_buffer_state, _ = jax.lax.scan(
-            refresh, state.buffer_state, (indices, trajectories, keys)
-        )
-        buffer_state = conditional_update(
-            new_buffer_state,
-            state.buffer_state,
+            def refresh(buffer_state, step):
+                batch_indices, batch_trajectory, batch_key = step
+                scores = self.learnability(state, batch_trajectory, batch_key)
+                priorities = self.priorities(scores)
+                lox.log({"ler/score": scores.mean(), "ler/priority": priorities.mean()})
+                return (
+                    self.algorithm.buffer.set_weights(
+                        buffer_state, batch_indices, priorities
+                    ),
+                    None,
+                )
+
+            buffer_state, _ = jax.lax.scan(
+                refresh, buffer_state, (indices, trajectories, keys)
+            )
+            return buffer_state
+
+        buffer_state = jax.lax.cond(
             self.algorithm.buffer.can_sample(state.buffer_state),
+            update_weights,
+            lambda buffer_state: buffer_state,
+            state.buffer_state,
         )
         return state.replace(buffer_state=buffer_state), aux
 

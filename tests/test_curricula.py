@@ -1528,10 +1528,18 @@ def test_ler_slices_update_aux_to_num_batches(num_batches, expected):
     timesteps = jax.tree.map(lambda leaf: jnp.stack([leaf, leaf]), timestep)
     trajectory = Trajectory(timesteps=timesteps, actions=jnp.zeros((1, 8, 1)), aux={})
     jaxpr = jax.make_jaxpr(wrapped.update)(state, jax.random.key(2), trajectory)
-    scan_lengths = [
-        eqn.params["length"] for eqn in jaxpr.eqns if eqn.primitive.name == "scan"
-    ]
-    assert scan_lengths[-1] == expected
+
+    def scan_lengths(closed_jaxpr):
+        lengths = []
+        for eqn in closed_jaxpr.eqns:
+            if eqn.primitive.name == "scan":
+                lengths.append(eqn.params["length"])
+            elif eqn.primitive.name == "cond":
+                for branch in eqn.params["branches"]:
+                    lengths.extend(scan_lengths(branch))
+        return lengths
+
+    assert scan_lengths(jaxpr)[-1] == expected
 
 
 @pytest.mark.parametrize(
@@ -1573,6 +1581,52 @@ def test_per_and_ler_train_on_sebulba(make, prefix, needs_learnability):
         assert np.isfinite(np.asarray(logs[f"{prefix}/score"])).all()
         assert np.isfinite(np.asarray(logs[f"{prefix}/priority"])).all()
         podracer.evaluate(state, jax.random.key(2), 4 * 8)
+        podracer.close(state)
+
+
+@pytest.mark.parametrize(
+    "make,prefix,needs_learnability",
+    [(per.make, "per", False), (ler.make, "ler", True)],
+)
+def test_per_and_ler_skip_weight_updates_during_warmup(
+    make, prefix, needs_learnability
+):
+    from dataclasses import replace
+
+    from boonta.podracers import sebulba
+
+    num_actors = max(1, jax.device_count() - 1)
+    env = RecordEpisodeStatistics(SameStepAutoReset(Dial(), 8), gamma=0.99)
+    algo = _prioritised_sac(num_envs=num_actors * 8, batch_size=8)
+    algo.buffer = replace(algo.buffer, min_size=2 * num_actors * 8)
+    score_calls = []
+
+    def learnability(state, trajectory, key):
+        jax.debug.callback(lambda: score_calls.append(1))
+        return _sac_learnability(algo)(state, trajectory, key)
+
+    extra = {"learnability": learnability} if needs_learnability else {}
+    algo, env, pit = make(algo, env, **extra)
+    podracer = sebulba.Sebulba(algo, env, rollout_length=1, pit=pit)
+    with jax.set_mesh(mesh(1)):
+        state = podracer.init(jax.random.key(0))
+        state, warmup_logs = podracer.train(
+            state, jax.random.key(1), 1 * podracer.batch_size
+        )
+        jax.effects_barrier()
+        assert not score_calls
+        assert np.isnan(np.asarray(warmup_logs[f"{prefix}/score"])).all()
+        assert np.isnan(np.asarray(warmup_logs[f"{prefix}/priority"])).all()
+
+        state, trained_logs = podracer.train(
+            state, jax.random.key(2), 2 * podracer.batch_size
+        )
+        jax.effects_barrier()
+        if needs_learnability:
+            assert len(score_calls) == 2
+        assert np.isfinite(np.asarray(trained_logs[f"{prefix}/score"])).all()
+        assert np.isfinite(np.asarray(trained_logs[f"{prefix}/priority"])).all()
+        assert int(state.step) == 3 * podracer.batch_size
         podracer.close(state)
 
 
