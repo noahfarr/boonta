@@ -11,7 +11,7 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
-from boonta.target_estimators import generalized_advantage_estimator
+from boonta.target_estimators import combine, generalized_advantage_estimator
 from boonta.utils import EMA, Array, Key, PyTree, remove_feature_axis
 
 from .wrapper import Wrapper, WrapperState
@@ -81,14 +81,6 @@ class RND(Wrapper):
         dtype = jnp.result_type(errors, state.intrinsic_returns, jnp.float32)
         errors = errors.astype(dtype)
         discounts = jnp.full_like(errors, self.intrinsic_gamma)
-
-        def combine(
-            previous: tuple[Array, Array], current: tuple[Array, Array]
-        ) -> tuple[Array, Array]:
-            previous_discount, previous_return = previous
-            discount, error = current
-            return discount * previous_discount, discount * previous_return + error
-
         cumulative_discounts, cumulative_errors = jax.lax.associative_scan(
             combine, (discounts, errors), axis=0
         )
