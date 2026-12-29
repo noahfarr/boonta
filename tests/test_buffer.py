@@ -9,7 +9,7 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Trajectory
-from boonta.buffers import ReplayBuffer, importance_weights
+from boonta.buffer import Buffer, importance_weights
 
 ROWS, TIME, LENGTH, BATCH = 2, 32, 3, 256
 
@@ -21,7 +21,7 @@ class Step:
 
 
 def build(priority_exponent=None):
-    return ReplayBuffer(
+    return Buffer(
         max_size=ROWS * TIME,
         batch_size=BATCH,
         sequence_length=LENGTH,
@@ -85,7 +85,7 @@ def test_a_full_buffer_never_wraps_past_the_write_head(
 
 
 def test_storage_is_zero_initialized_and_unweighted_allocates_no_priorities():
-    uniform = ReplayBuffer(max_size=64, batch_size=8, sequence_length=1)
+    uniform = Buffer(max_size=64, batch_size=8, sequence_length=1)
     uniform_state = uniform.init(
         Step(jnp.ones((4,), bool), jnp.ones((4,), jnp.float32)),
         jnp.ones((4,), jnp.int32),
@@ -96,7 +96,7 @@ def test_storage_is_zero_initialized_and_unweighted_allocates_no_priorities():
     for leaf in jax.tree.leaves((uniform_state.timesteps, uniform_state.actions)):
         np.testing.assert_array_equal(np.asarray(leaf), 0)
 
-    weighted = ReplayBuffer(
+    weighted = Buffer(
         max_size=64, batch_size=8, sequence_length=1, priority_exponent=0.6
     )
     weighted_state = weighted.init(
@@ -123,7 +123,7 @@ def test_every_new_start_gets_the_maximum_priority():
 
 
 def test_set_priorities_biases_sampling_and_matches_distribution():
-    buffer = ReplayBuffer(
+    buffer = Buffer(
         max_size=ROWS * TIME,
         batch_size=4096,
         sequence_length=1,
@@ -148,7 +148,7 @@ def test_weighted_buffer_has_zero_drift_and_never_samples_unwritten_slots(
     sequence_length, rollout_length
 ):
     rows, time, batch_size = 16, 128, 64
-    buffer = ReplayBuffer(
+    buffer = Buffer(
         max_size=rows * time,
         batch_size=batch_size,
         sequence_length=sequence_length,
@@ -226,9 +226,7 @@ def test_weighted_buffer_has_zero_drift_and_never_samples_unwritten_slots(
 
 
 def test_weighted_buffer_falls_back_cleanly_when_empty_or_all_zero():
-    buffer = ReplayBuffer(
-        max_size=64, batch_size=8, sequence_length=2, priority_exponent=0.6
-    )
+    buffer = Buffer(max_size=64, batch_size=8, sequence_length=2, priority_exponent=0.6)
     empty = buffer.init(
         Step(jnp.ones((4,), bool), jnp.zeros((4,), jnp.float32)),
         jnp.zeros((4,), jnp.int32),
@@ -250,9 +248,7 @@ def test_weighted_buffer_falls_back_cleanly_when_empty_or_all_zero():
 
 
 def test_clear_resets_only_masked_population_members():
-    buffer = ReplayBuffer(
-        max_size=64, batch_size=8, sequence_length=1, priority_exponent=0.6
-    )
+    buffer = Buffer(max_size=64, batch_size=8, sequence_length=1, priority_exponent=0.6)
     s0 = fill(buffer, 6, rows=4)
     s1 = buffer.set_priorities(
         fill(buffer, 8, rows=4), jnp.array([2]), jnp.array([50.0])
@@ -282,7 +278,7 @@ def test_blockwise_buffer_samples_contiguous_sequences_within_each_row_block(
     priority_exponent, batch_size
 ):
     rows, time = 4, 16
-    buffer = ReplayBuffer(
+    buffer = Buffer(
         max_size=rows * time,
         batch_size=batch_size,
         sequence_length=LENGTH,
@@ -351,7 +347,7 @@ def test_weighted_buffer_shards_with_its_environments_and_matches_single_device(
                 head=EpsilonGreedy(nn.Dense(num_actions(corridor()))),
             ),
             exploration_schedule=explore(num_envs * 100),
-            buffer=ReplayBuffer(
+            buffer=Buffer(
                 max_size=4096,
                 batch_size=64,
                 sequence_length=1,

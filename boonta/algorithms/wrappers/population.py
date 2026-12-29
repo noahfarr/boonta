@@ -6,7 +6,7 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
-from boonta.buffers import BufferState
+from boonta.buffer import BufferState
 from boonta.utils import Array, Key, PyTree, get_partition_spec
 
 from .wrapper import Wrapper

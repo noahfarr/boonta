@@ -1314,7 +1314,7 @@ def test_neupl_config_instantiates_the_curriculum():
 
 
 def _prioritised_sac(num_envs=8, batch_size=8):
-    from boonta.buffers import ReplayBuffer
+    from boonta.buffer import Buffer
     from boonta.networks.layers import Identity
 
     actor = Network(
@@ -1334,7 +1334,7 @@ def _prioritised_sac(num_envs=8, batch_size=8):
             axis_size=2,
         )([nn.Dense(16), nn.relu, nn.Dense(1)]),
     )
-    buffer = ReplayBuffer(
+    buffer = Buffer(
         max_size=32 * num_envs,
         batch_size=batch_size,
         sequence_length=1,
@@ -1357,14 +1357,14 @@ def _prioritised_sac(num_envs=8, batch_size=8):
 
 
 def _prioritised_dqn(num_envs=8, batch_size=8):
-    from boonta.buffers import ReplayBuffer
+    from boonta.buffer import Buffer
     from boonta.networks import EpsilonGreedy
 
     network = Network(
         feature_extractor=FeatureExtractor(observation_extractor=nn.Dense(16)),
         head=EpsilonGreedy(nn.Dense(2)),
     )
-    buffer = ReplayBuffer(
+    buffer = Buffer(
         max_size=32 * num_envs,
         batch_size=batch_size,
         sequence_length=1,
@@ -1411,10 +1411,10 @@ def _dqn_learnability(algorithm):
     ],
 )
 def test_experience_replay_requires_a_prioritised_buffer(make, kwargs):
-    from boonta.buffers import ReplayBuffer
+    from boonta.buffer import Buffer
 
     sac = _prioritised_sac()
-    sac.buffer = ReplayBuffer(max_size=256, batch_size=8, sequence_length=1)
+    sac.buffer = Buffer(max_size=256, batch_size=8, sequence_length=1)
     with pytest.raises(AssertionError, match="weighted buffer"):
         make(sac, SameStepAutoReset(Dial(), 8), **kwargs)
 

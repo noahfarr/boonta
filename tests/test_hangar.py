@@ -370,7 +370,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
             dqn_cfg.hydra.runtime.choices.recipe
             == f"dqn/gymnasium/atari/breakout/{name}"
         )
-        assert dqn_cfg.buffer._target_ == "boonta.buffers.ReplayBuffer"
+        assert dqn_cfg.buffer._target_ == "boonta.buffer.Buffer"
         assert dqn_cfg.buffer.priority_exponent is not None
         sac_cfg = configure(
             "sac",
@@ -381,7 +381,7 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
             sac_cfg.hydra.runtime.choices.recipe
             == f"sac/mujoco_playground/dm_control_suite/cartpole_balance/{name}"
         )
-        assert sac_cfg.buffer._target_ == "boonta.buffers.ReplayBuffer"
+        assert sac_cfg.buffer._target_ == "boonta.buffer.Buffer"
         assert sac_cfg.buffer.priority_exponent is not None
 
 
