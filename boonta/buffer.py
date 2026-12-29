@@ -15,35 +15,37 @@ from .trajectory import Trajectory
 
 
 @struct.dataclass(frozen=True)
+class Weights:
+    values: Array
+    block_sums: Array
+    max_value: Array
+
+    def clear(self, mask: Array) -> Self:
+        count, *_ = mask.shape
+        row_mask = mask.reshape((count, *(1,) * (self.values.ndim - 1)))
+        return self.replace(
+            values=jnp.where(row_mask, jnp.zeros_like(self.values), self.values),
+            block_sums=jnp.where(
+                row_mask, jnp.zeros_like(self.block_sums), self.block_sums
+            ),
+            max_value=jnp.where(mask, jnp.ones_like(self.max_value), self.max_value),
+        )
+
+
+@struct.dataclass(frozen=True)
 class BufferState:
     timesteps: Timestep
     actions: PyTree
     aux: PyTree
     index: Array
     size: Array
-    priorities: Array | None = None
-    block_sums: Array | None = None
-    max_priority: Array | None = None
+    weights: Weights | None = None
 
     def clear(self, mask: Array) -> Self:
-        cleared = self.replace(
+        return self.replace(
             index=jnp.where(mask, jnp.zeros_like(self.index), self.index),
             size=jnp.where(mask, jnp.zeros_like(self.size), self.size),
-        )
-        if self.priorities is None:
-            return cleared
-        count, *_ = mask.shape
-        row_mask = mask.reshape((count, *(1,) * (self.priorities.ndim - 1)))
-        return cleared.replace(
-            priorities=jnp.where(
-                row_mask, jnp.zeros_like(self.priorities), self.priorities
-            ),
-            block_sums=jnp.where(
-                row_mask, jnp.zeros_like(self.block_sums), self.block_sums
-            ),
-            max_priority=jnp.where(
-                mask, jnp.ones_like(self.max_priority), self.max_priority
-            ),
+            weights=None if self.weights is None else self.weights.clear(mask),
         )
 
 
@@ -99,7 +101,7 @@ def sample_categorical(weights: Array, uniform: Array) -> Array:
 
 
 def sample_two_level(
-    priorities: Array,
+    values: Array,
     sums: Array,
     valid: Array,
     has_mass: Array,
@@ -108,7 +110,7 @@ def sample_two_level(
     key: Key,
     count: int,
 ) -> tuple[Array, Array, Array]:
-    rows, time = priorities.shape
+    rows, time = values.shape
     _, block_size = block_shape(time)
     active_sums = jnp.where(has_mass, sums, jnp.broadcast_to(fallback_sums, sums.shape))
     row_sums = active_sums.sum(axis=-1)
@@ -142,7 +144,7 @@ def sample_two_level(
     clamped = jnp.minimum(positions, time - 1)
     raw_weights = jnp.where(
         has_mass,
-        jnp.where(valid[clamped], priorities[sampled_rows[:, None], clamped], 0.0),
+        jnp.where(valid[clamped], values[sampled_rows[:, None], clamped], 0.0),
         fallback_row[clamped],
     )
     block_weights = jnp.where(in_bounds, raw_weights, 0.0)
@@ -219,7 +221,7 @@ class Buffer:
     batch_size: int
     sequence_length: int = 1
     min_size: int | None = None
-    priority_exponent: float | None = None
+    weight_exponent: float | None = None
 
     def __post_init__(self):
         assert self.max_size >= 2, (
@@ -235,15 +237,15 @@ class Buffer:
             assert self.min_size >= 1, (
                 f"Expected min_size to be at least 1, got {self.min_size}."
             )
-        if self.priority_exponent is not None:
-            assert self.priority_exponent >= 0.0, (
-                f"Expected priority_exponent to be at least 0, got "
-                f"{self.priority_exponent}."
+        if self.weight_exponent is not None:
+            assert self.weight_exponent >= 0.0, (
+                f"Expected weight_exponent to be at least 0, got "
+                f"{self.weight_exponent}."
             )
 
     @property
     def weighted(self) -> bool:
-        return self.priority_exponent is not None
+        return self.weight_exponent is not None
 
     def init(
         self, timestep: Timestep, action: PyTree, aux: PyTree = None
@@ -268,12 +270,14 @@ class Buffer:
             _, *rest = template.shape
             return jnp.zeros((rows, time, *rest), dtype=template.dtype)
 
-        priorities, sums, max_priority = None, None, None
+        weights = None
         if self.weighted:
             num_blocks, _ = block_shape(time)
-            priorities = row_major(jnp.zeros((rows, time), dtype=jnp.float32))
-            sums = row_major(jnp.zeros((rows, num_blocks), dtype=jnp.float32))
-            max_priority = jnp.array(1.0, dtype=jnp.float32)
+            weights = Weights(
+                values=row_major(jnp.zeros((rows, time), dtype=jnp.float32)),
+                block_sums=row_major(jnp.zeros((rows, num_blocks), dtype=jnp.float32)),
+                max_value=jnp.array(1.0, dtype=jnp.float32),
+            )
 
         return BufferState(
             timesteps=row_major(jax.tree.map(allocate, timestep)),
@@ -281,9 +285,7 @@ class Buffer:
             aux=row_major(jax.tree.map(allocate, aux)),
             index=jnp.array(0, dtype=jnp.int32),
             size=jnp.array(0, dtype=jnp.int32),
-            priorities=priorities,
-            block_sums=sums,
-            max_priority=max_priority,
+            weights=weights,
         )
 
     def add(self, state: BufferState, trajectory: Trajectory) -> BufferState:
@@ -299,14 +301,15 @@ class Buffer:
             f"Cannot add {length} steps at once to rows holding {time} slots."
         )
 
-        next_index = (state.index + length) % time
+        index = state.index
+        next_index = (index + length) % time
         next_size = jnp.minimum(state.size + length, time - 1)
 
         if length == 1:
             timesteps = row_major(
                 jax.tree.map(
                     lambda target, source: (
-                        target.at[:, state.index]
+                        target.at[:, index]
                         .set(source[0])
                         .at[:, next_index]
                         .set(source[1])
@@ -317,14 +320,12 @@ class Buffer:
             )
         else:
             timesteps = write_steps(
-                state.timesteps, trajectory.timesteps, state.index, length + 1, time
+                state.timesteps, trajectory.timesteps, index, length + 1, time
             )
-        actions = write_steps(
-            state.actions, trajectory.actions, state.index, length, time
-        )
-        aux = write_steps(state.aux, trajectory.aux, state.index, length, time)
+        actions = write_steps(state.actions, trajectory.actions, index, length, time)
+        aux = write_steps(state.aux, trajectory.aux, index, length, time)
 
-        new_state = state.replace(
+        state = state.replace(
             timesteps=timesteps,
             actions=actions,
             aux=aux,
@@ -332,21 +333,23 @@ class Buffer:
             size=next_size,
         )
         if not self.weighted:
-            return new_state
+            return state
 
-        assert state.priorities is not None and state.block_sums is not None
+        assert state.weights is not None
         if length == 1:
-            priorities = state.priorities.at[:, state.index].set(state.max_priority)
+            values = state.weights.values.at[:, index].set(state.weights.max_value)
         else:
-            step_positions = (state.index + jnp.arange(length, dtype=jnp.int32)) % time
-            priorities = state.priorities.at[:, step_positions].set(state.max_priority)
+            step_positions = (index + jnp.arange(length, dtype=jnp.int32)) % time
+            values = state.weights.values.at[:, step_positions].set(
+                state.weights.max_value
+            )
 
         valid = valid_starts(next_index, next_size, time, self.sequence_length)
         num_blocks, block_size = block_shape(time)
         num_touched = min(
             num_blocks, math.ceil((length + self.sequence_length) / block_size) + 2
         )
-        start_block = ((state.index - (self.sequence_length - 1)) % time) // block_size
+        start_block = ((index - (self.sequence_length - 1)) % time) // block_size
         touched = (start_block + jnp.arange(num_touched, dtype=jnp.int32)) % num_blocks
         block_positions = (
             touched[:, None] * block_size
@@ -354,13 +357,13 @@ class Buffer:
         )
         clamped = jnp.minimum(block_positions, time - 1)
         mask = (block_positions < time) & valid[clamped]
-        touched_sums = jnp.where(mask[None, :, :], priorities[:, clamped], 0.0).sum(
-            axis=-1
-        )
-        sums = state.block_sums.at[:, touched].set(touched_sums)
-        return new_state.replace(
-            priorities=row_major(priorities),
-            block_sums=row_major(sums),
+        touched_sums = jnp.where(mask[None, :, :], values[:, clamped], 0.0).sum(axis=-1)
+        sums = state.weights.block_sums.at[:, touched].set(touched_sums)
+        return state.replace(
+            weights=state.weights.replace(
+                values=row_major(values),
+                block_sums=row_major(sums),
+            ),
         )
 
     def can_sample(self, state: BufferState) -> Array:
@@ -373,19 +376,19 @@ class Buffer:
         )
         return (state.size * rows >= min_size) & (state.size >= self.sequence_length)
 
-    def set_priorities(
-        self, state: BufferState, indices: Array, priorities: Array
+    def set_weights(
+        self, state: BufferState, indices: Array, weights: Array
     ) -> BufferState:
         assert self.weighted, (
-            "set_priorities requires a weighted buffer (set priority_exponent)."
+            "set_weights requires a weighted buffer (set weight_exponent)."
         )
-        assert state.priorities is not None and state.block_sums is not None
-        rows, time = state.priorities.shape
+        assert state.weights is not None
+        rows, time = state.weights.values.shape
         num_blocks, block_size = block_shape(time)
         flat_indices = indices.reshape(-1).astype(jnp.int32)
         scaled = (
-            jnp.maximum(priorities.reshape(-1), 0.0).astype(jnp.float32)
-            ** self.priority_exponent
+            jnp.maximum(weights.reshape(-1), 0.0).astype(jnp.float32)
+            ** self.weight_exponent
         )
         valid = valid_starts(state.index, state.size, time, self.sequence_length)
 
@@ -395,14 +398,14 @@ class Buffer:
             shards = 1
         rows_per_shard = rows // shards
 
-        def update_shard(shard_priorities, shard_sums, shard_id):
+        def update_shard(shard_values, shard_sums, shard_id):
             low = shard_id * rows_per_shard
             row_indices = flat_indices // time
             positions = flat_indices % time
             block_indices = positions // block_size
             in_shard = (row_indices >= low) & (row_indices < low + rows_per_shard)
             local_rows = jnp.where(in_shard, row_indices - low, rows_per_shard)
-            shard_priorities = shard_priorities.at[local_rows, positions].set(
+            shard_values = shard_values.at[local_rows, positions].set(
                 scaled, mode="drop"
             )
             safe_rows = jnp.where(in_shard, row_indices - low, 0)
@@ -413,30 +416,34 @@ class Buffer:
             clamped = jnp.minimum(block_positions, time - 1)
             in_bounds = (block_positions < time) & valid[clamped]
             block_weights = jnp.where(
-                in_bounds, shard_priorities[safe_rows[:, None], clamped], 0.0
+                in_bounds, shard_values[safe_rows[:, None], clamped], 0.0
             )
             shard_sums = shard_sums.at[local_rows, block_indices].set(
                 block_weights.sum(axis=-1), mode="drop"
             )
-            return shard_priorities, shard_sums
+            return shard_values, shard_sums
 
         if shards == 1:
-            updated_priorities, updated_sums = update_shard(
-                state.priorities, state.block_sums, jnp.int32(0)
+            values, sums = update_shard(
+                state.weights.values, state.weights.block_sums, jnp.int32(0)
             )
         else:
-            grouped_priorities = state.priorities.reshape(shards, rows_per_shard, time)
-            grouped_sums = state.block_sums.reshape(shards, rows_per_shard, num_blocks)
-            updated_priorities, updated_sums = jax.vmap(update_shard)(
-                grouped_priorities, grouped_sums, jnp.arange(shards, dtype=jnp.int32)
+            grouped_values = state.weights.values.reshape(shards, rows_per_shard, time)
+            grouped_sums = state.weights.block_sums.reshape(
+                shards, rows_per_shard, num_blocks
             )
-            updated_priorities = updated_priorities.reshape(rows, time)
-            updated_sums = updated_sums.reshape(rows, num_blocks)
+            values, sums = jax.vmap(update_shard)(
+                grouped_values, grouped_sums, jnp.arange(shards, dtype=jnp.int32)
+            )
+            values = values.reshape(rows, time)
+            sums = sums.reshape(rows, num_blocks)
 
         return state.replace(
-            priorities=row_major(updated_priorities),
-            block_sums=row_major(updated_sums),
-            max_priority=jnp.maximum(state.max_priority, jnp.max(scaled)),
+            weights=Weights(
+                values=row_major(values),
+                block_sums=row_major(sums),
+                max_value=jnp.maximum(state.weights.max_value, jnp.max(scaled)),
+            ),
         )
 
     def sample(self, state: BufferState, key: Key) -> Sample:
@@ -495,27 +502,27 @@ class Buffer:
                 indices=indices.reshape(self.batch_size),
             )
 
-        assert state.priorities is not None and state.block_sums is not None
+        assert state.weights is not None
         valid = valid_starts(state.index, state.size, time, self.sequence_length)
         fallback_row = jnp.where(
             valid.any(), valid, jnp.arange(time, dtype=jnp.int32) == 0
         ).astype(jnp.float32)
         fallback_sums = sum_blocks(fallback_row)
-        priorities = split_blocks(state.priorities)
-        sums = split_blocks(state.block_sums)
+        values = split_blocks(state.weights.values)
+        sums = split_blocks(state.weights.block_sums)
 
         def sample_weighted(
             block_timesteps,
             block_actions,
             block_aux,
-            block_priorities,
+            block_values,
             block_sums,
             block_id,
             block_key,
         ):
             has_mass = block_sums.sum() > 0.0
             local_rows, positions, probabilities = sample_two_level(
-                block_priorities,
+                block_values,
                 block_sums,
                 valid,
                 has_mass,
@@ -541,7 +548,7 @@ class Buffer:
             timesteps,
             actions,
             aux,
-            priorities,
+            values,
             sums,
             jnp.arange(blocks, dtype=jnp.int32),
             jax.random.split(key, blocks),

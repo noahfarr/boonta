@@ -1339,7 +1339,7 @@ def _prioritised_sac(num_envs=8, batch_size=8):
         batch_size=batch_size,
         sequence_length=1,
         min_size=num_envs,
-        priority_exponent=0.6,
+        weight_exponent=0.6,
     )
     return SAC(
         actor=actor,
@@ -1369,7 +1369,7 @@ def _prioritised_dqn(num_envs=8, batch_size=8):
         batch_size=batch_size,
         sequence_length=1,
         min_size=num_envs,
-        priority_exponent=0.6,
+        weight_exponent=0.6,
     )
     return DQN(
         network=network,

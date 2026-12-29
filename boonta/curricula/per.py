@@ -20,7 +20,7 @@ class PER(Wrapper):
     def __post_init__(self):
         assert (
             isinstance(self.algorithm.buffer, Buffer) and self.algorithm.buffer.weighted
-        ), "PER requires an algorithm with a weighted buffer (set priority_exponent)."
+        ), "PER requires an algorithm with a weighted buffer (set weight_exponent)."
         assert self.epsilon >= 0.0, (
             f"Expected epsilon to be at least 0, got {self.epsilon}."
         )
@@ -37,7 +37,7 @@ class PER(Wrapper):
         def refresh(buffer_state, step):
             batch_indices, batch_priorities = step
             return (
-                self.algorithm.buffer.set_priorities(
+                self.algorithm.buffer.set_weights(
                     buffer_state, batch_indices, batch_priorities
                 ),
                 None,

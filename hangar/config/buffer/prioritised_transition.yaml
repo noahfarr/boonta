@@ -5,4 +5,4 @@ buffer:
   max_size: ???
   batch_size: 512
   sequence_length: 1
-  priority_exponent: 0.6
+  weight_exponent: 0.6
