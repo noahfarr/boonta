@@ -277,7 +277,7 @@ class ReplayBuffer:
         )
         aux = write_steps(state.aux, trajectory.aux, state.index, length, time)
 
-        updated = state.replace(
+        new_state = state.replace(
             timesteps=timesteps,
             actions=actions,
             aux=aux,
@@ -285,7 +285,7 @@ class ReplayBuffer:
             size=next_size,
         )
         if not self.weighted:
-            return updated
+            return new_state
 
         assert state.priorities is not None and state.block_sums is not None
         if length == 1:
@@ -311,7 +311,7 @@ class ReplayBuffer:
             axis=-1
         )
         sums = state.block_sums.at[:, touched].set(touched_sums)
-        return updated.replace(
+        return new_state.replace(
             priorities=row_major(priorities),
             block_sums=row_major(sums),
         )
