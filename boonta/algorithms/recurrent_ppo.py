@@ -83,7 +83,7 @@ class RecurrentPPO:
 
     def update(
         self, state: RecurrentPPOState, key: Key, trajectory: Trajectory
-    ) -> RecurrentPPOState:
+    ) -> tuple[RecurrentPPOState, PyTree]:
         def loss_fn(
             params: PyTree,
             observations: PyTree,
@@ -190,6 +190,11 @@ class RecurrentPPO:
             self.gamma,
             self.gae_lambda,
         )
+        update_aux = {
+            "advantages": advantages,
+            "returns": returns,
+            "values": trajectory.aux["value"],
+        }
         if self.normalize_advantage:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
@@ -275,4 +280,4 @@ class RecurrentPPO:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state
+        return state, update_aux

@@ -66,7 +66,7 @@ class RecurrentBC:
 
     def update(
         self, state: RecurrentBCState, key: Key, trajectory: Trajectory
-    ) -> RecurrentBCState:
+    ) -> tuple[RecurrentBCState, PyTree]:
         observations, dones, actions, aux = jax.tree.map(
             lambda leaf: jnp.swapaxes(leaf, 0, 1),
             (
@@ -138,10 +138,13 @@ class RecurrentBC:
         variables = {
             name: variables.get(name, value) for name, value in state.params.items()
         }
-        return state.replace(
-            params={
-                **variables,
-                "params": optax.apply_updates(state.params["params"], updates),
-            },
-            optimizer_state=optimizer_state,
+        return (
+            state.replace(
+                params={
+                    **variables,
+                    "params": optax.apply_updates(state.params["params"], updates),
+                },
+                optimizer_state=optimizer_state,
+            ),
+            {},
         )

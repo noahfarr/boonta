@@ -92,7 +92,7 @@ class Population(Wrapper):
 
     def update(
         self, state: PopulationState, key: Key, trajectory: Trajectory
-    ) -> PopulationState:
+    ) -> tuple[PopulationState, PyTree]:
         timesteps, actions, aux = jax.tree.map(
             lambda leaf: leaf.reshape(leaf.shape[0], -1, self.count, *leaf.shape[2:]),
             (trajectory.timesteps, trajectory.actions, trajectory.aux),
@@ -115,10 +115,10 @@ class Population(Wrapper):
             initial_carry=1 if trajectory.initial_carry is not None else None,
             carry=1 if trajectory.carry is not None else None,
         )
-        algorithm_states = jax.vmap(self.algorithm.update, in_axes=(0, 0, in_axes))(
-            state.algorithm_states, jax.random.split(key, self.count), trajectory
-        )
-        return state.replace(algorithm_states=algorithm_states)
+        algorithm_states, update_aux = jax.vmap(
+            self.algorithm.update, in_axes=(0, 0, in_axes)
+        )(state.algorithm_states, jax.random.split(key, self.count), trajectory)
+        return state.replace(algorithm_states=algorithm_states), update_aux
 
     def unwrap(self, state: PopulationState) -> dict[str, tuple[object, PyTree]]:
         return {

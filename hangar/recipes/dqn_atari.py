@@ -1,17 +1,16 @@
 from functools import partial
 
 import flax.linen as nn
-import jax
 import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.curricula import ler, per
+from boonta.curricula import ler
 from boonta.environments.wrappers import RecordEpisodeStatistics
 from boonta.networks import EpsilonGreedy, FeatureExtractor, Network
 from boonta.networks.layers import Flatten
-from boonta.utils import add_feature_axis, log_schedule, remove_feature_axis
+from boonta.utils import log_schedule
 
 from . import recipe
 
@@ -105,48 +104,10 @@ def make(
     )
 
     curriculum = instantiate(curriculum)
-    if curriculum.func is per.make:
-        def score(state, trajectory, key):
-            del key
-            num_steps, batch_size, *_ = trajectory.rewards.shape
-            (
-                observations,
-                next_observations,
-                actions,
-                rewards,
-                terminations,
-                truncations,
-            ) = jax.tree.map(
-                lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
-                (
-                    trajectory.observations,
-                    trajectory.next_observations,
-                    trajectory.actions,
-                    trajectory.rewards,
-                    trajectory.terminations,
-                    trajectory.truncations,
-                ),
-            )
-            next_q_values = network.apply(
-                state.target_params, next_observations, temperature=1.0
-            ).preferences
-            target_q_value = rewards + agent.gamma * (1.0 - terminations) * jnp.max(
-                next_q_values, axis=-1
-            )
-            q_values = network.apply(
-                state.params, observations, temperature=1.0
-            ).preferences
-            q_value = remove_feature_axis(
-                jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
-            )
-            errors = jnp.abs(q_value - target_q_value) * (1.0 - truncations)
-            return errors.reshape(num_steps, batch_size).mean(axis=0)
-
-        curriculum = partial(curriculum, score=score)
     if curriculum.func is ler.make:
         curriculum = partial(
             curriculum,
-            score=ler.discrete_learnability(
+            learnability=ler.discrete_learnability(
                 policy=lambda state, obs: network.apply(
                     state.target_params, obs, temperature=schedule(state.step)
                 ),

@@ -1,17 +1,15 @@
 from functools import partial
 
 import flax.linen as nn
-import jax
 import jax.numpy as jnp
 import optax
 from hydra.utils import instantiate
 
 from boonta import environments
-from boonta.curricula import ler, per
+from boonta.curricula import ler
 from boonta.environments.wrappers import RecordEpisodeStatistics, TransformAction
 from boonta.networks import FeatureExtractor, Network, SquashedGaussian
 from boonta.networks.layers import Identity, Parameter, RunningNorm
-from boonta.utils import remove_feature_axis
 
 from . import recipe
 
@@ -90,50 +88,10 @@ def make(
     )
 
     curriculum = instantiate(curriculum)
-    if curriculum.func is per.make:
-        def score(state, trajectory, key):
-            num_steps, batch_size, *_ = trajectory.rewards.shape
-            (
-                observations,
-                next_observations,
-                actions,
-                rewards,
-                terminations,
-                truncations,
-            ) = jax.tree.map(
-                lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
-                (
-                    trajectory.observations,
-                    trajectory.next_observations,
-                    trajectory.actions,
-                    trajectory.rewards,
-                    trajectory.terminations,
-                    trajectory.truncations,
-                ),
-            )
-            alpha = jnp.exp(agent.alpha.apply(state.alpha_params))
-            next_action, next_log_prob = actor.apply(
-                state.params, next_observations, temperature=1.0
-            ).sample_and_log_prob(seed=key)
-            next_q_value = remove_feature_axis(
-                critic.apply(state.target_critic_params, next_observations, next_action)
-            )
-            target_q_value = rewards + agent.gamma * (1.0 - terminations) * (
-                jnp.min(next_q_value, axis=0) - alpha * next_log_prob
-            )
-            q_value = remove_feature_axis(
-                critic.apply(state.critic_params, observations, actions)
-            )
-            errors = jnp.abs(q_value - target_q_value).mean(axis=0) * (
-                1.0 - truncations
-            )
-            return errors.reshape(num_steps, batch_size).mean(axis=0)
-
-        curriculum = partial(curriculum, score=score)
     if curriculum.func is ler.make:
         curriculum = partial(
             curriculum,
-            score=ler.continuous_learnability(
+            learnability=ler.continuous_learnability(
                 policy=lambda state, obs: actor.apply(
                     state.params, obs, temperature=1.0
                 ),

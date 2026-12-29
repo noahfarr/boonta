@@ -37,7 +37,12 @@ class Pit:
         return state
 
     def update(
-        self, state: PyTree, key: Key, trajectory: Trajectory, algorithm_state: PyTree
+        self,
+        state: PyTree,
+        key: Key,
+        trajectory: Trajectory,
+        algorithm_state: PyTree,
+        aux: PyTree = None,
     ) -> PyTree:
         return state
 

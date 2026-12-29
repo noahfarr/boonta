@@ -157,7 +157,9 @@ class RND(Wrapper):
         )
         return state, carry
 
-    def update(self, state: RNDState, key: Key, trajectory: Trajectory) -> RNDState:
+    def update(
+        self, state: RNDState, key: Key, trajectory: Trajectory
+    ) -> tuple[RNDState, PyTree]:
         num_steps, num_envs = trajectory.rewards.shape
         assert num_envs % self.num_minibatches == 0, (
             f"The {num_envs} environments do not divide into "
@@ -281,15 +283,18 @@ class RND(Wrapper):
         curious_algorithm = dataclasses.replace(
             self.algorithm, advantage_estimator=advantage_estimator
         )
-        algorithm_state = curious_algorithm.update(
+        algorithm_state, aux = curious_algorithm.update(
             state.algorithm_state, key, trajectory
         )
-        return state.replace(
-            algorithm_state=algorithm_state,
-            predictor_params=curiosity_params["predictor"],
-            critic_params=curiosity_params["critic"],
-            curiosity_state=curiosity_state,
-            intrinsic_returns=intrinsic_returns,
-            obs_normalizer=obs_normalizer,
-            reward_normalizer=reward_normalizer,
+        return (
+            state.replace(
+                algorithm_state=algorithm_state,
+                predictor_params=curiosity_params["predictor"],
+                critic_params=curiosity_params["critic"],
+                curiosity_state=curiosity_state,
+                intrinsic_returns=intrinsic_returns,
+                obs_normalizer=obs_normalizer,
+                reward_normalizer=reward_normalizer,
+            ),
+            aux,
         )

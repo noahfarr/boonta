@@ -53,7 +53,9 @@ class GRPO:
         action, log_prob = dist.sample_and_log_prob(seed=key)
         return state, carry, action, {"log_prob": log_prob}
 
-    def update(self, state: GRPOState, key: Key, trajectory: Trajectory) -> GRPOState:
+    def update(
+        self, state: GRPOState, key: Key, trajectory: Trajectory
+    ) -> tuple[GRPOState, PyTree]:
         num_steps, num_envs = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
@@ -196,4 +198,4 @@ class GRPO:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state
+        return state, {"advantages": advantages}

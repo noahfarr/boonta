@@ -9,6 +9,7 @@ from flashbax.buffers.prioritised_trajectory_buffer import PrioritisedTrajectory
 
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
+from boonta.algorithms.wrappers import Wrapper
 from boonta.podracers.podracer import Pit
 from boonta.utils import Array, Key, PyTree, conditional_update, remove_feature_axis
 from boonta.utils.typing import Environment
@@ -78,21 +79,21 @@ def discrete_learnability(
 
 
 @dataclass
-class LER(Pit):
-    buffer: PrioritisedTrajectoryBuffer
-    score: Callable[[PyTree, Trajectory, Key], Array]
-    num_batches: int = 1
+class LER(Wrapper):
+    learnability: Callable[[PyTree, Trajectory, Key], Array]
+    num_batches: int | None = 1
     epsilon: float = 1e-6
     top_k_fraction: float | None = 0.5
     floor: float = 0.15
 
     def __post_init__(self):
-        assert isinstance(self.buffer, PrioritisedTrajectoryBuffer), (
+        assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
             "LER requires an algorithm with a prioritised buffer."
         )
-        assert self.num_batches >= 1, (
-            f"Expected num_batches to be at least 1, got {self.num_batches}."
-        )
+        if self.num_batches is not None:
+            assert self.num_batches >= 1, (
+                f"Expected num_batches to be at least 1, got {self.num_batches}."
+            )
         assert self.epsilon >= 0.0, (
             f"Expected epsilon to be at least 0, got {self.epsilon}."
         )
@@ -104,47 +105,51 @@ class LER(Pit):
                 f"Expected floor in [0, 1], got {self.floor}."
             )
 
+    def unwrap(self, state):
+        return {"": (self.algorithm, state)}
+
     def priorities(self, scores: Array) -> Array:
         if self.top_k_fraction is not None:
             threshold = jnp.quantile(scores, 1.0 - self.top_k_fraction)
             return jnp.where(scores >= threshold, 1.0, self.floor)
         return jnp.maximum(scores, 0.0) + self.epsilon
 
-    def __call__(self, key: Key, state):
-        algorithm_state = state.algorithm_state
-        buffer_state = algorithm_state.buffer_state
+    def update(self, state, key: Key, trajectory: Trajectory):
+        update_key, score_key = jax.random.split(key)
+        state, aux = self.algorithm.update(state, update_key, trajectory)
+        indices, trajectories = aux["indices"], aux["trajectory"]
+        if self.num_batches is not None:
+            indices, trajectories = jax.tree.map(
+                lambda leaf: leaf[-self.num_batches :],
+                (indices, trajectories),
+            )
+        num_batches, *_ = indices.shape
+        keys = jax.random.split(score_key, num_batches)
 
-        def refresh(buffer_state, key):
-            sample_key, score_key = jax.random.split(key)
-            batch = self.buffer.sample(buffer_state, sample_key)
-            timesteps, actions, aux = jax.tree.map(
-                lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                batch.experience,
-            )
-            trajectory = Trajectory(
-                timesteps=timesteps,
-                actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
-                aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
-            )
-            scores = self.score(algorithm_state, trajectory, score_key)
+        def refresh(buffer_state, step):
+            batch_indices, batch_trajectory, batch_key = step
+            scores = self.learnability(state, batch_trajectory, batch_key)
             priorities = self.priorities(scores)
             lox.log({"ler/score": scores.mean(), "ler/priority": priorities.mean()})
             return (
-                self.buffer.set_priorities(buffer_state, batch.indices, priorities),
+                self.algorithm.buffer.set_priorities(
+                    buffer_state, batch_indices, priorities
+                ),
                 None,
             )
 
-        keys = jax.random.split(key, self.num_batches)
-        updated, _ = jax.lax.scan(refresh, buffer_state, keys)
+        updated, _ = jax.lax.scan(
+            refresh, state.buffer_state, (indices, trajectories, keys)
+        )
         buffer_state = conditional_update(
-            updated, buffer_state, self.buffer.can_sample(buffer_state)
+            updated,
+            state.buffer_state,
+            self.algorithm.buffer.can_sample(state.buffer_state),
         )
-        return state.replace(
-            algorithm_state=algorithm_state.replace(buffer_state=buffer_state)
-        )
+        return state.replace(buffer_state=buffer_state), aux
 
 
 def make(
     algorithm: Algorithm, environment: Environment, **hyperparameters
-) -> tuple[Algorithm, Environment, LER]:
-    return algorithm, environment, LER(algorithm.buffer, **hyperparameters)
+) -> tuple[LER, Environment, Pit]:
+    return LER(algorithm, **hyperparameters), environment, Pit()

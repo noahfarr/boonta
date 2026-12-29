@@ -157,7 +157,7 @@ class Counter(Pit):
     def init(self, key, state):
         return jnp.float32(0.0)
 
-    def update(self, state, key, transitions, algorithm_state):
+    def update(self, state, key, transitions, algorithm_state, aux=None):
         return state + 1.0
 
     def __call__(self, key, state):
@@ -185,6 +185,27 @@ def test_the_pit_keeps_its_state_and_learns_once_per_update(build):
     )
     for environment_state in environment_states(state):
         np.testing.assert_array_equal(np.asarray(environment_state.setting), 103.0)
+
+
+@pytest.mark.parametrize("build", EVERY)
+def test_the_pit_receives_update_aux(build):
+    class AuxProbe(Probe):
+        def update(self, state, key, trajectory):
+            state, _ = super().update(state, key, trajectory)
+            return state, {"seen": state.version}
+
+    class AuxPit(Pit):
+        def init(self, key, state):
+            return jnp.float32(0.0)
+
+        def update(self, state, key, trajectory, algorithm_state, aux=None):
+            return state + aux["seen"]
+
+    podracer = build(algorithm=AuxProbe(), pit=AuxPit())
+    state = podracer.init(jax.random.key(0))
+    state, _ = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
+    podracer.close(state)
+    assert float(state.pit_state) == 6.0
 
 
 @pytest.mark.parametrize("build", EVERY)
@@ -371,7 +392,8 @@ class Rows(Probe):
         return state.replace(probe=probe), carry, action, aux
 
     def update(self, state, key, trajectory):
-        return state.replace(probe=super().update(state.probe, key, trajectory))
+        probe, aux = super().update(state.probe, key, trajectory)
+        return state.replace(probe=probe), aux
 
 
 def test_sebulba_keeps_per_environment_state_on_the_learner():

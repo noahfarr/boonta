@@ -324,7 +324,7 @@ def test_recurrent_bc_learns_only_from_weighted_steps(weight, moves):
     state, _ = algorithm.init(
         jax.random.key(1), jax.tree.map(lambda leaf: leaf[0], batch.timesteps)
     )
-    updated = algorithm.update(state, jax.random.key(2), batch)
+    updated, _ = algorithm.update(state, jax.random.key(2), batch)
 
     changed = [
         not np.array_equal(before, after)
@@ -690,7 +690,7 @@ def test_update_matches_the_official_eggroll_update():
         terminated=done,
         truncated=jnp.zeros_like(done),
     )
-    updated, _ = jax.jit(lox.spool(algorithm.update))(
+    (updated, _), _ = jax.jit(lox.spool(algorithm.update))(
         state,
         jax.random.key(1),
         Trajectory(timesteps=timesteps, actions=None, aux=None),
@@ -863,7 +863,7 @@ class Toy:
                 trajectory, jnp.zeros((steps, envs)), jnp.zeros(envs), GAMMA, LAMBDA
             )
         )
-        return state.replace(step=state.step + 1)
+        return state.replace(step=state.step + 1), {}
 
 
 class Embed(nn.Module):
@@ -1023,7 +1023,7 @@ def test_the_predictor_still_trains_on_the_states_it_is_not_paid_for():
     transitions = rnd_rollout(4, 3, obs, jnp.zeros((4, 3)), jnp.ones((4, 3), bool))
     state, _ = env.init(key, frame(3, obs[0]))
     bonus = env.intrinsic_reward(state, transitions, errors_of(env, state, transitions))
-    after = env.update(state, key, transitions)
+    after, _ = env.update(state, key, transitions)
     assert bool(jnp.all(bonus == 0.0))
     assert moved(state.predictor_params, after.predictor_params)
 
@@ -1067,7 +1067,7 @@ def test_the_target_never_moves_and_the_predictor_does():
     key = jax.random.key(0)
     obs = jax.random.normal(key, (2, 3, 4))
     state, _ = env.init(key, frame(3, obs[0]))
-    after = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
+    after, _ = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
     assert not moved(state.random_network_params, after.random_network_params)
     assert moved(state.predictor_params, after.predictor_params)
 
@@ -1079,7 +1079,7 @@ def test_training_the_predictor_drives_the_error_down():
     transitions = rnd_rollout(2, 3, obs, jnp.zeros((2, 3)))
     state, _ = env.init(key, frame(3, obs[0]))
     before = float(jnp.mean(errors_of(env, state, transitions)))
-    step = jax.jit(lambda state, _: (env.update(state, key, transitions), None))
+    step = jax.jit(lambda state, _: (env.update(state, key, transitions)[0], None))
     state, _ = jax.lax.scan(step, state, None, length=200)
     after = float(jnp.mean(errors_of(env, state, transitions)))
     assert after < before
@@ -1090,7 +1090,7 @@ def test_subsampling_the_batch_still_trains_the_predictor():
     key = jax.random.key(0)
     obs = jax.random.normal(key, (2, 3, 4))
     state, _ = env.init(key, frame(3, obs[0]))
-    after = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
+    after, _ = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
     assert moved(state.predictor_params, after.predictor_params)
 
 
@@ -1102,7 +1102,7 @@ def test_more_epochs_move_the_predictor_further():
     def travelled(epochs):
         env = rnd_build([], epochs=epochs, num_minibatches=2)
         state, _ = env.init(key, frame(6, obs[0]))
-        after = env.update(state, key, transitions)
+        after, _ = env.update(state, key, transitions)
         return sum(
             float(jnp.sum(jnp.abs(a - b)))
             for a, b in zip(
@@ -1130,7 +1130,7 @@ def test_the_normaliser_tracks_the_discounted_return_not_the_raw_error():
     transitions = rnd_rollout(8, 4, obs, jnp.zeros((8, 4)))
     state, _ = env.init(key, frame(4, obs[0]))
     raw = errors_of(env, state, transitions)
-    after = env.update(state, key, transitions)
+    after, _ = env.update(state, key, transitions)
 
     _, trailed = env.accumulate(state, raw)
     _, spread = after.reward_normalizer.settled()
@@ -1145,8 +1145,8 @@ def test_the_accumulator_survives_across_updates():
     transitions = rnd_rollout(4, 3, obs, jnp.zeros((4, 3)))
     state, _ = env.init(key, frame(3, obs[0]))
     assert float(jnp.max(jnp.abs(state.intrinsic_returns))) == 0.0
-    once = env.update(state, key, transitions)
-    twice = env.update(once, key, transitions)
+    once, _ = env.update(state, key, transitions)
+    twice, _ = env.update(once, key, transitions)
     assert float(jnp.min(once.intrinsic_returns)) > 0.0
     assert float(jnp.min(twice.intrinsic_returns)) > float(
         jnp.min(once.intrinsic_returns)
@@ -1159,7 +1159,7 @@ def test_observation_statistics_accumulate():
     obs = jax.random.normal(key, (2, 3, 4)) + 5.0
     state, _ = env.init(key, frame(3, obs[0]))
     assert float(state.obs_normalizer.steps) == 0.0
-    after = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
+    after, _ = env.update(state, key, rnd_rollout(2, 3, obs, jnp.zeros((2, 3))))
     assert float(after.obs_normalizer.steps) == 1.0
     centre, _ = after.obs_normalizer.settled()
     assert float(jnp.mean(centre)) > 4.0

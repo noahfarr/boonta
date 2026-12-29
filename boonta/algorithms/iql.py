@@ -79,7 +79,9 @@ class IQL:
         action = dist.sample(seed=key)
         return state, carry, action, {}
 
-    def update(self, state: IQLState, key: Key, trajectory: Trajectory) -> IQLState:
+    def update(
+        self, state: IQLState, key: Key, trajectory: Trajectory
+    ) -> tuple[IQLState, PyTree]:
         del key
         (
             observations,
@@ -264,4 +266,4 @@ class IQL:
             }
         )
 
-        return state
+        return state, {}

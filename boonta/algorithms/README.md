@@ -6,7 +6,7 @@ An algorithm decides what to do and learns from what happened. It never touches 
 | --- | --- | --- |
 | `init(key, timestep)` | once, with the first timestep | the algorithm state |
 | `step(state, key, timestep, temperature)` | every environment step | `(state, action, aux)` |
-| `update(state, key, trajectory)` | once per batch | the new state |
+| `update(state, key, trajectory)` | once per batch | `(state, aux)` |
 
 Everything is pure JAX, so all three run inside `jax.jit`.
 

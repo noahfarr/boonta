@@ -84,7 +84,7 @@ class RecurrentPQN:
 
     def update(
         self, state: RecurrentPQNState, key: Key, trajectory: Trajectory
-    ) -> RecurrentPQNState:
+    ) -> tuple[RecurrentPQNState, PyTree]:
         def loss_fn(
             params: PyTree,
             observations: PyTree,
@@ -221,4 +221,7 @@ class RecurrentPQN:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state.replace(step=state.step + trajectory.rewards.size)
+        return (
+            state.replace(step=state.step + trajectory.rewards.size),
+            {"target_q_value": target_q_value},
+        )
