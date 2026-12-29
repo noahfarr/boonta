@@ -92,8 +92,8 @@ class PufferLib(Environment):
         self.num_envs = num_envs
         self.game = _register(name)
         self.dtype = jnp.dtype(dtype or self.game.dtype)
-        half = self.dtype != self.game.dtype
-        if half and (self.game.dtype, self.dtype) != (jnp.float32, jnp.bfloat16):
+        bfloat16 = self.dtype != self.game.dtype
+        if bfloat16 and (self.game.dtype, self.dtype) != (jnp.float32, jnp.bfloat16):
             raise ValueError(
                 f"{name} writes {jnp.dtype(self.game.dtype)} observations, which "
                 f"cannot be sent as {self.dtype}"
@@ -101,7 +101,7 @@ class PufferLib(Environment):
         self._attributes = dict(
             num_envs=np.int64(num_envs),
             num_threads=np.int64(num_threads or os.cpu_count()),
-            half=half,
+            bfloat16=bfloat16,
             settings=_settings(name, settings),
         )
 

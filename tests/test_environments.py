@@ -288,7 +288,7 @@ def test_a_step_returns_exactly_the_types_init_returns(namespace, env_id, kwargs
 
 
 @vendored
-def test_pufferlib_rounds_half_observations_as_jax_does():
+def test_pufferlib_rounds_bfloat16_observations_as_jax_does():
     def play(**kwargs):
         environment = environments.make(
             "pufferlib", "cartpole", kwargs={"num_envs": 4, **kwargs}
@@ -304,13 +304,14 @@ def test_pufferlib_rounds_half_observations_as_jax_does():
         assert timestep.obs.dtype == environment.observation_space().dtype
         return jnp.stack(seen)
 
-    half = play(dtype="bfloat16")
-    assert half.dtype == jnp.bfloat16
+    bfloat16 = play(dtype="bfloat16")
+    assert bfloat16.dtype == jnp.bfloat16
     np.testing.assert_array_equal(
-        half.astype(jnp.float32), play().astype(jnp.bfloat16).astype(jnp.float32)
+        bfloat16.astype(jnp.float32), play().astype(jnp.bfloat16).astype(jnp.float32)
     )
 
 
+@vendored
 def test_pufferlib_repeats_a_game_for_the_same_key_and_changes_it_for_another():
     environment = environments.make("pufferlib", "cartpole", kwargs={"num_envs": 4})
     (one, first), (two, second), (three, third) = (
