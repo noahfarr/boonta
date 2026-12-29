@@ -1,11 +1,15 @@
 from dataclasses import dataclass
+from functools import singledispatch
 
 import jax
 import jax.numpy as jnp
 import lox
+from flashbax.buffers.prioritised_trajectory_buffer import PrioritisedTrajectoryBuffer
 
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
+from boonta.algorithms.dqn import DQN, DQNState
+from boonta.algorithms.sac import SAC, SACState
 from boonta.podracers.podracer import Pit
 from boonta.utils import (
     Array,
@@ -18,21 +22,9 @@ from boonta.utils import (
 from boonta.utils.typing import Environment
 
 
-def td_error(
-    algorithm: Algorithm,
-    state: PyTree,
-    trajectory: Trajectory,
-    key: Key,
-) -> Array:
+def _flatten(trajectory: Trajectory):
     num_steps, batch_size, *_ = trajectory.rewards.shape
-    (
-        observations,
-        next_observations,
-        actions,
-        rewards,
-        terminations,
-        truncations,
-    ) = jax.tree.map(
+    flat = jax.tree.map(
         lambda leaf: leaf.reshape(num_steps * batch_size, *leaf.shape[2:]),
         (
             trajectory.observations,
@@ -43,53 +35,97 @@ def td_error(
             trajectory.truncations,
         ),
     )
+    return num_steps, batch_size, flat
 
-    if hasattr(algorithm, "critic"):
-        alpha = jnp.exp(algorithm.alpha.apply(state.alpha_params))
-        next_dist = algorithm.actor.apply(
-            state.params, next_observations, temperature=1.0
-        )
-        next_action, next_log_prob = next_dist.sample_and_log_prob(seed=key)
-        next_q_value = remove_feature_axis(
-            algorithm.critic.apply(
-                state.target_critic_params, next_observations, next_action
-            )
-        )
-        target_q_value = rewards + algorithm.gamma * (1.0 - terminations) * (
-            jnp.min(next_q_value, axis=0) - alpha * next_log_prob
-        )
-        q_value = remove_feature_axis(
-            algorithm.critic.apply(state.critic_params, observations, actions)
-        )
-        errors = jnp.abs(q_value - target_q_value).mean(axis=0) * (1.0 - truncations)
-    else:
-        del key
-        next_q_values = algorithm.network.apply(
-            state.target_params, next_observations, temperature=1.0
-        ).preferences
-        target_q_value = rewards + algorithm.gamma * (1.0 - terminations) * jnp.max(
-            next_q_values, axis=-1
-        )
-        q_values = algorithm.network.apply(
-            state.params, observations, temperature=1.0
-        ).preferences
-        q_value = remove_feature_axis(
-            jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
-        )
-        errors = jnp.abs(q_value - target_q_value) * (1.0 - truncations)
 
+@singledispatch
+def td_error(
+    algorithm: Algorithm,
+    state: PyTree,
+    trajectory: Trajectory,
+    key: Key,
+) -> Array:
+    raise TypeError(f"PER does not support {type(algorithm).__name__}.")
+
+
+@td_error.register
+def _(
+    algorithm: SAC,
+    state: SACState,
+    trajectory: Trajectory,
+    key: Key,
+) -> Array:
+    num_steps, batch_size, (
+        observations,
+        next_observations,
+        actions,
+        rewards,
+        terminations,
+        truncations,
+    ) = _flatten(trajectory)
+
+    alpha = jnp.exp(algorithm.alpha.apply(state.alpha_params))
+    next_dist = algorithm.actor.apply(state.params, next_observations, temperature=1.0)
+    next_action, next_log_prob = next_dist.sample_and_log_prob(seed=key)
+    next_q_value = remove_feature_axis(
+        algorithm.critic.apply(
+            state.target_critic_params, next_observations, next_action
+        )
+    )
+    target_q_value = rewards + algorithm.gamma * (1.0 - terminations) * (
+        jnp.min(next_q_value, axis=0) - alpha * next_log_prob
+    )
+    q_value = remove_feature_axis(
+        algorithm.critic.apply(state.critic_params, observations, actions)
+    )
+    errors = jnp.abs(q_value - target_q_value).mean(axis=0) * (1.0 - truncations)
+    return errors.reshape(num_steps, batch_size).mean(axis=0)
+
+
+@td_error.register
+def _(
+    algorithm: DQN,
+    state: DQNState,
+    trajectory: Trajectory,
+    key: Key,
+) -> Array:
+    del key
+    num_steps, batch_size, (
+        observations,
+        next_observations,
+        actions,
+        rewards,
+        terminations,
+        truncations,
+    ) = _flatten(trajectory)
+
+    next_q_values = algorithm.network.apply(
+        state.target_params, next_observations, temperature=1.0
+    ).preferences
+    target_q_value = rewards + algorithm.gamma * (1.0 - terminations) * jnp.max(
+        next_q_values, axis=-1
+    )
+    q_values = algorithm.network.apply(
+        state.params, observations, temperature=1.0
+    ).preferences
+    q_value = remove_feature_axis(
+        jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
+    )
+    errors = jnp.abs(q_value - target_q_value) * (1.0 - truncations)
     return errors.reshape(num_steps, batch_size).mean(axis=0)
 
 
 @dataclass
 class PER(Pit):
-    algorithm: Algorithm
+    algorithm: SAC | DQN
     num_batches: int = 1
     epsilon: float = 1e-6
 
     def __post_init__(self):
-        buffer = getattr(self.algorithm, "buffer", None)
-        assert buffer is not None and hasattr(buffer, "set_priorities"), (
+        assert td_error.dispatch(type(self.algorithm)) is not td_error.dispatch(object), (
+            f"PER does not support {type(self.algorithm).__name__}."
+        )
+        assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
             "PER requires an algorithm with a prioritised buffer."
         )
         assert self.num_batches >= 1, (

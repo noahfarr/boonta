@@ -1424,10 +1424,8 @@ def test_ler_learnability_matches_exact_discrete_action_std():
             del params
             return distrax.EpsilonGreedy(observations, temperature)
 
-    algorithm = SimpleNamespace(
-        network=FixedNetwork(),
-        exploration_schedule=lambda step: 0.2,
-    )
+    algorithm = _prioritised_dqn()
+    algorithm.network = FixedNetwork()
     state = SimpleNamespace(target_params=None, step=jnp.int32(0))
     obs = jnp.array([[[0.0, 2.0], [5.0, 5.0]], [[0.0, 0.0], [0.0, 0.0]]])
     timesteps = Timestep(
@@ -1473,8 +1471,12 @@ def test_ler_learnability_uses_twin_critic_covariance():
     trajectory = Trajectory(timesteps=timesteps, actions=jnp.zeros((1, 3, 1)), aux={})
     state = SimpleNamespace(params=None, target_critic_params=None)
 
-    agree = SimpleNamespace(actor=FixedActor(), critic=FixedTwinCritic(1.0))
-    disagree = SimpleNamespace(actor=FixedActor(), critic=FixedTwinCritic(-1.0))
+    agree = _prioritised_sac()
+    agree.actor = FixedActor()
+    agree.critic = FixedTwinCritic(1.0)
+    disagree = _prioritised_sac()
+    disagree.actor = FixedActor()
+    disagree.critic = FixedTwinCritic(-1.0)
     s_agree = ler.learnability(
         agree, state, trajectory, jax.random.key(0), num_actions=64
     )
@@ -1483,6 +1485,24 @@ def test_ler_learnability_uses_twin_critic_covariance():
     )
     assert bool((s_agree > 1.5).all())
     np.testing.assert_array_equal(s_disagree, jnp.zeros(3))
+
+
+@pytest.mark.parametrize("make", [per.make, ler.make])
+def test_experience_replay_rejects_unsupported_algorithms(make):
+    ppo = PPO(
+        network=None,
+        optimizer=optax.adam(1e-3),
+        num_minibatches=1,
+        num_epochs=1,
+        clip_coefficient=0.2,
+        clip_value_loss=False,
+        entropy_coefficient=0.0,
+        value_coefficient=0.5,
+        gamma=0.99,
+        gae_lambda=0.95,
+    )
+    with pytest.raises(AssertionError, match="does not support PPO"):
+        make(ppo, SameStepAutoReset(Dial(), 8))
 
 
 @pytest.mark.parametrize(

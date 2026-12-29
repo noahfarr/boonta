@@ -1,11 +1,15 @@
 from dataclasses import dataclass
+from functools import singledispatch
 
 import jax
 import jax.numpy as jnp
 import lox
+from flashbax.buffers.prioritised_trajectory_buffer import PrioritisedTrajectoryBuffer
 
 from boonta import Trajectory
 from boonta.algorithms import Algorithm
+from boonta.algorithms.dqn import DQN, DQNState
+from boonta.algorithms.sac import SAC, SACState
 from boonta.podracers.podracer import Pit
 from boonta.utils import (
     Array,
@@ -17,6 +21,17 @@ from boonta.utils import (
 from boonta.utils.typing import Environment
 
 
+def _observations(trajectory: Trajectory):
+    num_steps, batch_size, *_ = trajectory.rewards.shape
+    num_items = num_steps * batch_size
+    observations = jax.tree.map(
+        lambda leaf: leaf.reshape(num_items, *leaf.shape[2:]),
+        trajectory.observations,
+    )
+    return num_steps, batch_size, num_items, observations
+
+
+@singledispatch
 def learnability(
     algorithm: Algorithm,
     state: PyTree,
@@ -24,60 +39,72 @@ def learnability(
     key: Key,
     num_actions: int = 2,
 ) -> Array:
+    raise TypeError(f"LER does not support {type(algorithm).__name__}.")
+
+
+@learnability.register
+def _(
+    algorithm: SAC,
+    state: SACState,
+    trajectory: Trajectory,
+    key: Key,
+    num_actions: int = 2,
+) -> Array:
     assert num_actions >= 2, (
         f"Expected num_actions to be at least 2, got {num_actions}."
     )
-    num_steps, batch_size, *_ = trajectory.rewards.shape
-    num_items = num_steps * batch_size
-    observations = jax.tree.map(
-        lambda leaf: leaf.reshape(num_items, *leaf.shape[2:]),
-        trajectory.observations,
+    num_steps, batch_size, num_items, observations = _observations(trajectory)
+
+    dist = algorithm.actor.apply(state.params, observations, temperature=1.0)
+    actions = dist.sample(seed=key, sample_shape=(num_actions,))
+    repeated_observations = jax.tree.map(
+        lambda leaf: jnp.broadcast_to(
+            leaf[None], (num_actions, *leaf.shape)
+        ).reshape(num_actions * num_items, *leaf.shape[1:]),
+        observations,
     )
-
-    if hasattr(algorithm, "critic"):
-        dist = algorithm.actor.apply(state.params, observations, temperature=1.0)
-        actions = dist.sample(seed=key, sample_shape=(num_actions,))
-        repeated_observations = jax.tree.map(
-            lambda leaf: jnp.broadcast_to(
-                leaf[None], (num_actions, *leaf.shape)
-            ).reshape(num_actions * num_items, *leaf.shape[1:]),
-            observations,
+    q_values = remove_feature_axis(
+        algorithm.critic.apply(
+            state.target_critic_params,
+            repeated_observations,
+            actions.reshape(num_actions * num_items, *actions.shape[2:]),
         )
-        q_values = remove_feature_axis(
-            algorithm.critic.apply(
-                state.target_critic_params,
-                repeated_observations,
-                actions.reshape(num_actions * num_items, *actions.shape[2:]),
-            )
-        ).reshape(-1, num_actions, num_items)
-        centered = q_values - q_values.mean(axis=1, keepdims=True)
-        if q_values.shape[0] >= 2:
-            variance = jnp.sum(centered[0] * centered[1], axis=0) / (num_actions - 1)
-        else:
-            variance = jnp.sum(centered[0] ** 2, axis=0) / (num_actions - 1)
-        scores = jnp.sqrt(jnp.maximum(variance, 0.0))
+    ).reshape(-1, num_actions, num_items)
+    centered = q_values - q_values.mean(axis=1, keepdims=True)
+    if q_values.shape[0] >= 2:
+        variance = jnp.sum(centered[0] * centered[1], axis=0) / (num_actions - 1)
     else:
-        del key
-        temperature = (
-            algorithm.exploration_schedule(state.step)
-            if hasattr(algorithm, "exploration_schedule")
-            else 1.0
-        )
-        dist = algorithm.network.apply(
-            state.target_params, observations, temperature=temperature
-        )
-        q_values = dist.preferences
-        probs = dist.probs
-        mean = jnp.sum(probs * q_values, axis=-1, keepdims=True)
-        variance = jnp.sum(probs * (q_values - mean) ** 2, axis=-1)
-        scores = jnp.sqrt(jnp.maximum(variance, 0.0))
+        variance = jnp.sum(centered[0] ** 2, axis=0) / (num_actions - 1)
+    scores = jnp.sqrt(jnp.maximum(variance, 0.0))
+    return scores.reshape(num_steps, batch_size).mean(axis=0)
 
+
+@learnability.register
+def _(
+    algorithm: DQN,
+    state: DQNState,
+    trajectory: Trajectory,
+    key: Key,
+    num_actions: int = 2,
+) -> Array:
+    del key, num_actions
+    num_steps, batch_size, _, observations = _observations(trajectory)
+
+    temperature = algorithm.exploration_schedule(state.step)
+    dist = algorithm.network.apply(
+        state.target_params, observations, temperature=temperature
+    )
+    q_values = dist.preferences
+    probs = dist.probs
+    mean = jnp.sum(probs * q_values, axis=-1, keepdims=True)
+    variance = jnp.sum(probs * (q_values - mean) ** 2, axis=-1)
+    scores = jnp.sqrt(jnp.maximum(variance, 0.0))
     return scores.reshape(num_steps, batch_size).mean(axis=0)
 
 
 @dataclass
 class LER(Pit):
-    algorithm: Algorithm
+    algorithm: SAC | DQN
     num_batches: int = 1
     num_actions: int = 2
     epsilon: float = 1e-6
@@ -85,8 +112,13 @@ class LER(Pit):
     floor: float = 0.15
 
     def __post_init__(self):
-        buffer = getattr(self.algorithm, "buffer", None)
-        assert buffer is not None and hasattr(buffer, "set_priorities"), (
+        assert (
+            learnability.dispatch(type(self.algorithm))
+            is not learnability.dispatch(object)
+        ), (
+            f"LER does not support {type(self.algorithm).__name__}."
+        )
+        assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
             "LER requires an algorithm with a prioritised buffer."
         )
         assert self.num_batches >= 1, (
