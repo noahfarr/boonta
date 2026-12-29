@@ -44,11 +44,11 @@ class PER(Wrapper):
                 None,
             )
 
-        new_buffer_state, _ = jax.lax.scan(
+        next_buffer_state, _ = jax.lax.scan(
             refresh, state.buffer_state, (indices, priorities)
         )
         buffer_state = conditional_update(
-            new_buffer_state,
+            next_buffer_state,
             state.buffer_state,
             self.algorithm.buffer.can_sample(state.buffer_state),
         )

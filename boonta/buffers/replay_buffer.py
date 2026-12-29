@@ -252,14 +252,15 @@ class ReplayBuffer:
             f"Cannot add {length} steps at once to rows holding {time} slots."
         )
 
-        next_index = (state.index + length) % time
+        index = state.index
+        next_index = (index + length) % time
         next_size = jnp.minimum(state.size + length, time - 1)
 
         if length == 1:
             timesteps = row_major(
                 jax.tree.map(
                     lambda target, source: (
-                        target.at[:, state.index]
+                        target.at[:, index]
                         .set(source[0])
                         .at[:, next_index]
                         .set(source[1])
@@ -270,14 +271,12 @@ class ReplayBuffer:
             )
         else:
             timesteps = write_steps(
-                state.timesteps, trajectory.timesteps, state.index, length + 1, time
+                state.timesteps, trajectory.timesteps, index, length + 1, time
             )
-        actions = write_steps(
-            state.actions, trajectory.actions, state.index, length, time
-        )
-        aux = write_steps(state.aux, trajectory.aux, state.index, length, time)
+        actions = write_steps(state.actions, trajectory.actions, index, length, time)
+        aux = write_steps(state.aux, trajectory.aux, index, length, time)
 
-        new_state = state.replace(
+        state = state.replace(
             timesteps=timesteps,
             actions=actions,
             aux=aux,
@@ -285,13 +284,13 @@ class ReplayBuffer:
             size=next_size,
         )
         if not self.weighted:
-            return new_state
+            return state
 
         assert state.priorities is not None and state.block_sums is not None
         if length == 1:
-            priorities = state.priorities.at[:, state.index].set(state.max_priority)
+            priorities = state.priorities.at[:, index].set(state.max_priority)
         else:
-            step_positions = (state.index + jnp.arange(length, dtype=jnp.int32)) % time
+            step_positions = (index + jnp.arange(length, dtype=jnp.int32)) % time
             priorities = state.priorities.at[:, step_positions].set(state.max_priority)
 
         valid = valid_starts(next_index, next_size, time, self.sequence_length)
@@ -299,7 +298,7 @@ class ReplayBuffer:
         num_touched = min(
             num_blocks, math.ceil((length + self.sequence_length) / block_size) + 2
         )
-        start_block = ((state.index - (self.sequence_length - 1)) % time) // block_size
+        start_block = ((index - (self.sequence_length - 1)) % time) // block_size
         touched = (start_block + jnp.arange(num_touched, dtype=jnp.int32)) % num_blocks
         block_positions = (
             touched[:, None] * block_size
@@ -311,7 +310,7 @@ class ReplayBuffer:
             axis=-1
         )
         sums = state.block_sums.at[:, touched].set(touched_sums)
-        return new_state.replace(
+        return state.replace(
             priorities=row_major(priorities),
             block_sums=row_major(sums),
         )
@@ -374,21 +373,21 @@ class ReplayBuffer:
             return shard_priorities, shard_sums
 
         if shards == 1:
-            updated_priorities, updated_sums = update_shard(
+            priorities, sums = update_shard(
                 state.priorities, state.block_sums, jnp.int32(0)
             )
         else:
             grouped_priorities = state.priorities.reshape(shards, rows_per_shard, time)
             grouped_sums = state.block_sums.reshape(shards, rows_per_shard, num_blocks)
-            updated_priorities, updated_sums = jax.vmap(update_shard)(
+            priorities, sums = jax.vmap(update_shard)(
                 grouped_priorities, grouped_sums, jnp.arange(shards, dtype=jnp.int32)
             )
-            updated_priorities = updated_priorities.reshape(rows, time)
-            updated_sums = updated_sums.reshape(rows, num_blocks)
+            priorities = priorities.reshape(rows, time)
+            sums = sums.reshape(rows, num_blocks)
 
         return state.replace(
-            priorities=row_major(updated_priorities),
-            block_sums=row_major(updated_sums),
+            priorities=row_major(priorities),
+            block_sums=row_major(sums),
             max_priority=jnp.maximum(state.max_priority, jnp.max(scaled)),
         )
 
