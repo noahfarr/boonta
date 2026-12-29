@@ -117,7 +117,7 @@ class LER(Wrapper):
     def update(self, state, key: Key, trajectory: Trajectory):
         update_key, score_key = jax.random.split(key)
         state, aux = self.algorithm.update(state, update_key, trajectory)
-        indices, trajectories = aux["indices"], aux["trajectory"]
+        indices, trajectories = aux["batch"].indices, aux["trajectory"]
         if self.num_batches is not None:
             indices, trajectories = jax.tree.map(
                 lambda leaf: leaf[-self.num_batches :],

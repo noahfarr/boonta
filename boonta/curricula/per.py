@@ -30,7 +30,7 @@ class PER(Wrapper):
 
     def update(self, state, key: Key, trajectory: Trajectory):
         state, aux = self.algorithm.update(state, key, trajectory)
-        indices, scores = aux["indices"], aux["td_error"]
+        indices, scores = aux["batch"].indices, aux["td_error"]
         priorities = jnp.maximum(scores, 0.0) + self.epsilon
         lox.log({"per/score": scores.mean(), "per/priority": priorities.mean()})
 

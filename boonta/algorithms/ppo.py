@@ -208,7 +208,7 @@ class PPO:
             self.gamma,
             self.gae_lambda,
         )
-        update_aux = {
+        aux = {
             "advantages": advantages,
             "returns": returns,
             "values": trajectory.aux["value"],
@@ -235,4 +235,4 @@ class PPO:
         )
         state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
-        return state, update_aux
+        return state, aux

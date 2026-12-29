@@ -6,9 +6,6 @@ import jax
 import jax.numpy as jnp
 import lox
 import optax
-from flashbax.buffers.prioritised_trajectory_buffer import (
-    PrioritisedTrajectoryBufferSample,
-)
 from flax import struct
 from jax.sharding import PartitionSpec as P
 
@@ -257,11 +254,8 @@ class RecurrentDQN:
                 aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
             )
             state, td_error = minibatch_fn(state, trajectory, update_key)
-            step_aux = {"td_error": td_error, "trajectory": trajectory}
-            if isinstance(batch, PrioritisedTrajectoryBufferSample):
-                step_aux["indices"] = batch.indices
-                step_aux["probabilities"] = batch.probabilities
-            return state, step_aux
+            aux = {"batch": batch, "td_error": td_error, "trajectory": trajectory}
+            return state, aux
 
         updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
         return (
