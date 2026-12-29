@@ -135,11 +135,11 @@ recipe(
             "max": 64,
             "center": "${environment.num_envs}",
         },
-        "algorithm.updates_per_step": {
+        "algorithm.num_updates": {
             "distribution": "uniform_pow2",
             "min": 1,
             "max": 64,
-            "center": "${algorithm.updates_per_step}",
+            "center": "${algorithm.num_updates}",
         },
         "buffer.batch_size": {
             "distribution": "uniform_pow2",
@@ -188,7 +188,7 @@ recipe(
         "": {
             "num_steps": 10_000_000,
             "algorithm": {
-                "updates_per_step": 2,
+                "num_updates": 2,
                 "gamma": 0.99,
                 "tau": 0.005,
             },

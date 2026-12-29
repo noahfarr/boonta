@@ -343,7 +343,7 @@ def test_weighted_buffer_shards_with_its_environments_and_matches_single_device(
         num_envs = 8
         env = wrap(corridor(), num_envs)
         algo = DQN(
-            updates_per_step=2,
+            num_updates=2,
             gamma=0.99,
             tau=0.05,
             network=Network(

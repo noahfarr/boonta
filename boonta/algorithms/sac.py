@@ -36,7 +36,7 @@ class SAC:
     actor_optimizer: optax.GradientTransformation
     critic_optimizer: optax.GradientTransformation
     alpha_optimizer: optax.GradientTransformation
-    updates_per_step: int
+    num_updates: int
     gamma: float
     tau: float
     target_entropy: float
@@ -293,16 +293,16 @@ class SAC:
             )
 
         sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.updates_per_step)
-        update_keys = jax.random.split(update_key, self.updates_per_step)
+        sample_keys = jax.random.split(sample_key, self.num_updates)
+        update_keys = jax.random.split(update_key, self.num_updates)
 
-        def draw(state: SACState, keys: tuple[Key, Key]) -> tuple[SACState, PyTree]:
+        def sample(state: SACState, keys: tuple[Key, Key]) -> tuple[SACState, PyTree]:
             sample_key, update_key = keys
             batch = self.buffer.sample(state.buffer_state, sample_key)
             state, td_error = minibatch_fn(state, batch.trajectory, update_key)
             return state, {"batch": batch, "td_error": td_error}
 
-        updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
+        updated, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
         return (
             conditional_update(
                 updated, state, self.buffer.can_sample(state.buffer_state)

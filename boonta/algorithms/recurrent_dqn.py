@@ -36,7 +36,7 @@ class RecurrentDQN:
     exploration_schedule: optax.Schedule
     buffer: Buffer
     optimizer: optax.GradientTransformation
-    updates_per_step: int
+    num_updates: int
     gamma: float
     tau: float
     auxiliary_losses: tuple[Callable, ...] = ()
@@ -224,10 +224,10 @@ class RecurrentDQN:
             return state, jnp.abs(td_error).reshape(batch_size, -1).mean(axis=1)
 
         sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.updates_per_step)
-        update_keys = jax.random.split(update_key, self.updates_per_step)
+        sample_keys = jax.random.split(sample_key, self.num_updates)
+        update_keys = jax.random.split(update_key, self.num_updates)
 
-        def draw(
+        def sample(
             state: RecurrentDQNState, keys: tuple[Key, Key]
         ) -> tuple[RecurrentDQNState, PyTree]:
             sample_key, update_key = keys
@@ -235,7 +235,7 @@ class RecurrentDQN:
             state, td_error = minibatch_fn(state, batch.trajectory, update_key)
             return state, {"batch": batch, "td_error": td_error}
 
-        updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
+        updated, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
         return (
             conditional_update(
                 updated, state, self.buffer.can_sample(state.buffer_state)

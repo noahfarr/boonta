@@ -911,7 +911,7 @@ def build_sac_league(num_envs: int):
     envs_per_learner = num_envs // 2
     actor = Network(feature_extractor=zoo.encoder(), head=SquashedGaussian(nn.Dense(4)))
     algorithm = SAC(
-        updates_per_step=1,
+        num_updates=1,
         gamma=0.95,
         tau=0.1,
         target_entropy=-2.0,
@@ -1349,7 +1349,7 @@ def _prioritised_sac(num_envs=8, batch_size=8):
         actor_optimizer=optax.adam(1e-3),
         critic_optimizer=optax.adam(1e-3),
         alpha_optimizer=optax.adam(1e-3),
-        updates_per_step=2,
+        num_updates=2,
         gamma=0.99,
         tau=0.05,
         target_entropy=-1.0,
@@ -1376,7 +1376,7 @@ def _prioritised_dqn(num_envs=8, batch_size=8):
         exploration_schedule=optax.constant_schedule(0.2),
         buffer=buffer,
         optimizer=optax.adam(1e-3),
-        updates_per_step=2,
+        num_updates=2,
         gamma=0.99,
         tau=0.05,
     )

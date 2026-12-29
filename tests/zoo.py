@@ -439,7 +439,7 @@ def pqn(
 
 def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = DQN(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         network=Network(
@@ -456,7 +456,7 @@ def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
 
 def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = SAC(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         target_entropy=-float(action_dim(environment)),
@@ -607,7 +607,7 @@ def recurrent_pqn(
 
 def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentDQN(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         network=Network(
@@ -625,7 +625,7 @@ def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()
 
 def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentSAC(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         target_entropy=-float(action_dim(environment)),

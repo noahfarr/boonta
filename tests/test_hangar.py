@@ -253,7 +253,7 @@ def test_sebulba_sizes_the_replay_buffer_for_every_actor(
         "environment.num_envs=6",
         "++buffer.max_size=192",
         "buffer.batch_size=6",
-        "algorithm.updates_per_step=1",
+        "algorithm.num_updates=1",
         f"mesh.num_devices={num_devices}",
     )
     HydraConfig.instance().set_config(cfg)
@@ -406,7 +406,7 @@ def test_prioritised_replay_curricula_build_and_train_sac_recipe(
         "environment.num_envs=8",
         "++buffer.max_size=128",
         "buffer.batch_size=8",
-        "algorithm.updates_per_step=1",
+        "algorithm.num_updates=1",
         "mesh.num_devices=1",
     )
     HydraConfig.instance().set_config(cfg)
@@ -432,7 +432,7 @@ def test_prioritised_replay_curricula_build_and_train_dqn_atari(curriculum):
         "environment.num_envs=4",
         "++buffer.max_size=64",
         "buffer.batch_size=4",
-        "algorithm.updates_per_step=1",
+        "algorithm.num_updates=1",
         "mesh.num_devices=1",
     )
     HydraConfig.instance().set_config(cfg)

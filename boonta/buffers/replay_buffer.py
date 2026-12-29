@@ -414,7 +414,7 @@ class ReplayBuffer:
         if not self.weighted:
             num_valid = jnp.maximum(state.size - self.sequence_length + 1, 1)
 
-            def draw_uniform(
+            def sample_uniform(
                 block_timesteps, block_actions, block_aux, block_id, block_key
             ):
                 row_key, position_key = jax.random.split(block_key)
@@ -436,7 +436,7 @@ class ReplayBuffer:
                 global_rows = block_id * rows_per_block + local_rows
                 return trajectory, global_rows * time + positions
 
-            trajectories, indices = jax.vmap(draw_uniform, out_axes=(1, 0))(
+            trajectories, indices = jax.vmap(sample_uniform, out_axes=(1, 0))(
                 timesteps,
                 actions,
                 aux,
@@ -457,7 +457,7 @@ class ReplayBuffer:
         priorities = split_blocks(state.priorities)
         sums = split_blocks(state.block_sums)
 
-        def draw_weighted(
+        def sample_weighted(
             block_timesteps,
             block_actions,
             block_aux,
@@ -489,7 +489,7 @@ class ReplayBuffer:
             return trajectory, global_rows * time + positions, probabilities / blocks
 
         trajectories, indices, probabilities = jax.vmap(
-            draw_weighted, out_axes=(1, 0, 0)
+            sample_weighted, out_axes=(1, 0, 0)
         )(
             timesteps,
             actions,
