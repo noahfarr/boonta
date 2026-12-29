@@ -1,6 +1,5 @@
 from typing import Any, TypeAlias
 
-import flashbax
 import flax.typing
 import jax
 
@@ -12,6 +11,3 @@ Key: TypeAlias = jax.Array
 
 Environment: TypeAlias = Any
 EnvState: TypeAlias = PyTree
-
-Buffer: TypeAlias = flashbax.buffers.trajectory_buffer.TrajectoryBuffer
-BufferState: TypeAlias = flashbax.buffers.trajectory_buffer.TrajectoryBufferState

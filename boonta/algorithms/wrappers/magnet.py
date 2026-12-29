@@ -68,8 +68,6 @@ class Magnet(Wrapper):
             ),
         }
         return (
-            state.replace(
-                algorithm_state=algorithm_state, magnet_params=magnet_params
-            ),
+            state.replace(algorithm_state=algorithm_state, magnet_params=magnet_params),
             aux,
         )

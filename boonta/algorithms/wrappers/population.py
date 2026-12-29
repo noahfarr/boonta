@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
@@ -6,8 +6,8 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
+from boonta.buffers import BufferState
 from boonta.utils import Array, Key, PyTree, get_partition_spec
-from boonta.utils.typing import BufferState
 
 from .wrapper import Wrapper
 
@@ -137,21 +137,16 @@ class Population(Wrapper):
         target: PyTree,
         mask: Array,
     ) -> PopulationState:
-        def apply(new, old):
-            if isinstance(old, BufferState):
-                return replace(
-                    old,
-                    current_index=jnp.where(
-                        mask, jnp.zeros_like(old.current_index), old.current_index
-                    ),
-                    is_full=jnp.where(mask, jnp.zeros_like(old.is_full), old.is_full),
-                )
-            if new is None:
-                return old
+        def apply(target_leaf, state_leaf):
+            if isinstance(state_leaf, BufferState):
+                return state_leaf.clear(mask)
+            if target_leaf is None:
+                return state_leaf
+            count, *_ = mask.shape
             return jnp.where(
-                mask.reshape((mask.shape[0], *(1,) * (old.ndim - 1))),
-                new,
-                old,
+                mask.reshape((count, *(1,) * (state_leaf.ndim - 1))),
+                target_leaf,
+                state_leaf,
             )
 
         algorithm_states = jax.tree.map(

@@ -6,7 +6,6 @@ license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
     "distrax>=0.1.9",
-    "flashbax>=0.1.3",
     "flax>=0.12.7",
     # Not 0.11: its XLA runs an ffi_call twice when a scan on a GPU stacks one of
     # its outputs, so native environments such as ALE silently play two steps per

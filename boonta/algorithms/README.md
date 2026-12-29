@@ -43,13 +43,13 @@ On several devices, an update should learn from the data each device already hol
 
 Each algorithm therefore cuts its batch into blocks of `num_minibatches` consecutive entries and gives each minibatch one entry of every block, drawn by a random permutation per block. PPO, PQN, GRPO and REPPO lay the batch out environment by environment, so a block is `num_minibatches` consecutive steps of one environment. Recurrent PPO, PQN and GRPO cut the environments into blocks and keep whole trajectories together with their initial carries. When every device holds whole blocks, each device holds its share of every minibatch, and XLA only exchanges gradients. A run then gives the same result on any number of devices, up to floating-point rounding, which `test_every_device_learns_from_its_share_of_the_batch` checks.
 
-Replay buffers from [`boonta.buffers.make_blockwise_buffer`](../buffers/blockwise_buffer.py) sample in the same spirit. It is flashbax's trajectory buffer with a different `sample`. The environment rows are cut into `gcd(sample_batch_size, num_envs)` contiguous blocks, and each block samples its share of the batch with flashbax's own sampler. The episode buffers still sample over the whole buffer, so they compute their update on every device. Every boonta buffer keeps flashbax's interface: the replay algorithms add batch-first experience and read `.experience` from what `sample` returns, so any flashbax trajectory buffer, such as `fbx.make_trajectory_buffer`, works in their place. Its `add_batch_size` must be every row the algorithm adds at once; under Sebulba that is `num_envs` times the number of actor devices, which `hangar/config/podracer/sebulba.yaml` sets.
+Replay buffers from [`boonta.buffers`](../buffers) sample in the same spirit. [`ReplayBuffer`](../buffers/replay_buffer.py) infers the number of environment rows from the timestep passed to `init`, stores and returns time-first `Trajectory` batches, and supports weighted sampling via `priority_exponent` (and `set_priorities`). The environment rows are cut into `gcd(batch_size, num_envs)` contiguous blocks, and each block samples its share of the batch locally (using exact two-level block sums when weighted).
 
 Each device holds whole blocks when
 
 - `num_envs * num_steps / devices` is a multiple of `num_minibatches` for PPO, PQN, GRPO and REPPO,
 - `num_envs / devices` is a multiple of `num_minibatches` for the recurrent algorithms,
-- `gcd(sample_batch_size, num_envs)` is a multiple of the number of devices for replay buffers.
+- `gcd(batch_size, num_envs)` is a multiple of the number of devices for replay buffers.
 
 Otherwise training is still correct, but XLA moves data between devices.
 

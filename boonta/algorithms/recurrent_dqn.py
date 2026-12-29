@@ -10,15 +10,15 @@ from flax import struct
 from jax.sharding import PartitionSpec as P
 
 from boonta import Timestep, Trajectory
+from boonta.buffers import Buffer, BufferState
 from boonta.utils import (
     add_feature_axis,
     canonicalize_dtype,
     conditional_update,
-    remove_batch_axis,
     remove_feature_axis,
     remove_time_axis,
 )
-from boonta.utils.typing import Array, Buffer, BufferState, Key, PyTree
+from boonta.utils.typing import Array, Key, PyTree
 
 
 @struct.dataclass(frozen=True)
@@ -36,7 +36,7 @@ class RecurrentDQN:
     exploration_schedule: optax.Schedule
     buffer: Buffer
     optimizer: optax.GradientTransformation
-    updates_per_step: int
+    num_updates: int
     gamma: float
     tau: float
     auxiliary_losses: tuple[Callable, ...] = ()
@@ -67,9 +67,7 @@ class RecurrentDQN:
             params=params,
             target_params=params,
             optimizer_state=self.optimizer.init(params["params"]),
-            buffer_state=self.buffer.init(
-                jax.tree.map(remove_batch_axis, (timestep, action, {}))
-            ),
+            buffer_state=self.buffer.init(timestep, action),
         )
 
         return state, carry
@@ -184,17 +182,7 @@ class RecurrentDQN:
             return loss, (variables, q_value, td_error)
 
         state = state.replace(
-            buffer_state=self.buffer.add(
-                state.buffer_state,
-                jax.tree.map(
-                    lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                    (
-                        jax.tree.map(lambda leaf: leaf[:-1], trajectory.timesteps),
-                        trajectory.actions,
-                        trajectory.aux,
-                    ),
-                ),
-            ),
+            buffer_state=self.buffer.add(state.buffer_state, trajectory),
             step=state.step + trajectory.rewards.size,
         )
 
@@ -236,31 +224,21 @@ class RecurrentDQN:
             return state, jnp.abs(td_error).reshape(batch_size, -1).mean(axis=1)
 
         sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.updates_per_step)
-        update_keys = jax.random.split(update_key, self.updates_per_step)
+        sample_keys = jax.random.split(sample_key, self.num_updates)
+        update_keys = jax.random.split(update_key, self.num_updates)
 
-        def draw(
+        def sample(
             state: RecurrentDQNState, keys: tuple[Key, Key]
         ) -> tuple[RecurrentDQNState, PyTree]:
             sample_key, update_key = keys
             batch = self.buffer.sample(state.buffer_state, sample_key)
-            timesteps, actions, aux = jax.tree.map(
-                lambda leaf: jnp.swapaxes(leaf, 0, 1),
-                batch.experience,
-            )
-            trajectory = Trajectory(
-                timesteps=timesteps,
-                actions=jax.tree.map(lambda leaf: leaf[:-1], actions),
-                aux=jax.tree.map(lambda leaf: leaf[:-1], aux),
-            )
-            state, td_error = minibatch_fn(state, trajectory, update_key)
-            aux = {"batch": batch, "td_error": td_error, "trajectory": trajectory}
-            return state, aux
+            state, td_error = minibatch_fn(state, batch.trajectory, update_key)
+            return state, {"batch": batch, "td_error": td_error}
 
-        updated, aux = jax.lax.scan(draw, state, (sample_keys, update_keys))
+        new_state, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
         return (
             conditional_update(
-                updated, state, self.buffer.can_sample(state.buffer_state)
+                new_state, state, self.buffer.can_sample(state.buffer_state)
             ),
             aux,
         )

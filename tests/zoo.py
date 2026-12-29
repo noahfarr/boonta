@@ -24,7 +24,7 @@ from boonta.algorithms.recurrent_sac import RecurrentSAC
 from boonta.algorithms.reppo import REPPO
 from boonta.algorithms.sac import SAC
 from boonta.algorithms.wrappers import Magnet
-from boonta.buffers import make_blockwise_buffer
+from boonta.buffers import ReplayBuffer
 from boonta.environments.wrappers import (
     Group,
     RecordEpisodeStatistics,
@@ -219,25 +219,19 @@ def explore(num_steps):
     return optax.linear_schedule(1.0, 0.05, num_steps)
 
 
-def transitions(num_envs, capacity=4096, batch_size=64):
-    return make_blockwise_buffer(
+def transitions(capacity=4096, batch_size=64):
+    return ReplayBuffer(
         max_size=capacity,
-        min_length_time_axis=max(2, batch_size // num_envs),
-        sample_batch_size=batch_size,
-        add_batch_size=num_envs,
-        sample_sequence_length=2,
-        period=1,
+        batch_size=batch_size,
+        sequence_length=1,
     )
 
 
-def trajectories(num_envs, length=8, capacity=4096, batch_size=32):
-    return make_blockwise_buffer(
+def trajectories(length=8, capacity=4096, batch_size=32):
+    return ReplayBuffer(
         max_size=capacity,
-        min_length_time_axis=length,
-        sample_batch_size=batch_size,
-        add_batch_size=num_envs,
-        sample_sequence_length=length,
-        period=1,
+        batch_size=batch_size,
+        sequence_length=length,
     )
 
 
@@ -445,7 +439,7 @@ def pqn(
 
 def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = DQN(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         network=Network(
@@ -453,7 +447,7 @@ def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
         ),
         exploration_schedule=explore(num_envs * 300),
-        buffer=transitions(num_envs),
+        buffer=transitions(),
         optimizer=adam(1e-3),
         auxiliary_losses=auxiliary_losses,
     )
@@ -462,7 +456,7 @@ def dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
 
 def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = SAC(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         target_entropy=-float(action_dim(environment)),
@@ -472,7 +466,7 @@ def sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
         ),
         critic=critics(),
         alpha=Parameter(),
-        buffer=transitions(num_envs),
+        buffer=transitions(),
         actor_optimizer=optax.adam(1e-3),
         critic_optimizer=optax.adam(1e-3),
         alpha_optimizer=optax.adam(1e-3),
@@ -613,7 +607,7 @@ def recurrent_pqn(
 
 def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentDQN(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         network=Network(
@@ -622,7 +616,7 @@ def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()
             head=EpsilonGreedy(nn.Dense(num_actions(environment))),
         ),
         exploration_schedule=explore(num_envs * 300),
-        buffer=trajectories(num_envs),
+        buffer=trajectories(),
         optimizer=adam(1e-3),
         auxiliary_losses=auxiliary_losses,
     )
@@ -631,7 +625,7 @@ def recurrent_dqn(environment, num_envs=32, podracer=online, auxiliary_losses=()
 
 def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()):
     algorithm = RecurrentSAC(
-        updates_per_step=4,
+        num_updates=4,
         gamma=0.99,
         tau=0.05,
         target_entropy=-float(action_dim(environment)),
@@ -642,7 +636,7 @@ def recurrent_sac(environment, num_envs=32, podracer=online, auxiliary_losses=()
         ),
         critic=critics(torso=gru()),
         alpha=Parameter(),
-        buffer=trajectories(num_envs),
+        buffer=trajectories(),
         actor_optimizer=optax.adam(1e-3),
         critic_optimizer=optax.adam(1e-3),
         alpha_optimizer=optax.adam(1e-3),

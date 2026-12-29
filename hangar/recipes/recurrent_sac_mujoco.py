@@ -107,17 +107,17 @@ recipe(
             "max": 512,
             "center": "${environment.num_envs}",
         },
-        "algorithm.updates_per_step": {
+        "algorithm.num_updates": {
             "distribution": "uniform_pow2",
             "min": 1,
             "max": 32,
-            "center": "${algorithm.updates_per_step}",
+            "center": "${algorithm.num_updates}",
         },
-        "buffer.sample_batch_size": {
+        "buffer.batch_size": {
             "distribution": "uniform_pow2",
             "min": 32,
             "max": 512,
-            "center": "${buffer.sample_batch_size}",
+            "center": "${buffer.batch_size}",
         },
         "recipe.actor_learning_rate": {
             "distribution": "log_normal",
@@ -154,7 +154,7 @@ recipe(
         "": {
             "num_steps": 5_000_000,
             "algorithm": {
-                "updates_per_step": 4,
+                "num_updates": 4,
                 "gamma": 0.99,
                 "tau": 0.005,
             },
@@ -166,7 +166,7 @@ recipe(
             },
             "buffer": {
                 "max_size": 1_048_576,
-                "sample_batch_size": 64,
+                "batch_size": 64,
             },
         },
     },
