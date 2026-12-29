@@ -243,6 +243,16 @@ def test_sebulba_sizes_the_replay_buffer_for_every_actor(num_devices, num_actors
     assert cfg.buffer.add_batch_size == num_actors * cfg.environment.num_envs
 
 
+def test_sebulba_sizes_the_replay_buffer_for_the_actor_mesh():
+    cfg = configure(
+        "dqn",
+        "gymnasium/atari/breakout",
+        "podracer=sebulba",
+        "podracer.actor_mesh={_target_:boonta.utils.mesh,num_devices:3,backend:cpu}",
+    )
+    assert cfg.buffer.add_batch_size == 3 * cfg.environment.num_envs
+
+
 def shrink(cfg):
     if "rollout_length" in cfg.podracer:
         cfg.podracer.rollout_length = 4

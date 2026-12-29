@@ -37,7 +37,7 @@ class Transcript:
 
     def __call__(self, key, podracer, state, logs) -> Text:
         if isinstance(state, SebulbaState):
-            device, *_ = podracer.actor_mesh.devices.flat
+            device, *_ = podracer.actor_devices
             actor, *_ = state.actors
             with jax.set_mesh(None):
                 state, key = jax.device_put(

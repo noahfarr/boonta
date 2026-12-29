@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Literal
 
 import jax
@@ -43,7 +44,15 @@ def get_attention_implementation(
 
 def get_scan_implementation(name: str | None = None):
     if name is None:
-        return pallas if _accelerated() else associative
+        if _accelerated():
+            return lambda a, b, init: jax.lax.platform_dependent(
+                a,
+                b,
+                init,
+                cpu=lambda a, b, init: associative(a, b, init).astype(a.dtype),
+                default=pallas,
+            )
+        return associative
     if name not in IMPLEMENTATIONS:
         raise KeyError(
             f"Unknown scan implementation {name!r}, expected one of {sorted(IMPLEMENTATIONS)}."
@@ -53,7 +62,21 @@ def get_scan_implementation(name: str | None = None):
 
 def get_delta_rule_implementation(name: str | None = None):
     if name is None:
-        return delta_rule.pallas if _triton_accelerated() else delta_rule.chunkwise
+        if _triton_accelerated():
+            return lambda q, k, v, beta, log_alpha, done, init, chunk_size=64: (
+                jax.lax.platform_dependent(
+                    q,
+                    k,
+                    v,
+                    beta,
+                    log_alpha,
+                    done,
+                    init,
+                    cpu=partial(delta_rule.chunkwise, chunk_size=chunk_size),
+                    default=partial(delta_rule.pallas, chunk_size=chunk_size),
+                )
+            )
+        return delta_rule.chunkwise
     if name not in DELTA_RULE_IMPLEMENTATIONS:
         raise KeyError(
             f"Unknown delta_rule implementation {name!r}, "
