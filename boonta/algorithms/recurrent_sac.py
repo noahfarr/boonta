@@ -12,7 +12,6 @@ from jax.sharding import PartitionSpec as P
 from boonta import Timestep, Trajectory
 from boonta.buffer import Buffer, BufferState
 from boonta.utils import (
-    conditional_update,
     remove_feature_axis,
     remove_time_axis,
 )
@@ -358,10 +357,6 @@ class RecurrentSAC:
                 jnp.abs(td_error).mean(axis=0).reshape(batch_size, -1).mean(axis=1)
             )
 
-        sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.num_updates)
-        update_keys = jax.random.split(update_key, self.num_updates)
-
         def sample(
             state: RecurrentSACState, keys: tuple[Key, Key]
         ) -> tuple[RecurrentSACState, PyTree]:
@@ -370,10 +365,23 @@ class RecurrentSAC:
             state, td_error = minibatch_fn(state, batch.trajectory, update_key)
             return state, {"batch": batch, "td_error": td_error}
 
-        new_state, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
-        return (
-            conditional_update(
-                new_state, state, self.buffer.can_sample(state.buffer_state)
-            ),
-            aux,
+        def train(state: RecurrentSACState) -> tuple[RecurrentSACState, PyTree]:
+            sample_key, update_key = jax.random.split(key)
+            sample_keys = jax.random.split(sample_key, self.num_updates)
+            update_keys = jax.random.split(update_key, self.num_updates)
+            return jax.lax.scan(sample, state, (sample_keys, update_keys))
+
+        def skip(state: RecurrentSACState) -> tuple[RecurrentSACState, PyTree]:
+            batch = jax.tree.map(
+                lambda leaf: jnp.zeros((self.num_updates, *leaf.shape), leaf.dtype),
+                jax.eval_shape(self.buffer.sample, state.buffer_state, key),
+            )
+            td_error = jnp.zeros(
+                (self.num_updates, self.buffer.batch_size),
+                dtype=trajectory.rewards.dtype,
+            )
+            return state, {"batch": batch, "td_error": td_error}
+
+        return jax.lax.cond(
+            self.buffer.can_sample(state.buffer_state), train, skip, state
         )

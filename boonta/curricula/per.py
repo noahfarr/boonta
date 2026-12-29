@@ -9,7 +9,7 @@ from boonta.algorithms import Algorithm
 from boonta.algorithms.wrappers import Wrapper
 from boonta.buffer import Buffer
 from boonta.podracers.podracer import Pit
-from boonta.utils import Key, conditional_update
+from boonta.utils import Key
 from boonta.utils.typing import Environment
 
 
@@ -30,26 +30,29 @@ class PER(Wrapper):
 
     def update(self, state, key: Key, trajectory: Trajectory):
         state, aux = self.algorithm.update(state, key, trajectory)
-        indices, scores = aux["batch"].indices, aux["td_error"]
-        priorities = jnp.maximum(scores, 0.0) + self.epsilon
-        lox.log({"per/score": scores.mean(), "per/priority": priorities.mean()})
 
-        def refresh(buffer_state, step):
-            batch_indices, batch_priorities = step
-            return (
-                self.algorithm.buffer.set_weights(
-                    buffer_state, batch_indices, batch_priorities
-                ),
-                None,
-            )
+        def update_weights(buffer_state):
+            indices, scores = aux["batch"].indices, aux["td_error"]
+            priorities = jnp.maximum(scores, 0.0) + self.epsilon
+            lox.log({"per/score": scores.mean(), "per/priority": priorities.mean()})
 
-        new_buffer_state, _ = jax.lax.scan(
-            refresh, state.buffer_state, (indices, priorities)
-        )
-        buffer_state = conditional_update(
-            new_buffer_state,
-            state.buffer_state,
+            def refresh(buffer_state, step):
+                batch_indices, batch_priorities = step
+                return (
+                    self.algorithm.buffer.set_weights(
+                        buffer_state, batch_indices, batch_priorities
+                    ),
+                    None,
+                )
+
+            buffer_state, _ = jax.lax.scan(refresh, buffer_state, (indices, priorities))
+            return buffer_state
+
+        buffer_state = jax.lax.cond(
             self.algorithm.buffer.can_sample(state.buffer_state),
+            update_weights,
+            lambda buffer_state: buffer_state,
+            state.buffer_state,
         )
         return state.replace(buffer_state=buffer_state), aux
 

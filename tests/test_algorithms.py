@@ -187,6 +187,39 @@ def test_a_replay_buffer_shards_with_its_environments(build, environment):
     assert not [dimensions for dimensions in moved if str(time) in dimensions]
 
 
+@pytest.mark.parametrize("build, environment", REPLAYS)
+def test_off_policy_warmup_skips_updates(build, environment):
+    calls = []
+
+    def record(**kwargs):
+        jax.debug.callback(lambda: calls.append(1))
+        return 0.0
+
+    podracer = build(environment(), num_envs=8, auxiliary_losses=(record,))
+    initial = podracer.init(jax.random.key(0))
+    initial_params = jax.device_get(initial.algorithm_state.params)
+
+    state, warmup_logs = podracer.train(
+        initial, jax.random.key(1), 7 * podracer.batch_size
+    )
+    jax.effects_barrier()
+    assert not calls
+    assert np.isnan(np.asarray(warmup_logs["critic/loss"])).all()
+    for before, after in zip(
+        jax.tree.leaves(initial_params),
+        jax.tree.leaves(jax.device_get(state.algorithm_state.params)),
+        strict=True,
+    ):
+        np.testing.assert_array_equal(before, after)
+
+    state, trained_logs = podracer.train(
+        state, jax.random.key(2), 1 * podracer.batch_size
+    )
+    jax.effects_barrier()
+    assert len(calls) == podracer.algorithm.num_updates
+    assert np.isfinite(np.asarray(trained_logs["critic/loss"])).all()
+
+
 DATA_PARALLEL = [
     pytest.param(zoo.ppo, corridor, 3, id="ppo"),
     pytest.param(zoo.magnet, corridor, 3, id="magnet"),

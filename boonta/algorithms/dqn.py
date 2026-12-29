@@ -14,7 +14,6 @@ from boonta.buffer import Buffer, BufferState
 from boonta.utils import (
     add_feature_axis,
     canonicalize_dtype,
-    conditional_update,
     remove_feature_axis,
 )
 from boonta.utils.typing import Array, Key, PyTree
@@ -180,20 +179,29 @@ class DQN:
                 jnp.abs(td_error).reshape(num_steps, batch_size, -1).mean(axis=(0, 2))
             )
 
-        sample_key, update_key = jax.random.split(key)
-        sample_keys = jax.random.split(sample_key, self.num_updates)
-        update_keys = jax.random.split(update_key, self.num_updates)
-
         def sample(state: DQNState, keys: tuple[Key, Key]) -> tuple[DQNState, PyTree]:
             sample_key, update_key = keys
             batch = self.buffer.sample(state.buffer_state, sample_key)
             state, td_error = minibatch_fn(state, batch.trajectory, update_key)
             return state, {"batch": batch, "td_error": td_error}
 
-        new_state, aux = jax.lax.scan(sample, state, (sample_keys, update_keys))
-        return (
-            conditional_update(
-                new_state, state, self.buffer.can_sample(state.buffer_state)
-            ),
-            aux,
+        def train(state: DQNState) -> tuple[DQNState, PyTree]:
+            sample_key, update_key = jax.random.split(key)
+            sample_keys = jax.random.split(sample_key, self.num_updates)
+            update_keys = jax.random.split(update_key, self.num_updates)
+            return jax.lax.scan(sample, state, (sample_keys, update_keys))
+
+        def skip(state: DQNState) -> tuple[DQNState, PyTree]:
+            batch = jax.tree.map(
+                lambda leaf: jnp.zeros((self.num_updates, *leaf.shape), leaf.dtype),
+                jax.eval_shape(self.buffer.sample, state.buffer_state, key),
+            )
+            td_error = jnp.zeros(
+                (self.num_updates, self.buffer.batch_size),
+                dtype=trajectory.rewards.dtype,
+            )
+            return state, {"batch": batch, "td_error": td_error}
+
+        return jax.lax.cond(
+            self.buffer.can_sample(state.buffer_state), train, skip, state
         )

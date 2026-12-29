@@ -110,7 +110,7 @@ class Quadinaros:
         return self.num_updates * self.num_samples * self.dataset.length
 
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
-    @lox.spool
+    @partial(lox.spool, unify=True)
     @partial(lox.strip, tags=["evaluation"])
     def update(self, state: QuadinarosState, key: Key, num_steps: int) -> PyTree:
         num_batches = num_steps // self.batch_size
