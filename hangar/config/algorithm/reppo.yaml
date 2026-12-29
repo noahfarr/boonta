@@ -4,7 +4,7 @@ algorithm:
   _target_: boonta.algorithms.reppo.REPPO
   _partial_: true
   num_minibatches: 128
-  update_epochs: 4
+  num_epochs: 4
   gamma: 0.99
   td_lambda: 0.95
   target_kl: 0.1

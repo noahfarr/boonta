@@ -229,11 +229,11 @@ recipe(
             "max": 16,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 4,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",

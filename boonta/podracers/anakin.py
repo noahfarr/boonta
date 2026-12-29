@@ -93,7 +93,7 @@ class Anakin:
     @partial(jax.jit, static_argnums=(0, 3), donate_argnames="state")
     @lox.spool
     @partial(lox.strip, tags=["evaluation"])
-    def train(self, state: AnakinState, key: Key, num_steps: int) -> PyTree:
+    def train(self, state: AnakinState, key: Key, num_steps: int) -> AnakinState:
         num_updates = num_steps // self.batch_size
         if num_updates < 1:
             raise ValueError(
@@ -101,20 +101,38 @@ class Anakin:
                 f"({self.batch_size} steps)."
             )
 
-        def step(state: AnakinState, key):
+        def update(state: AnakinState, key):
             rollout_key, update_key, pit_key, call_key = jax.random.split(key, 4)
 
             rollout_keys = jax.random.split(rollout_key, self.rollout_length)
             initial_carry = state.carry
-            state, (timesteps, actions, aux) = jax.lax.scan(
-                partial(self.rollout, temperature=1.0), state, rollout_keys
+            timesteps = jax.tree.map(
+                lambda leaf: (
+                    jnp.empty((self.rollout_length + 1, *leaf.shape), leaf.dtype)
+                    .at[0]
+                    .set(leaf)
+                ),
+                state.timestep,
             )
-            trajectory = Trajectory(
-                timesteps=jax.tree.map(
-                    lambda steps, last: jnp.concatenate([steps, last[None]]),
+
+            def step(carry, inputs):
+                state, timesteps = carry
+                index, key = inputs
+                state, (_, action, aux) = self.rollout(state, key, temperature=1.0)
+                timesteps = jax.tree.map(
+                    lambda leaves, leaf: leaves.at[index].set(leaf),
                     timesteps,
                     state.timestep,
-                ),
+                )
+                return (state, timesteps), (action, aux)
+
+            (state, timesteps), (actions, aux) = jax.lax.scan(
+                step,
+                (state, timesteps),
+                (jnp.arange(1, self.rollout_length + 1), rollout_keys),
+            )
+            trajectory = Trajectory(
+                timesteps=timesteps,
                 actions=actions,
                 aux=aux,
                 initial_carry=initial_carry,
@@ -135,7 +153,7 @@ class Anakin:
         keys = jax.random.split(key, num_updates)
         state, _ = jax.lax.scan(
             lambda state, key: (
-                auto_axes(step, out_sharding=partition_spec)(state, key),
+                auto_axes(update, out_sharding=partition_spec)(state, key),
                 None,
             ),
             state,

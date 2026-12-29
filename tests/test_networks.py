@@ -169,11 +169,14 @@ def scans():
 
 
 @pytest.mark.parametrize("name", scans())
-def test_every_scan_matches_the_reference(name):
+@pytest.mark.parametrize(
+    "steps,width", [(16, 128), (16, 32), (16, 64), (1, 128), (2, 128)]
+)
+def test_every_scan_matches_the_reference(name, steps, width):
     keys = jax.random.split(jax.random.key(3), 3)
-    a = jax.random.uniform(keys[0], (4, 16, 128)) * 0.9 + 0.05
-    b = jax.random.uniform(keys[1], (4, 16, 128))
-    init = jax.random.normal(keys[2], (4, 128))
+    a = jax.random.uniform(keys[0], (4, steps, width)) * 0.9 + 0.05
+    b = jax.random.uniform(keys[1], (4, steps, width))
+    init = jax.random.normal(keys[2], (4, width))
     scan = get_scan_implementation(name)
 
     np.testing.assert_allclose(scan(a, b, init), reference(a, b, init), atol=1e-5)

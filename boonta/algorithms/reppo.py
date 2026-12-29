@@ -38,7 +38,7 @@ class REPPO:
     alpha_optimizer: optax.GradientTransformation
     lagrangian_optimizer: optax.GradientTransformation
     num_minibatches: int
-    update_epochs: int
+    num_epochs: float | int
     gamma: float
     td_lambda: float
     target_kl: float
@@ -381,22 +381,17 @@ class REPPO:
             )
             return state, None
 
-        def epoch_fn(state, key):
-            permutation_key, minibatch_key = jax.random.split(key)
-            minibatch_indices = permute(
-                permutation_key,
-                batch_size // self.num_minibatches,
-                self.num_minibatches,
-            )
-            minibatch_keys = jax.random.split(minibatch_key, self.num_minibatches)
-
-            state, _ = jax.lax.scan(
-                minibatch_fn, state, (minibatch_indices, minibatch_keys)
-            )
-
-            return state, None
-
-        keys = jax.random.split(key, self.update_epochs)
-        state, _ = jax.lax.scan(epoch_fn, state, keys)
+        permutation_key, minibatch_key = jax.random.split(key)
+        minibatch_indices = permute(
+            permutation_key,
+            batch_size // self.num_minibatches,
+            self.num_minibatches,
+            self.num_epochs,
+        )
+        num_updates, *_ = minibatch_indices.shape
+        minibatch_keys = jax.random.split(minibatch_key, num_updates)
+        state, _ = jax.lax.scan(
+            minibatch_fn, state, (minibatch_indices, minibatch_keys)
+        )
 
         return state

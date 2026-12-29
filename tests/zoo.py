@@ -287,7 +287,7 @@ def ppo(
 ):
     algorithm = PPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,
@@ -315,7 +315,7 @@ def magnet(
     algorithm = Magnet(
         PPO(
             num_minibatches=4,
-            update_epochs=4,
+            num_epochs=4,
             clip_coefficient=0.2,
             clip_value_loss=True,
             entropy_coefficient=0.0,
@@ -347,7 +347,7 @@ def grpo(
     algorithm = GRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         network=Network(feature_extractor=encoder(), head=policy(environment)),
@@ -399,7 +399,7 @@ def flow_grpo(
     algorithm = FlowGRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         action_shape=action_shape,
@@ -429,7 +429,7 @@ def pqn(
 ):
     algorithm = PQN(
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         gamma=0.99,
         q_lambda=0.65,
         network=Network(
@@ -491,7 +491,7 @@ def reppo(
 ):
     algorithm = REPPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         gamma=0.99,
         td_lambda=0.95,
         target_kl=0.1,
@@ -535,7 +535,7 @@ def recurrent_ppo(
 ):
     algorithm = RecurrentPPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,
@@ -566,7 +566,7 @@ def recurrent_grpo(
     algorithm = RecurrentGRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         network=Network(
@@ -596,7 +596,7 @@ def recurrent_pqn(
 ):
     algorithm = RecurrentPQN(
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         gamma=0.99,
         q_lambda=0.65,
         network=Network(

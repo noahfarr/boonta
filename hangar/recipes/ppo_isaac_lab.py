@@ -103,11 +103,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -164,7 +164,7 @@ recipe(
         "isaaclab": {
             "algorithm": {
                 "num_minibatches": 4,
-                "update_epochs": 5,
+                "num_epochs": 5,
                 "clip_coefficient": 0.2,
                 "clip_value_loss": True,
                 "entropy_coefficient": 0.005,
@@ -246,7 +246,7 @@ recipe(
                 },
             },
             "algorithm": {
-                "update_epochs": 8,
+                "num_epochs": 8,
                 "entropy_coefficient": 0.001,
             },
             "num_steps": 98_000_000,

@@ -128,7 +128,7 @@ recipe(
             "center": 4,
             "scale": 5.0,
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
@@ -211,7 +211,7 @@ recipe(
             },
             "algorithm": {
                 "num_minibatches": 8,
-                "update_epochs": 2,
+                "num_epochs": 2,
                 "gamma": 1.0,
                 "gae_lambda": 0.95,
                 "entropy_coefficient": 0.01,

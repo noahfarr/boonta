@@ -499,6 +499,24 @@ def test_permute_is_uniform_over_all_permutations():
     assert max(counts.values()) < 1150
 
 
+@pytest.mark.parametrize(
+    "num_minibatches,num_epochs,expected_updates",
+    [(2, 1.5, 3), (2, 1.885, 3), (4, 0.5, 2), (2, 2, 4)],
+)
+def test_permute_supports_fractional_num_epochs(
+    num_minibatches, num_epochs, expected_updates
+):
+    indices = np.asarray(permute(jax.random.key(0), 64, num_minibatches, num_epochs))
+    assert indices.shape == (expected_updates, 64)
+    assert indices.min() >= 0 and indices.max() < num_minibatches
+    if expected_updates >= num_minibatches:
+        full_epoch = indices[:num_minibatches]
+        expected = np.broadcast_to(
+            np.arange(num_minibatches)[:, None], full_epoch.shape
+        )
+        np.testing.assert_array_equal(np.sort(full_epoch, axis=0), expected)
+
+
 def test_ema_bias_corrects_running_statistics_and_tracks_pytrees():
     first = {
         "a": jnp.asarray([[1.0, 2.0], [3.0, 6.0]]),

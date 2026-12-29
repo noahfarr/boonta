@@ -25,7 +25,7 @@ class RecurrentPPO:
     network: nn.Module
     optimizer: optax.GradientTransformation
     num_minibatches: int
-    update_epochs: int
+    num_epochs: float | int
     clip_coefficient: float
     clip_value_loss: bool
     entropy_coefficient: float
@@ -267,17 +267,12 @@ class RecurrentPPO:
             state = state.replace(params=params, optimizer_state=optimizer_state)
             return state, None
 
-        def epoch_fn(
-            state: RecurrentPPOState, key: Key
-        ) -> tuple[RecurrentPPOState, None]:
-            minibatch_indices = permute(
-                key, num_envs // self.num_minibatches, self.num_minibatches
-            )
-            state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
-
-            return state, None
-
-        keys = jax.random.split(key, self.update_epochs)
-        state, _ = jax.lax.scan(epoch_fn, state, keys)
+        minibatch_indices = permute(
+            key,
+            num_envs // self.num_minibatches,
+            self.num_minibatches,
+            self.num_epochs,
+        )
+        state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
         return state
