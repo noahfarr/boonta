@@ -24,7 +24,7 @@ def td_error(
     trajectory: Trajectory,
     key: Key,
 ) -> Array:
-    num_steps, batch_size = trajectory.rewards.shape[:2]
+    num_steps, batch_size, *_ = trajectory.rewards.shape
     (
         observations,
         next_observations,

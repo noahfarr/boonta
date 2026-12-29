@@ -27,7 +27,7 @@ def learnability(
     assert num_actions >= 2, (
         f"Expected num_actions to be at least 2, got {num_actions}."
     )
-    num_steps, batch_size = trajectory.rewards.shape[:2]
+    num_steps, batch_size, *_ = trajectory.rewards.shape
     num_items = num_steps * batch_size
     observations = jax.tree.map(
         lambda leaf: leaf.reshape(num_items, *leaf.shape[2:]),
