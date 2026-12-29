@@ -1393,6 +1393,107 @@ def _prioritised_dqn(num_envs=8, batch_size=8):
     )
 
 
+def _sac_scores(algorithm):
+    from boonta.utils import remove_feature_axis
+
+    def td_error(state, trajectory, key):
+        num_steps, batch_size, *_ = trajectory.rewards.shape
+        (
+            observations,
+            next_observations,
+            actions,
+            rewards,
+            terminations,
+            truncations,
+        ) = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            (
+                trajectory.observations,
+                trajectory.next_observations,
+                trajectory.actions,
+                trajectory.rewards,
+                trajectory.terminations,
+                trajectory.truncations,
+            ),
+        )
+        alpha = jnp.exp(algorithm.alpha.apply(state.alpha_params))
+        next_action, next_log_prob = algorithm.actor.apply(
+            state.params, next_observations, temperature=1.0
+        ).sample_and_log_prob(seed=key)
+        next_q = remove_feature_axis(
+            algorithm.critic.apply(
+                state.target_critic_params, next_observations, next_action
+            )
+        )
+        target = rewards + algorithm.gamma * (1.0 - terminations) * (
+            jnp.min(next_q, axis=0) - alpha * next_log_prob
+        )
+        q = remove_feature_axis(
+            algorithm.critic.apply(state.critic_params, observations, actions)
+        )
+        errors = jnp.abs(q - target).mean(axis=0) * (1.0 - truncations)
+        return errors.reshape(num_steps, batch_size).mean(axis=0)
+
+    learnability = ler.continuous_learnability(
+        policy=lambda state, obs: algorithm.actor.apply(
+            state.params, obs, temperature=1.0
+        ),
+        critic=lambda state, obs, actions: algorithm.critic.apply(
+            state.target_critic_params, obs, actions
+        ),
+    )
+    return td_error, learnability
+
+
+def _dqn_scores(algorithm):
+    from boonta.utils import add_feature_axis, remove_feature_axis
+
+    def td_error(state, trajectory, key):
+        del key
+        num_steps, batch_size, *_ = trajectory.rewards.shape
+        (
+            observations,
+            next_observations,
+            actions,
+            rewards,
+            terminations,
+            truncations,
+        ) = jax.tree.map(
+            lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+            (
+                trajectory.observations,
+                trajectory.next_observations,
+                trajectory.actions,
+                trajectory.rewards,
+                trajectory.terminations,
+                trajectory.truncations,
+            ),
+        )
+        next_q = algorithm.network.apply(
+            state.target_params, next_observations, temperature=1.0
+        ).preferences
+        target = rewards + algorithm.gamma * (1.0 - terminations) * jnp.max(
+            next_q, axis=-1
+        )
+        q_values = algorithm.network.apply(
+            state.params, observations, temperature=1.0
+        ).preferences
+        q = remove_feature_axis(
+            jnp.take_along_axis(q_values, add_feature_axis(actions), axis=-1)
+        )
+        errors = jnp.abs(q - target) * (1.0 - truncations)
+        return errors.reshape(num_steps, batch_size).mean(axis=0)
+
+    learnability = ler.discrete_learnability(
+        policy=lambda state, obs: algorithm.network.apply(
+            state.target_params,
+            obs,
+            temperature=algorithm.exploration_schedule(state.step),
+        ),
+    )
+    return td_error, learnability
+
+
 @pytest.mark.parametrize("make", [per.make, ler.make])
 def test_experience_replay_requires_a_prioritised_buffer(make):
     from boonta.buffers import make_blockwise_buffer
@@ -1407,11 +1508,16 @@ def test_experience_replay_requires_a_prioritised_buffer(make):
         period=1,
     )
     with pytest.raises(AssertionError, match="prioritised buffer"):
-        make(sac, SameStepAutoReset(Dial(), 8))
+        make(sac, SameStepAutoReset(Dial(), 8), score=lambda s, t, k: jnp.ones(8))
 
 
 def test_ler_top_k_priorities_cap_to_one_and_floor():
-    pit = ler.LER(_prioritised_sac(), top_k_fraction=0.5, floor=0.2)
+    pit = ler.LER(
+        _prioritised_sac().buffer,
+        score=lambda s, t, k: jnp.ones(4),
+        top_k_fraction=0.5,
+        floor=0.2,
+    )
     priorities = pit.priorities(jnp.array([0.1, 100.0, 0.2, 5.0]))
     np.testing.assert_allclose(priorities, jnp.array([0.2, 1.0, 0.2, 1.0]))
 
@@ -1419,14 +1525,9 @@ def test_ler_top_k_priorities_cap_to_one_and_floor():
 def test_ler_learnability_matches_exact_discrete_action_std():
     import distrax
 
-    class FixedNetwork:
-        def apply(self, params, observations, temperature=1.0):
-            del params
-            return distrax.EpsilonGreedy(observations, temperature)
-
-    algorithm = _prioritised_dqn()
-    algorithm.network = FixedNetwork()
-    state = SimpleNamespace(target_params=None, step=jnp.int32(0))
+    score = ler.discrete_learnability(
+        policy=lambda state, obs: distrax.EpsilonGreedy(obs, 0.2)
+    )
     obs = jnp.array([[[0.0, 2.0], [5.0, 5.0]], [[0.0, 0.0], [0.0, 0.0]]])
     timesteps = Timestep(
         obs=obs,
@@ -1438,28 +1539,27 @@ def test_ler_learnability_matches_exact_discrete_action_std():
     trajectory = Trajectory(
         timesteps=timesteps, actions=jnp.zeros((1, 2), jnp.int32), aux={}
     )
-    scores = ler.learnability(algorithm, state, trajectory, jax.random.key(0))
+    scores = score(None, trajectory, jax.random.key(0))
     np.testing.assert_allclose(scores, jnp.array([0.6, 0.0]), atol=1e-5)
 
 
 def test_ler_learnability_uses_twin_critic_covariance():
     import distrax
 
-    class FixedActor:
-        def apply(self, params, observations, temperature=1.0):
-            del params, temperature
-            loc = jnp.zeros((observations.shape[0], 1))
-            return distrax.MultivariateNormalDiag(loc, jnp.ones_like(loc))
+    def policy(state, obs):
+        del state
+        batch, *_ = obs.shape
+        loc = jnp.zeros((batch, 1))
+        return distrax.MultivariateNormalDiag(loc, jnp.ones_like(loc))
 
-    class FixedTwinCritic:
-        def __init__(self, sign2: float):
-            self.sign2 = sign2
-
-        def apply(self, params, observations, actions):
-            del params, observations
+    def twin_critic(sign2: float):
+        def critic(state, obs, actions):
+            del state, obs
             q1 = 2.0 * actions[..., 0]
-            q2 = self.sign2 * 2.0 * actions[..., 0]
+            q2 = sign2 * 2.0 * actions[..., 0]
             return jnp.stack([q1, q2], axis=0)[..., None]
+
+        return critic
 
     timesteps = Timestep(
         obs=jnp.zeros((2, 3, 2)),
@@ -1469,53 +1569,28 @@ def test_ler_learnability_uses_twin_critic_covariance():
         info={},
     )
     trajectory = Trajectory(timesteps=timesteps, actions=jnp.zeros((1, 3, 1)), aux={})
-    state = SimpleNamespace(params=None, target_critic_params=None)
 
-    agree = _prioritised_sac()
-    agree.actor = FixedActor()
-    agree.critic = FixedTwinCritic(1.0)
-    disagree = _prioritised_sac()
-    disagree.actor = FixedActor()
-    disagree.critic = FixedTwinCritic(-1.0)
-    s_agree = ler.learnability(
-        agree, state, trajectory, jax.random.key(0), num_actions=64
-    )
-    s_disagree = ler.learnability(
-        disagree, state, trajectory, jax.random.key(0), num_actions=64
-    )
+    agree = ler.continuous_learnability(policy, twin_critic(1.0), num_actions=64)
+    disagree = ler.continuous_learnability(policy, twin_critic(-1.0), num_actions=64)
+    s_agree = agree(None, trajectory, jax.random.key(0))
+    s_disagree = disagree(None, trajectory, jax.random.key(0))
     assert bool((s_agree > 1.5).all())
     np.testing.assert_array_equal(s_disagree, jnp.zeros(3))
 
 
-@pytest.mark.parametrize("make", [per.make, ler.make])
-def test_experience_replay_rejects_unsupported_algorithms(make):
-    ppo = PPO(
-        network=None,
-        optimizer=optax.adam(1e-3),
-        num_minibatches=1,
-        num_epochs=1,
-        clip_coefficient=0.2,
-        clip_value_loss=False,
-        entropy_coefficient=0.0,
-        value_coefficient=0.5,
-        gamma=0.99,
-        gae_lambda=0.95,
-    )
-    with pytest.raises(AssertionError, match="does not support PPO"):
-        make(ppo, SameStepAutoReset(Dial(), 8))
-
-
 @pytest.mark.parametrize(
-    "make,prefix,kwargs",
+    "make,prefix,score_index,kwargs",
     [
-        (per.make, "per", {}),
-        (ler.make, "ler", {"top_k_fraction": None}),
-        (ler.make, "ler", {"top_k_fraction": 0.5}),
+        (per.make, "per", 0, {}),
+        (ler.make, "ler", 1, {"top_k_fraction": None}),
+        (ler.make, "ler", 1, {"top_k_fraction": 0.5}),
     ],
 )
-def test_per_and_ler_train_sac(make, prefix, kwargs):
+def test_per_and_ler_train_sac(make, prefix, score_index, kwargs):
     env = RecordEpisodeStatistics(SameStepAutoReset(Dial(), 8), gamma=0.99)
-    algo, env, pit = make(_prioritised_sac(num_envs=8, batch_size=8), env, **kwargs)
+    algo = _prioritised_sac(num_envs=8, batch_size=8)
+    score = _sac_scores(algo)[score_index]
+    algo, env, pit = make(algo, env, score=score, **kwargs)
     podracer = anakin.Anakin(algo, env, rollout_length=1, pit=pit)
     with jax.set_mesh(mesh(1)):
         state = podracer.init(jax.random.key(0))
@@ -1525,17 +1600,23 @@ def test_per_and_ler_train_sac(make, prefix, kwargs):
         state, _ = podracer.evaluate(state, jax.random.key(2), 4 * 8)
 
 
-@pytest.mark.parametrize("make,prefix", [(per.make, "per"), (ler.make, "ler")])
-def test_per_and_ler_train_dqn(make, prefix):
+@pytest.mark.parametrize(
+    "make,prefix,score_index",
+    [(per.make, "per", 0), (ler.make, "ler", 1)],
+)
+def test_per_and_ler_train_dqn(make, prefix, score_index):
     env = RecordEpisodeStatistics(
         SameStepAutoReset(Corridor(length=3, horizon=10), 8), gamma=0.99
     )
-    algo, env, pit = make(_prioritised_dqn(num_envs=8, batch_size=8), env)
+    algo = _prioritised_dqn(num_envs=8, batch_size=8)
+    score = _dqn_scores(algo)[score_index]
+    algo, env, pit = make(algo, env, score=score)
     podracer = anakin.Anakin(algo, env, rollout_length=1, pit=pit)
     with jax.set_mesh(mesh(1)):
         state = podracer.init(jax.random.key(0))
         state, logs = podracer.train(state, jax.random.key(1), 6 * podracer.batch_size)
         assert np.isfinite(np.asarray(logs[f"{prefix}/score"])).all()
+        assert np.isfinite(np.asarray(logs[f"{prefix}/priority"])).all()
         state, _ = podracer.evaluate(state, jax.random.key(2), 4 * 8)
 
 
@@ -1550,5 +1631,7 @@ def test_per_and_ler_hydra_configs_instantiate(name, cls):
     )
     cfg = OmegaConf.create({k: v for k, v in cfg.items() if k != "defaults"})
     env = SameStepAutoReset(Dial(), 8)
-    _, _, pit = instantiate(cfg)(_prioritised_sac(num_envs=8, batch_size=8), env)
+    algo = _prioritised_sac(num_envs=8, batch_size=8)
+    curriculum = partial(instantiate(cfg), score=_sac_scores(algo)[0])
+    _, _, pit = curriculum(algo, env)
     assert isinstance(pit, cls)

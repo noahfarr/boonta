@@ -342,6 +342,83 @@ def test_a_curriculum_takes_its_settings_from_the_recipe_of_its_environment():
     sgs_maze = configure("recurrent_ppo", "dune_sea/maze", "curriculum=sgs")
     assert sgs_maze.hydra.runtime.choices.recipe == "recurrent_ppo/dune_sea/maze/sgs"
 
+    for name in ("per", "ler"):
+        dqn_cfg = configure("dqn", "gymnasium/atari/breakout", f"curriculum={name}")
+        assert dqn_cfg.hydra.runtime.choices.recipe == f"dqn/gymnasium/atari/breakout/{name}"
+        assert dqn_cfg.buffer._target_ == "flashbax.make_prioritised_trajectory_buffer"
+        sac_cfg = configure(
+            "sac",
+            "mujoco_playground/dm_control_suite/cartpole_balance",
+            f"curriculum={name}",
+        )
+        assert (
+            sac_cfg.hydra.runtime.choices.recipe
+            == f"sac/mujoco_playground/dm_control_suite/cartpole_balance/{name}"
+        )
+        assert sac_cfg.buffer._target_ == "flashbax.make_prioritised_trajectory_buffer"
+
+
+@pytest.mark.parametrize("curriculum", ["per", "ler"])
+def test_prioritised_replay_curricula_build_and_train_sac_recipe(
+    curriculum, monkeypatch
+):
+    from dummies import Cue
+
+    from boonta import environments
+    from boonta.environments.spaces import Space
+
+    monkeypatch.setattr(
+        environments,
+        "make",
+        lambda **kwargs: Cue(Space((2,), jax.numpy.float32, -1.0, 1.0)),
+    )
+    cfg = configure(
+        "sac",
+        "mujoco_playground/dm_control_suite/cartpole_balance",
+        f"curriculum={curriculum}",
+        "environment.num_envs=8",
+        "++buffer.max_size=128",
+        "buffer.sample_batch_size=8",
+        "buffer.device=cpu",
+        "algorithm.updates_per_step=1",
+        "mesh.num_devices=1",
+    )
+    HydraConfig.instance().set_config(cfg)
+    podracer = recipes.make(cfg)
+    with jax.set_mesh(instantiate(cfg.mesh)):
+        state = podracer.init(jax.random.key(0))
+        state, logs = podracer.train(state, jax.random.key(1), 4 * podracer.batch_size)
+        assert np.isfinite(np.asarray(logs[f"{curriculum}/score"])).all()
+        assert np.isfinite(np.asarray(logs[f"{curriculum}/priority"])).all()
+        podracer.evaluate(state, jax.random.key(2), cfg.environment.num_envs)
+
+
+@pytest.mark.skipif(
+    bool(installed("ale_py")),
+    reason="needs ale_py",
+)
+@pytest.mark.parametrize("curriculum", ["per", "ler"])
+def test_prioritised_replay_curricula_build_and_train_dqn_atari(curriculum):
+    cfg = configure(
+        "dqn",
+        "gymnasium/atari/breakout",
+        f"curriculum={curriculum}",
+        "environment.num_envs=4",
+        "++buffer.max_size=64",
+        "buffer.sample_batch_size=4",
+        "buffer.device=cpu",
+        "algorithm.updates_per_step=1",
+        "mesh.num_devices=1",
+    )
+    HydraConfig.instance().set_config(cfg)
+    podracer = recipes.make(cfg)
+    with jax.set_mesh(instantiate(cfg.mesh)):
+        state = podracer.init(jax.random.key(0))
+        state, logs = podracer.train(state, jax.random.key(1), 3 * podracer.batch_size)
+        assert np.isfinite(np.asarray(logs[f"{curriculum}/score"])).all()
+        assert np.isfinite(np.asarray(logs[f"{curriculum}/priority"])).all()
+        podracer.evaluate(state, jax.random.key(2), cfg.environment.num_envs)
+
 
 @pytest.mark.parametrize("overrides, seed", [((), 0), (("hydra.job.num=3",), 3)])
 def test_a_sweep_seeds_each_trial_with_its_number(overrides, seed):

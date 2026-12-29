@@ -9,3 +9,4 @@ buffer:
   sample_sequence_length: 2
   period: 1
   priority_exponent: 0.6
+  device: gpu
