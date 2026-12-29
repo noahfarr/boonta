@@ -22,22 +22,6 @@ from boonta.utils import (
 from boonta.utils.typing import Environment
 
 
-def _flatten(trajectory: Trajectory):
-    num_steps, batch_size, *_ = trajectory.rewards.shape
-    flat = jax.tree.map(
-        lambda leaf: leaf.reshape(num_steps * batch_size, *leaf.shape[2:]),
-        (
-            trajectory.observations,
-            trajectory.next_observations,
-            trajectory.actions,
-            trajectory.rewards,
-            trajectory.terminations,
-            trajectory.truncations,
-        ),
-    )
-    return num_steps, batch_size, flat
-
-
 @singledispatch
 def td_error(
     algorithm: Algorithm,
@@ -55,14 +39,25 @@ def _(
     trajectory: Trajectory,
     key: Key,
 ) -> Array:
-    num_steps, batch_size, (
+    num_steps, batch_size, *_ = trajectory.rewards.shape
+    (
         observations,
         next_observations,
         actions,
         rewards,
         terminations,
         truncations,
-    ) = _flatten(trajectory)
+    ) = jax.tree.map(
+        lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+        (
+            trajectory.observations,
+            trajectory.next_observations,
+            trajectory.actions,
+            trajectory.rewards,
+            trajectory.terminations,
+            trajectory.truncations,
+        ),
+    )
 
     alpha = jnp.exp(algorithm.alpha.apply(state.alpha_params))
     next_dist = algorithm.actor.apply(state.params, next_observations, temperature=1.0)
@@ -90,14 +85,25 @@ def _(
     key: Key,
 ) -> Array:
     del key
-    num_steps, batch_size, (
+    num_steps, batch_size, *_ = trajectory.rewards.shape
+    (
         observations,
         next_observations,
         actions,
         rewards,
         terminations,
         truncations,
-    ) = _flatten(trajectory)
+    ) = jax.tree.map(
+        lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+        (
+            trajectory.observations,
+            trajectory.next_observations,
+            trajectory.actions,
+            trajectory.rewards,
+            trajectory.terminations,
+            trajectory.truncations,
+        ),
+    )
 
     next_q_values = algorithm.network.apply(
         state.target_params, next_observations, temperature=1.0
@@ -122,9 +128,9 @@ class PER(Pit):
     epsilon: float = 1e-6
 
     def __post_init__(self):
-        assert td_error.dispatch(type(self.algorithm)) is not td_error.dispatch(object), (
-            f"PER does not support {type(self.algorithm).__name__}."
-        )
+        assert td_error.dispatch(type(self.algorithm)) is not td_error.dispatch(
+            object
+        ), f"PER does not support {type(self.algorithm).__name__}."
         assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
             "PER requires an algorithm with a prioritised buffer."
         )

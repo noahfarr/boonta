@@ -21,16 +21,6 @@ from boonta.utils import (
 from boonta.utils.typing import Environment
 
 
-def _observations(trajectory: Trajectory):
-    num_steps, batch_size, *_ = trajectory.rewards.shape
-    num_items = num_steps * batch_size
-    observations = jax.tree.map(
-        lambda leaf: leaf.reshape(num_items, *leaf.shape[2:]),
-        trajectory.observations,
-    )
-    return num_steps, batch_size, num_items, observations
-
-
 @singledispatch
 def learnability(
     algorithm: Algorithm,
@@ -53,21 +43,26 @@ def _(
     assert num_actions >= 2, (
         f"Expected num_actions to be at least 2, got {num_actions}."
     )
-    num_steps, batch_size, num_items, observations = _observations(trajectory)
+    num_steps, batch_size, *_ = trajectory.rewards.shape
+    num_items = num_steps * batch_size
+    observations = jax.tree.map(
+        lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+        trajectory.observations,
+    )
 
     dist = algorithm.actor.apply(state.params, observations, temperature=1.0)
     actions = dist.sample(seed=key, sample_shape=(num_actions,))
     repeated_observations = jax.tree.map(
         lambda leaf: jnp.broadcast_to(
             leaf[None], (num_actions, *leaf.shape)
-        ).reshape(num_actions * num_items, *leaf.shape[1:]),
+        ).reshape(-1, *leaf.shape[1:]),
         observations,
     )
     q_values = remove_feature_axis(
         algorithm.critic.apply(
             state.target_critic_params,
             repeated_observations,
-            actions.reshape(num_actions * num_items, *actions.shape[2:]),
+            actions.reshape(-1, *actions.shape[2:]),
         )
     ).reshape(-1, num_actions, num_items)
     centered = q_values - q_values.mean(axis=1, keepdims=True)
@@ -88,7 +83,11 @@ def _(
     num_actions: int = 2,
 ) -> Array:
     del key, num_actions
-    num_steps, batch_size, _, observations = _observations(trajectory)
+    num_steps, batch_size, *_ = trajectory.rewards.shape
+    observations = jax.tree.map(
+        lambda leaf: leaf.reshape(-1, *leaf.shape[2:]),
+        trajectory.observations,
+    )
 
     temperature = algorithm.exploration_schedule(state.step)
     dist = algorithm.network.apply(
@@ -115,9 +114,7 @@ class LER(Pit):
         assert (
             learnability.dispatch(type(self.algorithm))
             is not learnability.dispatch(object)
-        ), (
-            f"LER does not support {type(self.algorithm).__name__}."
-        )
+        ), f"LER does not support {type(self.algorithm).__name__}."
         assert isinstance(self.algorithm.buffer, PrioritisedTrajectoryBuffer), (
             "LER requires an algorithm with a prioritised buffer."
         )
