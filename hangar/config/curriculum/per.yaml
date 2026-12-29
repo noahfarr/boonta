@@ -1,0 +1,8 @@
+defaults:
+  - override /buffer@_global_.buffer: prioritised_transition
+  - _self_
+
+_target_: boonta.curricula.per.make
+_partial_: true
+num_batches: 1
+epsilon: 1e-6

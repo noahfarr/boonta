@@ -1,0 +1,11 @@
+defaults:
+  - override /buffer@_global_.buffer: prioritised_transition
+  - _self_
+
+_target_: boonta.curricula.ler.make
+_partial_: true
+num_batches: 1
+num_actions: 2
+epsilon: 1e-6
+top_k_fraction: 0.5
+floor: 0.15

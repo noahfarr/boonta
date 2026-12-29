@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
@@ -10,18 +12,19 @@ import numpy as np
 import optax
 import pytest
 import zoo
-from dummies import Dial
+from dummies import Corridor, Dial
 from flax import struct
 from hydra.utils import instantiate
 from jax.sharding import PartitionSpec as P
 from omegaconf import OmegaConf
 
 from boonta import Timestep, Trajectory
+from boonta.algorithms.dqn import DQN
 from boonta.algorithms.ppo import PPO
 from boonta.algorithms.sac import SAC
 from boonta.algorithms.wrappers.neural_population import NeuralPopulation, condition
 from boonta.artifacts import Checkpoint
-from boonta.curricula import league, neupl, plr, sgs
+from boonta.curricula import league, ler, neupl, per, plr, sgs
 from boonta.curricula.league import MainExploiter, MainPlayer
 from boonta.curricula.neupl import FictitiousPlay, PSRONash
 from boonta.curricula.plr import (
@@ -35,7 +38,13 @@ from boonta.environments.environment import Environment
 from boonta.environments.spaces import Space
 from boonta.environments.wrappers import RecordEpisodeStatistics, SameStepAutoReset
 from boonta.loggers.orbax import OrbaxLogger
-from boonta.networks import ActorCritic, Categorical, Network, SquashedGaussian
+from boonta.networks import (
+    ActorCritic,
+    Categorical,
+    FeatureExtractor,
+    Network,
+    SquashedGaussian,
+)
 from boonta.networks.layers import Parameter
 from boonta.podracers import anakin
 from boonta.utils import get_partition_spec, load_checkpoint, mesh
@@ -1305,3 +1314,221 @@ def test_neupl_config_instantiates_the_curriculum():
     make = instantiate(config)
     assert make.func is neupl.make
     assert isinstance(make.keywords["solver"], PSRONash)
+
+
+def _prioritised_sac(num_envs=8, batch_size=8):
+    import flashbax
+
+    from boonta.networks.layers import Identity
+
+    actor = Network(
+        feature_extractor=FeatureExtractor(observation_extractor=nn.Dense(16)),
+        head=SquashedGaussian(nn.Dense(2)),
+    )
+    critic = Network(
+        feature_extractor=FeatureExtractor(
+            observation_extractor=Identity(), action_extractor=Identity()
+        ),
+        head=nn.vmap(
+            nn.Sequential,
+            in_axes=None,
+            out_axes=0,
+            variable_axes={"params": 0},
+            split_rngs={"params": True},
+            axis_size=2,
+        )([nn.Dense(16), nn.relu, nn.Dense(1)]),
+    )
+    buffer = flashbax.make_prioritised_trajectory_buffer(
+        max_length_time_axis=32,
+        min_length_time_axis=2,
+        sample_batch_size=batch_size,
+        add_batch_size=num_envs,
+        sample_sequence_length=2,
+        period=1,
+        priority_exponent=0.6,
+        device="cpu",
+    )
+    return SAC(
+        actor=actor,
+        critic=critic,
+        alpha=Parameter(),
+        buffer=buffer,
+        actor_optimizer=optax.adam(1e-3),
+        critic_optimizer=optax.adam(1e-3),
+        alpha_optimizer=optax.adam(1e-3),
+        updates_per_step=2,
+        gamma=0.99,
+        tau=0.05,
+        target_entropy=-1.0,
+    )
+
+
+def _prioritised_dqn(num_envs=8, batch_size=8):
+    import flashbax
+
+    from boonta.networks import EpsilonGreedy
+
+    network = Network(
+        feature_extractor=FeatureExtractor(observation_extractor=nn.Dense(16)),
+        head=EpsilonGreedy(nn.Dense(2)),
+    )
+    buffer = flashbax.make_prioritised_trajectory_buffer(
+        max_length_time_axis=32,
+        min_length_time_axis=2,
+        sample_batch_size=batch_size,
+        add_batch_size=num_envs,
+        sample_sequence_length=2,
+        period=1,
+        priority_exponent=0.6,
+        device="cpu",
+    )
+    return DQN(
+        network=network,
+        exploration_schedule=optax.constant_schedule(0.2),
+        buffer=buffer,
+        optimizer=optax.adam(1e-3),
+        updates_per_step=2,
+        gamma=0.99,
+        tau=0.05,
+    )
+
+
+@pytest.mark.parametrize("make", [per.make, ler.make])
+def test_experience_replay_requires_a_prioritised_buffer(make):
+    from boonta.buffers import make_blockwise_buffer
+
+    sac = _prioritised_sac()
+    sac.buffer = make_blockwise_buffer(
+        max_length_time_axis=32,
+        min_length_time_axis=2,
+        sample_batch_size=8,
+        add_batch_size=8,
+        sample_sequence_length=2,
+        period=1,
+    )
+    with pytest.raises(AssertionError, match="prioritised buffer"):
+        make(sac, SameStepAutoReset(Dial(), 8))
+
+
+def test_ler_top_k_priorities_cap_to_one_and_floor():
+    pit = ler.LER(_prioritised_sac(), top_k_fraction=0.5, floor=0.2)
+    priorities = pit.priorities(jnp.array([0.1, 100.0, 0.2, 5.0]))
+    np.testing.assert_allclose(priorities, jnp.array([0.2, 1.0, 0.2, 1.0]))
+
+
+def test_ler_learnability_matches_exact_discrete_action_std():
+    import distrax
+
+    class FixedNetwork:
+        def apply(self, params, observations, temperature=1.0):
+            del params
+            return distrax.EpsilonGreedy(observations, temperature)
+
+    algorithm = SimpleNamespace(
+        network=FixedNetwork(),
+        exploration_schedule=lambda step: 0.2,
+    )
+    state = SimpleNamespace(target_params=None, step=jnp.int32(0))
+    obs = jnp.array([[[0.0, 2.0], [5.0, 5.0]], [[0.0, 0.0], [0.0, 0.0]]])
+    timesteps = Timestep(
+        obs=obs,
+        reward=jnp.zeros((2, 2)),
+        terminated=jnp.zeros((2, 2), bool),
+        truncated=jnp.zeros((2, 2), bool),
+        info={},
+    )
+    trajectory = Trajectory(
+        timesteps=timesteps, actions=jnp.zeros((1, 2), jnp.int32), aux={}
+    )
+    scores = ler.learnability(algorithm, state, trajectory, jax.random.key(0))
+    np.testing.assert_allclose(scores, jnp.array([0.6, 0.0]), atol=1e-5)
+
+
+def test_ler_learnability_uses_twin_critic_covariance():
+    import distrax
+
+    class FixedActor:
+        def apply(self, params, observations, temperature=1.0):
+            del params, temperature
+            loc = jnp.zeros((observations.shape[0], 1))
+            return distrax.MultivariateNormalDiag(loc, jnp.ones_like(loc))
+
+    class FixedTwinCritic:
+        def __init__(self, sign2: float):
+            self.sign2 = sign2
+
+        def apply(self, params, observations, actions):
+            del params, observations
+            q1 = 2.0 * actions[..., 0]
+            q2 = self.sign2 * 2.0 * actions[..., 0]
+            return jnp.stack([q1, q2], axis=0)[..., None]
+
+    timesteps = Timestep(
+        obs=jnp.zeros((2, 3, 2)),
+        reward=jnp.zeros((2, 3)),
+        terminated=jnp.zeros((2, 3), bool),
+        truncated=jnp.zeros((2, 3), bool),
+        info={},
+    )
+    trajectory = Trajectory(timesteps=timesteps, actions=jnp.zeros((1, 3, 1)), aux={})
+    state = SimpleNamespace(params=None, target_critic_params=None)
+
+    agree = SimpleNamespace(actor=FixedActor(), critic=FixedTwinCritic(1.0))
+    disagree = SimpleNamespace(actor=FixedActor(), critic=FixedTwinCritic(-1.0))
+    s_agree = ler.learnability(
+        agree, state, trajectory, jax.random.key(0), num_actions=64
+    )
+    s_disagree = ler.learnability(
+        disagree, state, trajectory, jax.random.key(0), num_actions=64
+    )
+    assert bool((s_agree > 1.5).all())
+    np.testing.assert_array_equal(s_disagree, jnp.zeros(3))
+
+
+@pytest.mark.parametrize(
+    "make,prefix,kwargs",
+    [
+        (per.make, "per", {}),
+        (ler.make, "ler", {"top_k_fraction": None}),
+        (ler.make, "ler", {"top_k_fraction": 0.5}),
+    ],
+)
+def test_per_and_ler_train_sac(make, prefix, kwargs):
+    env = RecordEpisodeStatistics(SameStepAutoReset(Dial(), 8), gamma=0.99)
+    algo, env, pit = make(_prioritised_sac(num_envs=8, batch_size=8), env, **kwargs)
+    podracer = anakin.Anakin(algo, env, rollout_length=1, pit=pit)
+    with jax.set_mesh(mesh(1)):
+        state = podracer.init(jax.random.key(0))
+        state, logs = podracer.train(state, jax.random.key(1), 6 * podracer.batch_size)
+        assert np.isfinite(np.asarray(logs[f"{prefix}/score"])).all()
+        assert np.isfinite(np.asarray(logs[f"{prefix}/priority"])).all()
+        state, _ = podracer.evaluate(state, jax.random.key(2), 4 * 8)
+
+
+@pytest.mark.parametrize("make,prefix", [(per.make, "per"), (ler.make, "ler")])
+def test_per_and_ler_train_dqn(make, prefix):
+    env = RecordEpisodeStatistics(
+        SameStepAutoReset(Corridor(length=3, horizon=10), 8), gamma=0.99
+    )
+    algo, env, pit = make(_prioritised_dqn(num_envs=8, batch_size=8), env)
+    podracer = anakin.Anakin(algo, env, rollout_length=1, pit=pit)
+    with jax.set_mesh(mesh(1)):
+        state = podracer.init(jax.random.key(0))
+        state, logs = podracer.train(state, jax.random.key(1), 6 * podracer.batch_size)
+        assert np.isfinite(np.asarray(logs[f"{prefix}/score"])).all()
+        state, _ = podracer.evaluate(state, jax.random.key(2), 4 * 8)
+
+
+@pytest.mark.parametrize("name,cls", [("per", per.PER), ("ler", ler.LER)])
+def test_per_and_ler_hydra_configs_instantiate(name, cls):
+    cfg = OmegaConf.load(
+        Path(__file__).resolve().parents[1]
+        / "hangar"
+        / "config"
+        / "curriculum"
+        / f"{name}.yaml"
+    )
+    cfg = OmegaConf.create({k: v for k, v in cfg.items() if k != "defaults"})
+    env = SameStepAutoReset(Dial(), 8)
+    _, _, pit = instantiate(cfg)(_prioritised_sac(num_envs=8, batch_size=8), env)
+    assert isinstance(pit, cls)
