@@ -1,0 +1,8 @@
+# @package _global_
+
+torso:
+  _target_: boonta.networks.GatedDeltaNet
+  features: 128
+  num_heads: 4
+  dtype: ${dtype}
+  param_dtype: ${param_dtype}

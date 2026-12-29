@@ -239,11 +239,11 @@ recipe(
             "max": 64,
             "center": "${recipe.rank}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 4,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "algorithm.clip_coefficient": {
             "distribution": "log_normal",

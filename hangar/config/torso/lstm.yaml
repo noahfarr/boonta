@@ -1,0 +1,7 @@
+# @package _global_
+
+torso:
+  _target_: boonta.networks.LSTM
+  features: 128
+  dtype: ${dtype}
+  param_dtype: ${param_dtype}

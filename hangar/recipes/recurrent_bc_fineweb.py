@@ -70,7 +70,7 @@ def make(
     algorithm,
     curriculum,
     dataset,
-    cell,
+    torso,
     stack,
     num_steps,
     dtype,
@@ -93,7 +93,7 @@ def make(
         "optimizer/learning_rate",
     )
     network = make_network(
-        vocab_size, cell.features, instantiate(stack), dtype, param_dtype
+        vocab_size, torso.features, instantiate(stack), dtype, param_dtype
     )
     agent = instantiate(algorithm)(
         network=network,
@@ -124,7 +124,7 @@ recipe(
     "fineweb",
     podracer="quadinaros",
     groups={
-        "cell": "gpt2",
+        "torso": "gpt2",
         "stack": "default",
         "dataset": "fineweb",
     },

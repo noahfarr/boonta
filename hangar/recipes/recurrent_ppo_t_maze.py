@@ -155,7 +155,7 @@ recipe(
     "recurrent_ppo",
     "dune_sea/t_maze",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -183,11 +183,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -231,11 +231,11 @@ recipe(
             "max": 5.0,
             "center": "${algorithm.value_coefficient}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 32,
             "max": 256,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={

@@ -127,15 +127,33 @@ class Sebulba:
         state = self.pit(call_key, state)
         keys = jax.random.split(rollout_key, self.rollout_length)
         initial_carry = state.carry
-        state, (timesteps, actions, aux) = jax.lax.scan(
-            partial(self.rollout, temperature=1.0), state, keys
+        timesteps = jax.tree.map(
+            lambda leaf: (
+                jnp.empty((self.rollout_length + 1, *leaf.shape), leaf.dtype)
+                .at[0]
+                .set(leaf)
+            ),
+            state.timestep,
         )
-        trajectory = Trajectory(
-            timesteps=jax.tree.map(
-                lambda steps, last: jnp.concatenate([steps, last[None]]),
+
+        def step(carry, inputs):
+            state, timesteps = carry
+            index, key = inputs
+            state, (_, action, aux) = self.rollout(state, key, temperature=1.0)
+            timesteps = jax.tree.map(
+                lambda leaves, leaf: leaves.at[index].set(leaf),
                 timesteps,
                 state.timestep,
-            ),
+            )
+            return (state, timesteps), (action, aux)
+
+        (state, timesteps), (actions, aux) = jax.lax.scan(
+            step,
+            (state, timesteps),
+            (jnp.arange(1, self.rollout_length + 1), keys),
+        )
+        trajectory = Trajectory(
+            timesteps=timesteps,
             actions=actions,
             aux=aux,
             initial_carry=initial_carry,

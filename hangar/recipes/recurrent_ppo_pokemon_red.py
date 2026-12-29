@@ -101,7 +101,7 @@ def make(
     environment,
     algorithm,
     curriculum,
-    cell,
+    torso,
     stack,
     podracer,
     num_steps,
@@ -121,7 +121,7 @@ def make(
     network = Network(
         feature_extractor=FeatureExtractor(
             observation_extractor=Senses(
-                features=cell.features, dtype=dtype, param_dtype=param_dtype
+                features=torso.features, dtype=dtype, param_dtype=param_dtype
             )
         ),
         torso=instantiate(stack),
@@ -143,7 +143,7 @@ def make(
     gradient_steps = (
         num_steps
         // (environment.num_envs * podracer.rollout_length)
-        * algorithm.update_epochs
+        * algorithm.num_epochs
         * algorithm.num_minibatches
     )
     schedule = log_schedule(
@@ -178,7 +178,7 @@ recipe(
     "recurrent_ppo",
     "peanut_gb/pokemon_red",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -206,11 +206,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -254,11 +254,11 @@ recipe(
             "max": 5.0,
             "center": "${algorithm.value_coefficient}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 64,
             "max": 1024,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
         "recipe.weight_decay": {
             "distribution": "log_normal",
@@ -287,13 +287,13 @@ recipe(
             "mesh": {
                 "num_devices": 1,
             },
-            "cell": {
+            "torso": {
                 "features": 256,
                 "dtype": "bfloat16",
             },
             "algorithm": {
                 "num_minibatches": 16,
-                "update_epochs": 1,
+                "num_epochs": 1,
                 "clip_coefficient": 0.2,
                 "clip_value_loss": True,
                 "entropy_coefficient": 0.00025,

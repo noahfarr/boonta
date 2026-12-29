@@ -31,19 +31,20 @@ from boonta.environments.wrappers import (
     SameStepAutoReset,
 )
 from boonta.networks import (
-    RNN,
+    GRU,
     RTRL,
-    SSM,
+    RTU,
     ActorCritic,
     Categorical,
+    DeltaNet,
     EpsilonGreedy,
     FeatureExtractor,
+    GatedDeltaNet,
     Gaussian,
     Highway,
     Microbatched,
-    MinGRUCell,
+    MinGRU,
     Network,
-    RTUCell,
     SelfAttention,
     SquashedGaussian,
     Tower,
@@ -106,15 +107,23 @@ def megatron():
 
 
 def gru(dtype=None):
-    return RNN(cell=nn.GRUCell(features=WIDTH, dtype=dtype))
+    return GRU(features=WIDTH, dtype=dtype)
 
 
 def min_gru(dtype=None):
-    return SSM(cell=MinGRUCell(features=WIDTH, dtype=dtype))
+    return MinGRU(features=WIDTH, dtype=dtype)
 
 
 def rtu(dtype=None):
-    return RNN(cell=RTUCell(features=WIDTH, dtype=dtype))
+    return RTU(features=WIDTH, dtype=dtype)
+
+
+def delta_net(dtype=None):
+    return DeltaNet(features=WIDTH, num_heads=4, chunk_size=4, dtype=dtype)
+
+
+def gated_delta_net(dtype=None):
+    return GatedDeltaNet(features=WIDTH, num_heads=4, chunk_size=4, dtype=dtype)
 
 
 def attention(context_length=4, dtype=None):
@@ -159,6 +168,8 @@ TORSOS = {
     "gru": gru,
     "min_gru": min_gru,
     "rtu": rtu,
+    "delta_net": delta_net,
+    "gated_delta_net": gated_delta_net,
     "attention-one-rollout": partial(attention, 4),
     "attention-longer-than-a-rollout": partial(attention, 6),
     "highway": highway,
@@ -276,7 +287,7 @@ def ppo(
 ):
     algorithm = PPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,
@@ -304,7 +315,7 @@ def magnet(
     algorithm = Magnet(
         PPO(
             num_minibatches=4,
-            update_epochs=4,
+            num_epochs=4,
             clip_coefficient=0.2,
             clip_value_loss=True,
             entropy_coefficient=0.0,
@@ -336,7 +347,7 @@ def grpo(
     algorithm = GRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         network=Network(feature_extractor=encoder(), head=policy(environment)),
@@ -388,7 +399,7 @@ def flow_grpo(
     algorithm = FlowGRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         action_shape=action_shape,
@@ -418,7 +429,7 @@ def pqn(
 ):
     algorithm = PQN(
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         gamma=0.99,
         q_lambda=0.65,
         network=Network(
@@ -480,7 +491,7 @@ def reppo(
 ):
     algorithm = REPPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         gamma=0.99,
         td_lambda=0.95,
         target_kl=0.1,
@@ -524,7 +535,7 @@ def recurrent_ppo(
 ):
     algorithm = RecurrentPPO(
         num_minibatches=4,
-        update_epochs=4,
+        num_epochs=4,
         clip_coefficient=0.2,
         clip_value_loss=True,
         entropy_coefficient=0.01,
@@ -555,7 +566,7 @@ def recurrent_grpo(
     algorithm = RecurrentGRPO(
         group_size=group_size,
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         clip_coefficient=0.2,
         gamma=0.99,
         network=Network(
@@ -585,7 +596,7 @@ def recurrent_pqn(
 ):
     algorithm = RecurrentPQN(
         num_minibatches=4,
-        update_epochs=2,
+        num_epochs=2,
         gamma=0.99,
         q_lambda=0.65,
         network=Network(

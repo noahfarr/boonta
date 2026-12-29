@@ -8,5 +8,5 @@ intrinsic_lambda: ${algorithm.gae_lambda}
 statistics_decay: 0.99
 update_proportion: 1.0
 observation_clip: 5.0
-update_epochs: ${algorithm.update_epochs}
+num_epochs: ${algorithm.num_epochs}
 num_minibatches: ${algorithm.num_minibatches}

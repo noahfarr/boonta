@@ -27,7 +27,7 @@ class FlowGRPO:
     optimizer: optax.GradientTransformation
     group_size: int
     num_minibatches: int
-    update_epochs: int
+    num_epochs: float | int
     clip_coefficient: float
     gamma: float
     action_shape: tuple[int, ...]
@@ -249,14 +249,11 @@ class FlowGRPO:
             }
             return state.replace(params=params, optimizer_state=optimizer_state), None
 
-        def epoch_fn(state: FlowGRPOState, key: Key) -> tuple[FlowGRPOState, None]:
-            minibatch_indices = permute(
-                key, batch_size // self.num_minibatches, self.num_minibatches
-            )
-            state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
-            return state, None
-
-        state, _ = jax.lax.scan(
-            epoch_fn, state, jax.random.split(key, self.update_epochs)
+        minibatch_indices = permute(
+            key,
+            batch_size // self.num_minibatches,
+            self.num_minibatches,
+            self.num_epochs,
         )
+        state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
         return state

@@ -25,7 +25,7 @@ class PPO:
     network: nn.Module
     optimizer: optax.GradientTransformation
     num_minibatches: int
-    update_epochs: int
+    num_epochs: float | int
     clip_coefficient: float
     clip_value_loss: bool
     entropy_coefficient: float
@@ -192,13 +192,6 @@ class PPO:
             )
             return state, None
 
-        def epoch_fn(state: PPOState, key: Key) -> tuple[PPOState, None]:
-            minibatch_indices = permute(
-                key, batch_size // self.num_minibatches, self.num_minibatches
-            )
-            state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
-            return state, None
-
         num_steps, num_envs, *_ = trajectory.rewards.shape
         batch_size = num_steps * num_envs
 
@@ -227,7 +220,12 @@ class PPO:
             ),
         )
 
-        keys = jax.random.split(key, self.update_epochs)
-        state, _ = jax.lax.scan(epoch_fn, state, keys)
+        minibatch_indices = permute(
+            key,
+            batch_size // self.num_minibatches,
+            self.num_minibatches,
+            self.num_epochs,
+        )
+        state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
         return state

@@ -1,35 +1,36 @@
-from functools import partial
-
 import flax.linen as nn
 import jax.numpy as jnp
 
 from boonta.utils.typing import Array, Dtype, Key
 
-from .ssm import SSMCellBase
+from .ssm import SSM
 
 
-class MinGRUCell(SSMCellBase):
+class MinGRU(SSM):
     features: int
     dtype: Dtype | None = None
     param_dtype: Dtype = jnp.float32
     kernel_init: nn.initializers.Initializer = nn.initializers.lecun_normal()
 
-    @nn.compact
-    def __call__(self, x: Array) -> tuple[Array, Array]:
-        dense = partial(
-            nn.Dense,
-            self.features,
-            use_bias=False,
-            dtype=self.dtype,
-            param_dtype=self.param_dtype,
-            kernel_init=self.kernel_init,
+    def lift(self, x: Array) -> tuple[Array, Array]:
+        gate, candidate = jnp.split(
+            nn.Dense(
+                2 * self.features,
+                use_bias=False,
+                dtype=self.dtype,
+                param_dtype=self.param_dtype,
+                kernel_init=self.kernel_init,
+                name="projection",
+            )(x),
+            2,
+            axis=-1,
         )
-        z = nn.sigmoid(dense(name="update_gate")(x))
+        z = nn.sigmoid(gate)
+        return 1 - z, z * jnp.where(
+            candidate >= 0, candidate + 0.5, nn.sigmoid(candidate)
+        )
 
-        x = dense(name="candidate")(x)
-        return 1 - z, z * jnp.where(x >= 0, x + 0.5, nn.sigmoid(x))
-
-    def output(self, carries: Array, x: Array) -> Array:
+    def readout(self, carries: Array, x: Array) -> Array:
         return jnp.asarray(carries, self.dtype)
 
     @nn.nowrap

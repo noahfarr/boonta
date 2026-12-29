@@ -1,3 +1,5 @@
+import math
+
 import jax
 import jax.numpy as jnp
 import lox
@@ -23,6 +25,7 @@ from .checkpoint import (
     save_checkpoint,
 )
 from .ema import EMA
+from .gradient_noise import LogGradientNoiseState, log_gradient_noise
 from .huggingface import (
     load_config,
     load_gemma,
@@ -39,6 +42,7 @@ from .typing import Array, Key, PyTree
 
 __all__ = [
     "EMA",
+    "LogGradientNoiseState",
     "PyTree",
     "add_batch_axis",
     "add_feature_axis",
@@ -62,6 +66,7 @@ __all__ = [
     "load_tokenizer",
     "load_vocab",
     "load_weights",
+    "log_gradient_noise",
     "log_schedule",
     "mesh",
     "get_partition_spec",
@@ -93,7 +98,7 @@ def log_schedule(schedule, prefix):
     return wrapped
 
 
-def permute(key: Key, num_blocks: int, num_minibatches: int) -> Array:
+def _permute_epoch(key: Key, num_blocks: int, num_minibatches: int) -> Array:
     indices = jnp.broadcast_to(
         jnp.arange(num_minibatches, dtype=jnp.int32), (num_blocks, num_minibatches)
     )
@@ -109,3 +114,19 @@ def permute(key: Key, num_blocks: int, num_minibatches: int) -> Array:
             positions == i, picked, jnp.where(positions == j, current, indices)
         )
     return indices.T
+
+
+def permute(
+    key: Key,
+    num_blocks: int,
+    num_minibatches: int,
+    num_epochs: float | int = 1,
+) -> Array:
+    if num_epochs <= 0:
+        raise ValueError(f"Expected num_epochs > 0, got {num_epochs}.")
+    num_updates = max(int(num_epochs * num_minibatches), 1)
+    num_passes = math.ceil(num_updates / num_minibatches)
+    keys = jax.random.split(key, num_passes)
+    return jax.vmap(lambda k: _permute_epoch(k, num_blocks, num_minibatches))(
+        keys
+    ).reshape(num_passes * num_minibatches, num_blocks)[:num_updates]

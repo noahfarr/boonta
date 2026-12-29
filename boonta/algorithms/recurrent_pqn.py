@@ -33,7 +33,7 @@ class RecurrentPQN:
     exploration_schedule: optax.Schedule
     optimizer: optax.GradientTransformation
     num_minibatches: int
-    update_epochs: int
+    num_epochs: float | int
     gamma: float
     q_lambda: float
     auxiliary_losses: tuple[Callable, ...] = ()
@@ -213,15 +213,12 @@ class RecurrentPQN:
             )
             return state, None
 
-        def epoch_fn(state, key):
-            minibatch_indices = permute(
-                key, num_envs // self.num_minibatches, self.num_minibatches
-            )
-            state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
-
-            return state, None
-
-        keys = jax.random.split(key, self.update_epochs)
-        state, _ = jax.lax.scan(epoch_fn, state, keys)
+        minibatch_indices = permute(
+            key,
+            num_envs // self.num_minibatches,
+            self.num_minibatches,
+            self.num_epochs,
+        )
+        state, _ = jax.lax.scan(minibatch_fn, state, minibatch_indices)
 
         return state.replace(step=state.step + trajectory.rewards.size)

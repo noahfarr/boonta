@@ -1,14 +1,15 @@
 # @package _global_
 
-cell:
+torso:
   _target_: boonta.networks.SelfAttention
   features: 128
   num_heads: 4
-  context_length: ${podracer.rollout_length}
+  context_length: ${oc.select:podracer.rollout_length,128}
   dtype: ${dtype}
   param_dtype: ${param_dtype}
   attention_mask:
     _target_: boonta.networks.causal_attention_mask
     _partial_: true
-
-torso: ${cell}
+  positional_embedding:
+    _target_: boonta.networks.rotary_positional_embedding
+    _partial_: true

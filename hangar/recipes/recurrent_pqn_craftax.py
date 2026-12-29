@@ -17,7 +17,7 @@ def make(
     algorithm,
     curriculum,
     podracer,
-    cell,
+    torso,
     stack,
     num_steps,
     dtype,
@@ -30,7 +30,7 @@ def make(
 ):
     env = environments.make(**environment)
     num_actions = env.action_space().num_actions
-    hidden_dim = cell.features
+    hidden_dim = torso.features
     env = instantiate(environment.auto_reset, env)
 
     epsilon_schedule = log_schedule(
@@ -44,7 +44,7 @@ def make(
     gradient_steps = max(
         num_steps
         // (environment.num_envs * podracer.rollout_length)
-        * algorithm.update_epochs
+        * algorithm.num_epochs
         * algorithm.num_minibatches,
         1,
     )
@@ -96,7 +96,7 @@ recipe(
     "recurrent_pqn",
     "craftax",
     groups={
-        "cell": "gru",
+        "torso": "gru",
         "stack": "default",
     },
     search_space={
@@ -124,11 +124,11 @@ recipe(
             "max": 32,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -166,22 +166,22 @@ recipe(
             "max": 0.5,
             "center": "${recipe.exploration_fraction}",
         },
-        "cell.features": {
+        "torso.features": {
             "distribution": "uniform_pow2",
             "min": 128,
             "max": 1024,
-            "center": "${cell.features}",
+            "center": "${torso.features}",
         },
     },
     hyperparameters={
         "": {
             "num_steps": 1_000_000_000,
-            "cell": {
+            "torso": {
                 "features": 512,
             },
             "algorithm": {
                 "num_minibatches": 4,
-                "update_epochs": 4,
+                "num_epochs": 4,
                 "gamma": 0.99,
                 "q_lambda": 0.5,
             },

@@ -174,6 +174,7 @@ class SelfAttention(Block):
             mask=mask,
             implementation=implementation,
         ).astype(query.dtype)
+        self.sow("intermediates", "readout", attention)
 
         y = nn.DenseGeneral(
             self.features,

@@ -23,7 +23,7 @@ class Tower(Block):
 
         x, carries = nn.scan(
             layer,
-            variable_axes={"params": 0},
+            variable_axes={"params": 0, "intermediates": 0},
             split_rngs={"params": True},
             length=self.num_layers,
             in_axes=(1, nn.broadcast),

@@ -1,4 +1,5 @@
 import copy
+import math
 from itertools import chain
 
 import flax.linen as nn
@@ -13,11 +14,13 @@ def llama(
     block: Block,
     num_layers: int,
     features: int,
-    expansion_factor: int = 4,
+    expansion_factor: float = 8 / 3,
     hidden_dim: int | None = None,
     dtype: Dtype | None = None,
     param_dtype: Dtype = jnp.float32,
 ) -> Stack:
+    hidden_dim = hidden_dim or math.ceil(features * expansion_factor / 32) * 32
+
     def layer(block: Block) -> tuple[Residual, Residual]:
         return (
             Residual(
@@ -34,7 +37,6 @@ def llama(
                         Stateless(nn.RMSNorm(dtype=dtype, param_dtype=param_dtype)),
                         GLU(
                             features,
-                            expansion_factor,
                             hidden_dim=hidden_dim,
                             dtype=dtype,
                             param_dtype=param_dtype,

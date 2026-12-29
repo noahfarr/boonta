@@ -1,16 +1,22 @@
+from functools import partial
 from typing import Literal
 
 import jax
 import jax.numpy as jnp
 
-from boonta.utils.typing import Array
-
+from . import delta_rule
 from .scan import associative, pallas, sequential
 
 IMPLEMENTATIONS = {
     "associative": associative,
     "pallas": pallas,
     "sequential": sequential,
+}
+
+DELTA_RULE_IMPLEMENTATIONS = {
+    "chunkwise": delta_rule.chunkwise,
+    "pallas": delta_rule.pallas,
+    "sequential": delta_rule.sequential,
 }
 
 
@@ -38,7 +44,15 @@ def get_attention_implementation(
 
 def get_scan_implementation(name: str | None = None):
     if name is None:
-        return _dispatch if _accelerated() else associative
+        if _accelerated():
+            return lambda a, b, init: jax.lax.platform_dependent(
+                a,
+                b,
+                init,
+                cpu=lambda a, b, init: associative(a, b, init).astype(a.dtype),
+                default=pallas,
+            )
+        return associative
     if name not in IMPLEMENTATIONS:
         raise KeyError(
             f"Unknown scan implementation {name!r}, expected one of {sorted(IMPLEMENTATIONS)}."
@@ -46,14 +60,29 @@ def get_scan_implementation(name: str | None = None):
     return IMPLEMENTATIONS[name]
 
 
-def _dispatch(a: Array, b: Array, init: Array) -> Array:
-    return jax.lax.platform_dependent(
-        a,
-        b,
-        init,
-        cpu=lambda a, b, init: associative(a, b, init).astype(a.dtype),
-        default=pallas,
-    )
+def get_delta_rule_implementation(name: str | None = None):
+    if name is None:
+        if _triton_accelerated():
+            return lambda q, k, v, beta, log_alpha, done, init, chunk_size=64: (
+                jax.lax.platform_dependent(
+                    q,
+                    k,
+                    v,
+                    beta,
+                    log_alpha,
+                    done,
+                    init,
+                    cpu=partial(delta_rule.chunkwise, chunk_size=chunk_size),
+                    default=partial(delta_rule.pallas, chunk_size=chunk_size),
+                )
+            )
+        return delta_rule.chunkwise
+    if name not in DELTA_RULE_IMPLEMENTATIONS:
+        raise KeyError(
+            f"Unknown delta_rule implementation {name!r}, "
+            f"expected one of {sorted(DELTA_RULE_IMPLEMENTATIONS)}."
+        )
+    return DELTA_RULE_IMPLEMENTATIONS[name]
 
 
 def _accelerated() -> bool:
@@ -64,10 +93,20 @@ def _accelerated() -> bool:
     )
 
 
+def _triton_accelerated() -> bool:
+    return jax.default_backend() == "gpu" and any(
+        "nvidia" in device.device_kind.lower()
+        and float(device.compute_capability) >= 8.0
+        for device in jax.local_devices()
+    )
+
+
 __all__ = [
     "get_attention_implementation",
+    "get_delta_rule_implementation",
     "get_scan_implementation",
     "associative",
+    "delta_rule",
     "pallas",
     "sequential",
 ]

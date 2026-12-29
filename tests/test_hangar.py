@@ -121,10 +121,10 @@ def fineweb_dataset(directory):
         "dataset.kwargs.length=16",
         "algorithm.batch_size=4",
         "recipe.vocab_size=32",
-        "cell.features=16",
-        "cell.num_layers=1",
-        "cell.num_heads=2",
-        "cell.context_length=16",
+        "torso.features=16",
+        "torso.num_layers=1",
+        "torso.num_heads=2",
+        "torso.context_length=16",
         "dtype=float32",
     ]
 

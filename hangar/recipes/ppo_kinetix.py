@@ -93,11 +93,11 @@ recipe(
             "max": 64,
             "center": "${algorithm.num_minibatches}",
         },
-        "algorithm.update_epochs": {
+        "algorithm.num_epochs": {
             "distribution": "int_uniform",
             "min": 1,
             "max": 8,
-            "center": "${algorithm.update_epochs}",
+            "center": "${algorithm.num_epochs}",
         },
         "recipe.learning_rate": {
             "distribution": "log_normal",
@@ -155,7 +155,7 @@ recipe(
             "num_steps": 10_737_418_240,
             "algorithm": {
                 "num_minibatches": 32,
-                "update_epochs": 8,
+                "num_epochs": 8,
                 "clip_coefficient": 0.2,
                 "entropy_coefficient": 0.01,
                 "value_coefficient": 0.5,
