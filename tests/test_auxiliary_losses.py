@@ -123,6 +123,7 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
     build, environment, extra
 ):
     received, replayed = [], []
+    intermediates = {"features", "torso"} if "carry" in extra else {"features"}
 
     def record(params, apply, observations, actions, aux, dist, variables, **kwargs):
         received.append(
@@ -138,7 +139,7 @@ def test_every_algorithm_hands_its_auxiliary_losses_the_same_inputs(
             }
         )
         replayed.append(apply(params).log_prob(actions).shape)
-        assert set(variables["intermediates"]) == {"features"}
+        assert set(variables["intermediates"]) == intermediates
         return 0.0
 
     podracer = build(environment(), auxiliary_losses=(record,))
