@@ -309,6 +309,10 @@ def test_pbt_trains_ppo_and_resumes_each_member(tmp_path):
             "hydra.sweeper.members=2",
             "hydra.sweeper.seeds=1",
             "hydra.sweeper.generations=2",
+            "++hydra.sweeper.params={"
+            "recipe.learning_rate:{distribution:log_normal,min:2.5e-5,max:2.5e-3},"
+            "algorithm.entropy_coefficient:{distribution:log_normal,min:1e-4,max:0.1}"
+            "}",
             f"hydra.sweep.dir={tmp_path}",
         ],
         check=True,

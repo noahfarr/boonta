@@ -96,7 +96,7 @@ class DeltaNet(Block):
             self, inputs
         )
         delta_rule = get_delta_rule_implementation(self.implementation)
-        self.sow("intermediates", "beta", beta)
+        self.sow("intermediates", "step_size", beta)
         carry, readout = delta_rule(
             q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size
         )
@@ -191,8 +191,8 @@ class GatedDeltaNet(Block):
             self, inputs
         )
         delta_rule = get_delta_rule_implementation(self.implementation)
-        self.sow("intermediates", "beta", beta)
-        self.sow("intermediates", "alpha", jnp.exp(log_alpha))
+        self.sow("intermediates", "step_size", beta)
+        self.sow("intermediates", "decay", jnp.exp(log_alpha))
         self.sow("intermediates", "gate", nn.silu(gate))
         carry, readout = delta_rule(
             q, k, v, beta, log_alpha, done, carry, chunk_size=self.chunk_size

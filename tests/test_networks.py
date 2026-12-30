@@ -99,7 +99,7 @@ def test_every_torso_sows_its_internals_without_changing_its_outputs(name):
     expected = torso.apply(params, carry, x, done)
     actual, variables = torso.apply(params, carry, x, done, mutable=["intermediates"])
     jax.tree.map(np.testing.assert_array_equal, actual, expected)
-    sown = jax.tree.leaves(variables["intermediates"])
+    sown = jax.tree.leaves(variables.get("intermediates", {}))
     assert sown or name == "microbatched"
     for leaf in sown:
         assert (BATCH, CHUNK) in (leaf.shape[:2], leaf.shape[1:3])

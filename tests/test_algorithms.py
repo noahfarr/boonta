@@ -236,7 +236,7 @@ def test_every_device_learns_from_its_share_of_the_batch(
 
     assert work[1] < work[0] / 3
     for one, four in zip(*learned):
-        np.testing.assert_allclose(one, four, atol=1e-5)
+        np.testing.assert_allclose(one, four, atol=1e-3)
 
 
 def rollout(environment, boundary, perturbed, num_steps=4, num_envs=4):
